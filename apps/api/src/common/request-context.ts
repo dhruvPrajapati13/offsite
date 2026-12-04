@@ -1,0 +1,53 @@
+import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
+import type { Request } from 'express';
+import type { ActionKey, ModuleKey, PermissionMatrix } from '@offsite/shared';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+}
+
+/** The signed-in user's membership in the company named by the route's :companyId. */
+export interface MemberContext {
+  id: string;
+  companyId: string;
+  userId: string;
+  roleId: string;
+  isAdmin: boolean;
+  allProjects: boolean;
+  permissions: PermissionMatrix;
+}
+
+export interface AppRequest extends Request {
+  user?: AuthUser;
+  member?: MemberContext;
+}
+
+export const IS_PUBLIC = 'offsite:isPublic';
+/** Route needs no access token. */
+export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+export const PERMISSION = 'offsite:permission';
+export interface RequiredPermission {
+  module: ModuleKey;
+  action: ActionKey;
+}
+/** Route needs this permission in the company from the route's :companyId. */
+export const RequirePermission = (module: ModuleKey, action: ActionKey) =>
+  SetMetadata(PERMISSION, { module, action } satisfies RequiredPermission);
+
+export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => {
+  const req = ctx.switchToHttp().getRequest<AppRequest>();
+  return req.user!;
+});
+
+export const CurrentMember = createParamDecorator((_: unknown, ctx: ExecutionContext): MemberContext => {
+  const req = ctx.switchToHttp().getRequest<AppRequest>();
+  return req.member!;
+});
+
+/** Prisma filter limiting projects to those the member may see. */
+export function projectAccessWhere(member: MemberContext) {
+  if (member.isAdmin || member.allProjects) return {};
+  return { members: { some: { memberId: member.id } } };
+}

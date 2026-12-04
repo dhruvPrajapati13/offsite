@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+onlyBuiltDependencies:
+  - argon2
+  - prisma
+  - "@prisma/engines"
+  - "@nestjs/core"
+  - "@nestjs/mau"
+  - "@nestjs/observe"
+  - esbuild
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
+  - "@scarf/scarf"

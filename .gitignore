@@ -1,0 +1,9 @@
+node_modules
+dist
+.next
+.env
+*.tsbuildinfo
+apps/api/uploads
+apps/api/src/generated
+test-results
+playwright-report

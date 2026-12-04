@@ -1,0 +1,94 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import type { PermissionMatrix } from "@offsite/shared";
+import { api } from "@/lib/api";
+import { useCompanyId } from "@/lib/company";
+
+export type MasterKind = "branches" | "departments" | "cost-codes" | "units";
+export interface MasterRow {
+  id: string;
+  name: string;
+  address?: string | null;
+  code?: string;
+  symbol?: string;
+}
+
+export function useMasters(kind: MasterKind) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["masters", companyId, kind],
+    queryFn: () => api<MasterRow[]>(`/companies/${companyId}/masters/${kind}`),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface CompanyProfile {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  gstin: string | null;
+  pan: string | null;
+  seatLimit: number;
+  seatsUsed: number;
+  logoUrl: string | null;
+  signatureUrl: string | null;
+  stampUrl: string | null;
+}
+
+export function useCompanyProfile() {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["company", companyId], queryFn: () => api<CompanyProfile>(`/companies/${companyId}`) });
+}
+
+export interface RoleRow {
+  id: string;
+  key: string | null;
+  name: string;
+  isAdmin: boolean;
+  isSystem: boolean;
+  permissions: PermissionMatrix;
+  memberCount: number;
+}
+
+export function useRoles() {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["roles", companyId], queryFn: () => api<RoleRow[]>(`/companies/${companyId}/roles`) });
+}
+
+export interface MemberRow {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: { id: string; name: string; isAdmin: boolean };
+  department: { id: string; name: string } | null;
+  allProjects: boolean;
+  projectIds: string[];
+  isYou: boolean;
+  joinedAt: string;
+}
+
+export function useMembers() {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["members", companyId], queryFn: () => api<MemberRow[]>(`/companies/${companyId}/members`) });
+}
+
+export interface DirectoryRow {
+  id: string;
+  name: string;
+  email: string;
+  roleName: string;
+  allProjects: boolean;
+}
+
+export function useDirectory() {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["members", companyId, "directory"],
+    queryFn: () => api<DirectoryRow[]>(`/companies/${companyId}/members/directory`),
+  });
+}

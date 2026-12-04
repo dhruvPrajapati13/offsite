@@ -1,0 +1,103 @@
+import { expect, test } from "@playwright/test";
+
+const SHOTS = process.env.SCREENSHOT_DIR;
+const shot = async (page: import("@playwright/test").Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
+};
+
+test("sign up, create a project, upload a file, add a limited member who sees only that project", async ({ page, browser }) => {
+  const stamp = Date.now();
+  const ownerEmail = `owner.${stamp}@smoke.test`;
+  const memberEmail = `engineer.${stamp}@smoke.test`;
+
+  // Sign up a new company
+  await page.goto("/signup");
+  await shot(page, "01-signup");
+  await page.getByLabel("Company name").fill(`Smoke Builders ${stamp}`);
+  await page.getByLabel("Your name").fill("Smoke Owner");
+  await page.getByLabel("Work email").fill(ownerEmail);
+  await page.getByLabel("Password").fill("Password123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(page.getByText("No projects yet")).toBeVisible();
+
+  // Create a project
+  await page.getByRole("button", { name: "New project" }).first().click();
+  await page.getByLabel("Project name").fill("Riverside Apartments");
+  await page.getByLabel("Project code").fill("RA-01");
+  await page.getByLabel("City").fill("Indore");
+  await page.getByLabel("Estimated budget (₹)").fill("25000000");
+  await shot(page, "02-new-project");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("heading", { name: "Riverside Apartments", exact: true })).toBeVisible();
+  await expect(page.getByText("₹2,50,00,000")).toBeVisible();
+  await shot(page, "03-project-overview");
+
+  // A second project the member must not see
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("button", { name: "New project" }).first().click();
+  await page.getByLabel("Project name").fill("Hidden Warehouse");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("heading", { name: "Hidden Warehouse", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "All projects" }).click();
+  await expect(page.getByRole("link", { name: "Riverside Apartments" })).toBeVisible();
+  await shot(page, "04-projects-list");
+
+  // Upload a file to Riverside
+  await page.getByRole("link", { name: "Riverside Apartments" }).click();
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Overview", exact: true })).not.toHaveAttribute("aria-current", "page");
+  await page.locator('input[type="file"]').setInputFiles({ name: "site-plan.txt", mimeType: "text/plain", buffer: Buffer.from("plan") });
+  await expect(page.getByRole("button", { name: "site-plan.txt" })).toBeVisible();
+  await shot(page, "05-files");
+
+  // Add a Site Engineer with access to Riverside only
+  await page.getByRole("link", { name: "Settings" }).first().click();
+  await page.getByRole("link", { name: "Team & access" }).click();
+  await page.getByRole("button", { name: "Add member" }).click();
+  await page.getByLabel("Full name").fill("Smoke Engineer");
+  await page.getByLabel("Email").fill(memberEmail);
+  await page.getByLabel("Role").selectOption({ label: "Site Engineer" });
+  await page.getByLabel("Riverside Apartments").check();
+  await shot(page, "06-add-member");
+  await page.getByRole("button", { name: "Add member" }).last().click();
+  const details = await page.locator("pre").innerText();
+  const tempPassword = /Temporary password: (\S+)/.exec(details)?.[1];
+  expect(tempPassword).toBeTruthy();
+  await shot(page, "07-invited");
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("link", { name: "Roles & permissions" }).click();
+  await expect(page.getByText("Admins always have full access")).toBeVisible();
+  await page.getByRole("button", { name: /^Site Engineer/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Project: View" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Settings: View" })).not.toBeChecked();
+  await shot(page, "08-roles");
+
+  // The member signs in (fresh browser context), must change password, then sees only Riverside
+  const ctx = await browser.newContext();
+  const m = await ctx.newPage();
+  await m.goto("/login");
+  await m.getByLabel("Email").fill(memberEmail);
+  await m.getByLabel("Password").fill(tempPassword!);
+  await m.getByRole("button", { name: "Sign in" }).click();
+  await expect(m.getByRole("heading", { name: "Change password", exact: true })).toBeVisible();
+  await m.getByLabel("Temporary password").fill(tempPassword!);
+  await m.getByLabel("New password", { exact: true }).fill("MemberPass123");
+  await m.getByLabel("Confirm new password").fill("MemberPass123");
+  await m.getByRole("button", { name: "Update password" }).click();
+  await expect(m.getByText("Password changed")).toBeVisible();
+
+  await m.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(m.getByRole("link", { name: "Riverside Apartments" })).toBeVisible();
+  await expect(m.getByText("Hidden Warehouse")).toHaveCount(0);
+  await expect(m.getByRole("button", { name: "New project" })).toHaveCount(0);
+  await expect(m.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await shot(m, "09-member-projects");
+
+  const url = new URL(m.url());
+  await m.goto(url.pathname.replace("/projects", "/settings/team"));
+  await expect(m.getByText("You don't have access to this")).toBeVisible();
+  await ctx.close();
+});

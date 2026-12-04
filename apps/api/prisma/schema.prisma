@@ -1,0 +1,301 @@
+// Offsite — Milestone 1 schema (identity, tenancy, settings, projects, files)
+
+generator client {
+  provider             = "prisma-client"
+  output               = "../src/generated/prisma"
+  moduleFormat         = "esm"
+  importFileExtension  = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------- Identity ----------------
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  name               String
+  email              String    @unique
+  phone              String?
+  passwordHash       String
+  mustChangePassword Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  memberships   CompanyMember[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------------- Tenancy ----------------
+
+model Company {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  gstin        String?
+  pan          String?
+  logoFileId   String?   @db.Uuid
+  signatureFileId String? @db.Uuid
+  stampFileId  String?   @db.Uuid
+  seatLimit    Int       @default(25)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  members     CompanyMember[]
+  roles       Role[]
+  branches    Branch[]
+  departments Department[]
+  projects    Project[]
+  costCodes   CostCode[]
+  units       Unit[]
+  files       FileObject[]
+  folders     Folder[]
+  auditLogs   AuditLog[]
+}
+
+enum MemberStatus {
+  active
+  removed
+}
+
+model CompanyMember {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @db.Uuid
+  userId       String       @db.Uuid
+  roleId       String       @db.Uuid
+  status       MemberStatus @default(active)
+  allProjects  Boolean      @default(false)
+  departmentId String?      @db.Uuid
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role            @relation(fields: [roleId], references: [id])
+  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  projectMembers ProjectMember[]
+  pins           ProjectPin[]
+
+  @@unique([companyId, userId])
+  @@index([companyId, status])
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  key         String?  // system role key (admin, project_manager, ...) or null for custom roles
+  name        String
+  isAdmin     Boolean  @default(false)
+  isSystem    Boolean  @default(false)
+  permissions Json     @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  members CompanyMember[]
+
+  @@unique([companyId, name])
+}
+
+model Branch {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  address   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([companyId])
+}
+
+model Department {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  members CompanyMember[]
+
+  @@index([companyId])
+}
+
+// ---------------- Masters ----------------
+
+model CostCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  code      String
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model Unit {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  symbol    String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+// ---------------- Projects ----------------
+
+enum ProjectStatus {
+  ongoing
+  on_hold
+  completed
+  archived
+}
+
+model Project {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  branchId        String?       @db.Uuid
+  name            String
+  code            String?
+  clientName      String?
+  address         String?
+  city            String?
+  latitude        Decimal?      @db.Decimal(9, 6)
+  longitude       Decimal?      @db.Decimal(9, 6)
+  siteRadiusM     Int?
+  startDate       DateTime?     @db.Date
+  endDate         DateTime?     @db.Date
+  stage           String        @default("planning")
+  category        String        @default("residential")
+  status          ProjectStatus @default(ongoing)
+  estimatedBudget Decimal?      @db.Decimal(16, 2)
+  progress        Decimal       @default(0) @db.Decimal(5, 2)
+  color           String        @default("#4F46E5")
+  createdById     String?       @db.Uuid
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch  Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  members ProjectMember[]
+  pins    ProjectPin[]
+  files   FileObject[]
+  folders Folder[]
+
+  @@index([companyId, status])
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @db.Uuid
+  memberId  String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  member  CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, memberId])
+}
+
+model ProjectPin {
+  projectId String        @db.Uuid
+  memberId  String        @db.Uuid
+  createdAt DateTime      @default(now())
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  member  CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, memberId])
+}
+
+// ---------------- Files ----------------
+
+model Folder {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String?   @db.Uuid
+  parentId    String?   @db.Uuid
+  name        String
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project  Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent   Folder?      @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[]     @relation("FolderTree")
+  files    FileObject[]
+
+  @@index([companyId, projectId])
+}
+
+model FileObject {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  projectId    String?   @db.Uuid
+  folderId     String?   @db.Uuid
+  originalName String
+  storageKey   String    @unique
+  mimeType     String
+  sizeBytes    Int
+  purpose      String    @default("project_file") // project_file | company_logo | company_signature | company_stamp
+  createdById  String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  deletedAt    DateTime?
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  folder  Folder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, projectId, folderId])
+}
+
+// ---------------- Audit ----------------
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  userId     String?  @db.Uuid
+  entity     String
+  entityId   String?
+  action     String
+  changes    Json?
+  createdAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, entity, entityId])
+  @@index([companyId, createdAt])
+}

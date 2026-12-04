@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Offsite palette: deep ink navigation, teal brand, warm amber for highlights */
+  --color-ink-950: #0b1220;
+  --color-ink-900: #111a2c;
+  --color-ink-800: #1b263b;
+  --color-ink-700: #2a3750;
+  --color-ink-300: #a7b1c4;
+
+  --color-brand-50: #effaf7;
+  --color-brand-100: #d5f2ea;
+  --color-brand-200: #a9e3d4;
+  --color-brand-500: #14907e;
+  --color-brand-600: #0f766e;
+  --color-brand-700: #115e59;
+
+  --color-amber-accent: #d97706;
+
+  --color-surface: #f5f6f8;
+  --color-line: #e4e7ec;
+  --color-text: #101828;
+  --color-muted: #5d6b82;
+}
+
+html,
+body {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Tabular numbers for money and counts */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.drawer-enter {
+  animation: drawer-in 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-enter {
+    animation: none;
+  }
+}
