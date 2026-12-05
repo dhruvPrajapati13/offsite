@@ -1,11 +1,20 @@
 import 'dotenv/config';
 import { execSync } from 'node:child_process';
 import pg from 'pg';
+import { testDatabaseUrl } from './db-url.js';
 
 /** Creates/migrates the test database and empties it before the e2e run. */
 export default async function setup() {
-  const url = process.env.DATABASE_URL_TEST;
-  if (!url) throw new Error('Set DATABASE_URL_TEST in apps/api/.env to run e2e tests');
+  const url = testDatabaseUrl();
+  // Create the database if it doesn't exist yet (separate databases per E2E_DB_SUFFIX).
+  const admin = new URL(url);
+  const dbName = admin.pathname.slice(1);
+  admin.pathname = '/postgres';
+  const adminClient = new pg.Client({ connectionString: admin.toString() });
+  await adminClient.connect();
+  const exists = await adminClient.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+  if (!exists.rowCount) await adminClient.query(`CREATE DATABASE "${dbName.replace(/"/g, '')}"`);
+  await adminClient.end();
   execSync('pnpm exec prisma migrate deploy', {
     env: { ...process.env, DATABASE_URL: url },
     stdio: 'pipe',

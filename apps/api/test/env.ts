@@ -2,7 +2,7 @@
 import 'dotenv/config';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { testDatabaseUrl } from './db-url.js';
 
-if (!process.env.DATABASE_URL_TEST) throw new Error('Set DATABASE_URL_TEST in apps/api/.env to run e2e tests');
-process.env.DATABASE_URL = process.env.DATABASE_URL_TEST;
+process.env.DATABASE_URL = testDatabaseUrl();
 process.env.UPLOAD_DIR = join(tmpdir(), 'offsite-e2e-uploads');

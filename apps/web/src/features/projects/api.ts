@@ -58,6 +58,16 @@ export function useProject(projectId: string) {
   });
 }
 
+/** People who can be assigned to-dos and tasks on the project. */
+export function useProjectAssignees(projectId: string) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["projects", companyId, "assignees", projectId],
+    queryFn: () => api<{ memberId: string; name: string; roleName: string }[]>(`/companies/${companyId}/projects/${projectId}/assignees`),
+    staleTime: 60_000,
+  });
+}
+
 /** Invalidates every project query for the company after a change. */
 export function useInvalidateProjects() {
   const qc = useQueryClient();

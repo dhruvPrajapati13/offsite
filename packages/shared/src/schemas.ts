@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { ACTIONS, MODULES } from './permissions.js';
 
-const trimmed = (max = 200) => z.string().trim().max(max);
-const optionalText = (max = 500) =>
+export const trimmed = (max = 200) => z.string().trim().max(max);
+export const optionalText = (max = 500) =>
   z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
-const optionalDate = z
+export const optionalDate = z
   .union([z.iso.date(), z.iso.datetime(), z.literal(''), z.null()])
   .optional()
   .transform((v) => (v ? new Date(v) : null));
@@ -111,7 +111,7 @@ export const PROJECT_CATEGORY_LABELS: Record<(typeof PROJECT_CATEGORIES)[number]
   other: 'Other',
 };
 
-const optionalNumber = (min: number, max: number) =>
+export const optionalNumber = (min: number, max: number) =>
   z
     .union([z.number(), z.string()])
     .optional()

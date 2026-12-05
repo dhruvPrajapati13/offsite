@@ -99,8 +99,8 @@ function Projects() {
       />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Approvals pending" value={summary.data?.pendingApprovals} icon={<ThumbsUp className="h-4 w-4" />} hint="Approvals arrive in a later release" />
-        <Kpi label="To-dos pending" value={summary.data?.pendingTodos} icon={<ClipboardList className="h-4 w-4" />} hint="To-dos arrive in the next release" />
+        <Kpi label="Approvals pending" value={summary.data?.pendingApprovals} icon={<ThumbsUp className="h-4 w-4" />} hint="Drawing versions waiting for your review" />
+        <Kpi label="My open to-dos" value={summary.data?.pendingTodos} icon={<ClipboardList className="h-4 w-4" />} hint="Open to-dos assigned to you across projects" />
         <Kpi label="Active projects" value={summary.data?.activeProjects} icon={<Building2 className="h-4 w-4" />} />
         <Kpi
           label="On hold / completed"

@@ -1,0 +1,156 @@
+"use client";
+
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SYSTEM_TRANSACTION_TYPES, type PartyType, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { api } from "@/lib/api";
+import { useCompanyId } from "@/lib/company";
+import type { FileDto } from "@/features/site/attachments";
+
+/**
+ * Where transactions are listed and saved: one project's Transactions tab, or company Finance
+ * (every project the member can open plus office entries).
+ */
+export type TxScope = { projectId: string } | { company: true };
+
+export function txBase(companyId: string, scope: TxScope) {
+  return "projectId" in scope ? `/companies/${companyId}/projects/${scope.projectId}/transactions` : `/companies/${companyId}/finance/transactions`;
+}
+const scopeKey = (scope: TxScope) => ("projectId" in scope ? scope.projectId : "company");
+
+export interface TransactionItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit: string | null;
+  rate: number;
+  amount: number;
+}
+
+export type ApprovalState = "approved" | "pending" | "rejected";
+
+export interface Transaction {
+  id: string;
+  type: TransactionKind;
+  date: string;
+  project: { id: string; name: string } | null;
+  party: { id: string; name: string; type: PartyType } | null;
+  account: { id: string; name: string } | null;
+  costCodeId: string | null;
+  paymentMode: string | null;
+  reference: string | null;
+  notes: string | null;
+  subtotal: number;
+  gstRate: number;
+  cgst: number;
+  sgst: number;
+  total: number;
+  approvalStatus: ApprovalState;
+  items: TransactionItem[];
+  createdById: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface TransactionRow extends Transaction {
+  attachmentCount: number;
+  /** Who the entry is waiting on, while pending. */
+  waitingOn: string | null;
+}
+
+export interface TransactionDetail extends Transaction {
+  attachments: FileDto[];
+}
+
+export interface TransactionSummary {
+  moneyIn: number;
+  moneyOut: number;
+  net: number;
+  purchases: number;
+  sales: number;
+  expenses: number;
+  salaries?: number;
+  inputGst: number;
+  outputGst: number;
+}
+
+export interface TransactionFilters {
+  type?: TransactionKind | "";
+  from?: string;
+  to?: string;
+  /** Company Finance only: a project id, or "company" for office entries. */
+  projectId?: string;
+  status?: ApprovalState | "";
+  partyId?: string;
+}
+
+export function transactionQuery(filters: TransactionFilters) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+export function useTransactions(scope: TxScope, filters: TransactionFilters) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["transactions", companyId, scopeKey(scope), filters],
+    queryFn: () =>
+      api<{ items: TransactionRow[]; summary: TransactionSummary | null; ownOnly: boolean; truncated?: boolean }>(
+        `${txBase(companyId, scope)}${transactionQuery(filters)}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useTransaction(scope: TxScope, id: string | null) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["transactions", companyId, scopeKey(scope), "detail", id],
+    queryFn: () => api<TransactionDetail>(`${txBase(companyId, scope)}/${id}`),
+    enabled: !!id,
+    retry: false,
+  });
+}
+
+/** After a money change: transactions, party balances/ledgers, project totals and Finance figures. */
+export function useInvalidateMoney() {
+  const qc = useQueryClient();
+  const companyId = useCompanyId();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["transactions", companyId] }),
+      qc.invalidateQueries({ queryKey: ["parties", companyId] }),
+      qc.invalidateQueries({ queryKey: ["projects", companyId] }),
+      qc.invalidateQueries({ queryKey: ["finance", companyId] }),
+      qc.invalidateQueries({ queryKey: ["approvals", companyId] }),
+    ]);
+}
+
+/** Entries posted by Payroll: shown everywhere, edited only in Payroll. */
+export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(t);
+
+/** Money moving in (green) or out (red); bills don't move money. */
+export function amountTone(t: TransactionKind) {
+  if (t === "payment_in") return "text-emerald-700";
+  if (t === "payment_out" || t === "expense" || t === "salary" || t === "salary_advance") return "text-red-700";
+  return "";
+}
+
+/** Badge tone per type: money in green, money out red, bills amber/blue. */
+export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blue" | "neutral"> = {
+  payment_in: "green",
+  payment_out: "red",
+  expense: "red",
+  purchase: "amber",
+  sales_invoice: "blue",
+  salary: "neutral",
+  salary_advance: "neutral",
+};
+
+export const NEW_TITLES: Record<TransactionType, string> = {
+  payment_in: "New payment in",
+  payment_out: "New payment out",
+  purchase: "New purchase bill",
+  expense: "New expense",
+  sales_invoice: "New sales invoice",
+};

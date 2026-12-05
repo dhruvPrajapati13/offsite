@@ -7,15 +7,30 @@ import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createCompanyWithOwner } from '../src/companies/company-setup.js';
+import { seedSiteData } from './seed-site.js';
+import { seedTeam } from './seed-team.js';
+import { seedFinance } from './seed-finance.js';
+import { seedPayroll } from './seed-payroll.js';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 const PASSWORD = 'Admin@123';
 
 async function main() {
-  if (await prisma.user.findUnique({ where: { email: 'admin@offsite.test' } })) {
-    console.log('Demo data already present; nothing to do.');
-    return;
+  if (!(await prisma.user.findUnique({ where: { email: 'admin@offsite.test' } }))) {
+    await seedFoundation();
+    console.log('Seeded demo company. Sign in with admin@offsite.test / Admin@123 (others: pm@, site@, accounts@, hr@offsite.test, same password).');
+  } else {
+    console.log('Demo company already present.');
   }
+  const admin = await prisma.companyMember.findFirstOrThrow({ where: { user: { email: 'admin@offsite.test' }, company: { name: 'Sample Builders Pvt Ltd' } } });
+  if (await seedSiteData(prisma, admin.companyId)) console.log('Added parties, transactions, tasks, to-dos, labour attendance and drawings.');
+  // Milestone 3, in dependency order: staff attendance and leave, then accounts, then payroll (which pays from an account).
+  await seedTeam(prisma, admin.companyId);
+  await seedFinance(prisma, admin.companyId);
+  await seedPayroll(prisma, admin.companyId);
+}
+
+async function seedFoundation() {
   const passwordHash = await argon2.hash(PASSWORD);
 
   await prisma.$transaction(async (tx) => {
@@ -102,7 +117,6 @@ async function main() {
       }
     }
   });
-  console.log('Seeded demo company. Sign in with admin@offsite.test / Admin@123 (others: pm@, site@, accounts@, hr@offsite.test, same password).');
 }
 
 main()

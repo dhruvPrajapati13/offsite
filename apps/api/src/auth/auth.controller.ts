@@ -51,7 +51,7 @@ export class AuthController {
   @HttpCode(200)
   async refresh(@Req() req: AppRequest, @Res({ passthrough: true }) res: Response) {
     try {
-      return await this.respond(res, await this.auth.refresh(req.cookies?.[REFRESH_COOKIE]));
+      return this.respond(res, await this.auth.refresh(req.cookies?.[REFRESH_COOKIE]));
     } catch (e) {
       res.clearCookie(REFRESH_COOKIE, { path: '/' });
       throw e;

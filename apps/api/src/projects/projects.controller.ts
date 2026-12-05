@@ -28,8 +28,9 @@ import {
   type ProjectListItem,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { POSTED } from '../common/money.js';
 import { AuditService } from '../common/audit.service.js';
-import { CurrentMember, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -37,6 +38,7 @@ const uuid = { schema: z.uuid() };
 const PALETTE = ['#4F46E5', '#0D9488', '#D97706', '#DB2777', '#2563EB', '#7C3AED', '#059669', '#DC2626'];
 
 type ProjectRow = Prisma.ProjectGetPayload<object>;
+type ProjectStats = Pick<ProjectListItem, 'moneyIn' | 'moneyOut' | 'openTodos'>;
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
 const isoDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -68,7 +70,34 @@ export class ProjectsController {
     };
   }
 
-  private toListItem(p: ProjectRow, pinned: boolean): ProjectListItem {
+  /** Money in/out (payments in vs payments out + expenses) and open to-dos per project. */
+  private async stats(member: MemberContext, projectIds: string[]) {
+    const showMoney = hasPermission(member, 'finance', 'view');
+    const [money, todos] = await Promise.all([
+      showMoney && projectIds.length
+        ? this.prisma.transaction.groupBy({
+            by: ['projectId', 'type'],
+            where: { projectId: { in: projectIds }, ...POSTED, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
+            _sum: { total: true },
+          })
+        : [],
+      projectIds.length
+        ? this.prisma.todo.groupBy({ by: ['projectId'], where: { projectId: { in: projectIds }, deletedAt: null, status: 'open' }, _count: { _all: true } })
+        : [],
+    ]);
+    const map = new Map<string, ProjectStats>();
+    for (const id of projectIds) map.set(id, { moneyIn: showMoney ? 0 : null, moneyOut: showMoney ? 0 : null, openTodos: 0 });
+    for (const m of money) {
+      const s = map.get(m.projectId!)!;
+      const total = Number(m._sum.total ?? 0);
+      if (m.type === 'payment_in') s.moneyIn = (s.moneyIn ?? 0) + total;
+      else s.moneyOut = (s.moneyOut ?? 0) + total;
+    }
+    for (const t of todos) map.get(t.projectId)!.openTodos = t._count._all;
+    return map;
+  }
+
+  private toListItem(p: ProjectRow, pinned: boolean, stats: ProjectStats): ProjectListItem {
     return {
       id: p.id,
       name: p.name,
@@ -79,10 +108,7 @@ export class ProjectsController {
       stage: p.stage,
       category: p.category,
       progress: Number(p.progress),
-      // Money and to-dos come from the Transaction and To Do modules (Milestone 2).
-      moneyIn: 0,
-      moneyOut: 0,
-      openTodos: 0,
+      ...stats,
       pinned,
       color: p.color,
       startDate: isoDate(p.startDate),
@@ -104,8 +130,10 @@ export class ProjectsController {
     // Pinned projects first. Companies have hundreds of projects at most, so sorting in memory is fine.
     rows.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
     const start = (q.page - 1) * q.pageSize;
+    const page = rows.slice(start, start + q.pageSize);
+    const stats = await this.stats(member, page.map((p) => p.id));
     return {
-      items: rows.slice(start, start + q.pageSize).map((p) => this.toListItem(p, pinned.has(p.id))),
+      items: page.map((p) => this.toListItem(p, pinned.has(p.id), stats.get(p.id)!)),
       total: rows.length,
       page: q.page,
       pageSize: q.pageSize,
@@ -116,13 +144,19 @@ export class ProjectsController {
   @RequirePermission('project', 'view')
   async summary(@CurrentMember() member: MemberContext) {
     const base = { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) };
-    const [active, onHold, completed] = await Promise.all([
+    const [active, onHold, completed, pendingTodos, pendingDrawings] = await Promise.all([
       this.prisma.project.count({ where: { ...base, status: 'ongoing' } }),
       this.prisma.project.count({ where: { ...base, status: 'on_hold' } }),
       this.prisma.project.count({ where: { ...base, status: 'completed' } }),
+      // Open to-dos assigned to the signed-in member.
+      this.prisma.todo.count({ where: { companyId: member.companyId, assigneeId: member.id, status: 'open', deletedAt: null, project: base } }),
+      // Drawing versions waiting for review, for members who can approve.
+      hasPermission(member, 'project', 'approve')
+        ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: base } } })
+        : 0,
     ]);
-    // Approvals arrive in Milestone 3 and to-dos in Milestone 2; zero until then.
-    return { pendingApprovals: 0, pendingTodos: 0, activeProjects: active, onHoldProjects: onHold, completedProjects: completed };
+    // Finance approvals arrive in Milestone 3; drawing reviews count as approvals now.
+    return { pendingApprovals: pendingDrawings, pendingTodos, activeProjects: active, onHoldProjects: onHold, completedProjects: completed };
   }
 
   @Get('export')
@@ -200,6 +234,24 @@ export class ProjectsController {
     return this.detail(member, project.id);
   }
 
+  /** Everyone who can be given work on the project: its team plus admins and members who see all projects. */
+  @Get(':projectId/assignees')
+  @RequirePermission('project', 'view')
+  async assignees(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    const rows = await this.prisma.companyMember.findMany({
+      where: {
+        companyId: member.companyId,
+        status: 'active',
+        OR: [{ allProjects: true }, { role: { isAdmin: true } }, { projectMembers: { some: { projectId } } }],
+      },
+      include: { user: { select: { name: true } }, role: { select: { name: true } } },
+    });
+    return rows
+      .map((m) => ({ memberId: m.id, name: m.user.name, roleName: m.role.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   @Get(':projectId')
   @RequirePermission('project', 'view')
   async detail(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string) {
@@ -215,8 +267,9 @@ export class ProjectsController {
       },
     });
     const pinned = await this.prisma.projectPin.findUnique({ where: { projectId_memberId: { projectId, memberId: member.id } } });
+    const stats = await this.stats(member, [projectId]);
     return {
-      ...this.toListItem(p, !!pinned),
+      ...this.toListItem(p, !!pinned, stats.get(projectId)!),
       clientName: p.clientName,
       latitude: num(p.latitude),
       longitude: num(p.longitude),

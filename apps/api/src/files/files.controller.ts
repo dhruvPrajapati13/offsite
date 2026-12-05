@@ -179,6 +179,29 @@ export class FilesController {
     return saved;
   }
 
+  /**
+   * Uploads a photo or document to attach to a to-do, comment, progress entry or transaction.
+   * The file stays unattached until the record that uses it is saved.
+   */
+  @Post('companies/:companyId/projects/:projectId/attachments')
+  @RequirePermission('project', 'view')
+  @UseInterceptors(FileInterceptor('file', uploadLimits))
+  async uploadAttachment(
+    @CurrentMember() member: MemberContext,
+    @Param('projectId', uuid) projectId: string,
+    @UploadedFile() file: UploadedFileLike | undefined,
+  ) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return this.files.save({ companyId: member.companyId, userId: member.userId, file, purpose: 'attachment', projectId });
+  }
+
+  /** Same as the project upload, for records not tied to a project (office expenses, payment requests, leave). */
+  @Post('companies/:companyId/attachments')
+  @UseInterceptors(FileInterceptor('file', uploadLimits))
+  async uploadCompanyAttachment(@CurrentMember() member: MemberContext, @UploadedFile() file: UploadedFileLike | undefined) {
+    return this.files.save({ companyId: member.companyId, userId: member.userId, file, purpose: 'attachment', projectId: null });
+  }
+
   @Delete('companies/:companyId/projects/:projectId/files/:fileId')
   @RequirePermission('project', 'delete')
   @HttpCode(204)

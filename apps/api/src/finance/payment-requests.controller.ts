@@ -1,0 +1,224 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  NotFoundException,
+  OnModuleInit,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { markPaidSchema, paymentRequestQuerySchema, paymentRequestSchema } from '@offsite/shared';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditService } from '../common/audit.service.js';
+import { isoDate, num } from '../common/assert.js';
+import { formatInr } from '../common/money.js';
+import { memberNames } from '../common/names.js';
+import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { getAccessibleProject } from '../common/project-access.js';
+import { ApprovalsService } from '../approvals/approvals.service.js';
+import { NotificationsService } from '../approvals/notifications.service.js';
+import { AttachmentsService } from '../files/attachments.service.js';
+import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+
+const uuid = { schema: z.uuid() };
+const INCLUDE = { project: { select: { id: true, name: true } }, party: { select: { id: true, name: true, type: true } } } as const;
+type Row = Prisma.PaymentRequestGetPayload<{ include: typeof INCLUDE }>;
+
+/**
+ * The site asks the office for money: raised by anyone who can enter finance, approved through the
+ * 'payment_request' rules, then paid by someone with finance "edit", which records a payment out (or an
+ * expense when there's no party) from the chosen account.
+ */
+@Controller('companies/:companyId/finance/payment-requests')
+export class PaymentRequestsController implements OnModuleInit {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly approvals: ApprovalsService,
+    private readonly notifications: NotificationsService,
+    private readonly attachments: AttachmentsService,
+    private readonly transactions: TransactionsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  onModuleInit() {
+    this.approvals.register('payment_request', {
+      onDecided: async ({ docId, status }, tx) => {
+        await tx.paymentRequest.update({ where: { id: docId }, data: { status } });
+      },
+    });
+  }
+
+  /** Finance viewers see every request (on projects they can open, and office ones); others only their own. */
+  private scope(member: MemberContext): Prisma.PaymentRequestWhereInput {
+    const base: Prisma.PaymentRequestWhereInput = {
+      companyId: member.companyId,
+      deletedAt: null,
+      OR: [{ projectId: null }, { project: { deletedAt: null, ...projectAccessWhere(member) } }],
+    };
+    return hasPermission(member, 'finance', 'view') ? base : { ...base, requestedById: member.id };
+  }
+
+  private async toDtos(rows: Row[]) {
+    const [names, approvals, codes] = await Promise.all([
+      memberNames(this.prisma, rows.map((r) => r.requestedById)),
+      this.approvals.latestFor('payment_request', rows.filter((r) => r.status === 'pending').map((r) => r.id)),
+      this.prisma.costCode.findMany({ where: { id: { in: rows.map((r) => r.costCodeId).filter(Boolean) as string[] } }, select: { id: true, code: true, name: true } }),
+    ]);
+    const code = new Map(codes.map((c) => [c.id, c]));
+    return rows.map((r) => ({
+      id: r.id,
+      amount: num(r.amount)!,
+      purpose: r.purpose,
+      status: r.status,
+      project: r.project,
+      party: r.party,
+      costCode: r.costCodeId ? code.get(r.costCodeId) ?? null : null,
+      neededBy: isoDate(r.neededBy),
+      requestedById: r.requestedById,
+      requestedByName: names.get(r.requestedById) ?? 'Unknown',
+      transactionId: r.transactionId,
+      paidAt: r.paidAt,
+      createdAt: r.createdAt,
+      waitingOn: approvals.get(r.id)?.waitingOn ?? null,
+    }));
+  }
+
+  @Get()
+  @RequirePermission('finance', 'create')
+  async list(@CurrentMember() member: MemberContext, @Query({ schema: paymentRequestQuerySchema }) q: z.output<typeof paymentRequestQuerySchema>) {
+    const rows = await this.prisma.paymentRequest.findMany({
+      where: {
+        AND: [
+          this.scope(member),
+          q.status ? { status: q.status } : {},
+          q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
+        ],
+      },
+      include: INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    const items = await this.toDtos(rows);
+    const sum = (s: string) => items.filter((i) => i.status === s).reduce((t, i) => t + i.amount, 0);
+    return {
+      items,
+      totals: { pending: sum('pending'), toPay: sum('approved'), paid: sum('paid') },
+      ownOnly: !hasPermission(member, 'finance', 'view'),
+    };
+  }
+
+  @Get(':requestId')
+  @RequirePermission('finance', 'create')
+  async detail(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string) {
+    const row = await this.find(member, requestId);
+    const [dto] = await this.toDtos([row]);
+    const files = await this.attachments.listFor('payment_request', [row.id]);
+    return { ...dto, attachments: files.get(row.id) ?? [] };
+  }
+
+  @Post()
+  @RequirePermission('finance', 'create')
+  async create(@CurrentMember() member: MemberContext, @Body({ schema: paymentRequestSchema }) body: z.output<typeof paymentRequestSchema>) {
+    if (body.projectId) await getAccessibleProject(this.prisma, member, body.projectId);
+    await this.assertRefs(member, body.partyId, body.costCodeId);
+    const { attachmentIds, ...data } = body;
+    const id = await this.prisma.$transaction(async (tx) => {
+      const req = await tx.paymentRequest.create({ data: { ...data, companyId: member.companyId, requestedById: member.id } });
+      await this.attachments.claim(attachmentIds, { companyId: member.companyId, projectId: body.projectId, userId: member.userId }, { type: 'payment_request', id: req.id }, tx);
+      const status = await this.approvals.submit(
+        {
+          companyId: member.companyId,
+          docType: 'payment_request',
+          docId: req.id,
+          projectId: body.projectId,
+          title: `Payment request ${formatInr(body.amount)} · ${body.purpose.slice(0, 60)}`,
+          amount: body.amount,
+          link: `/c/${member.companyId}/finance/payment-requests?open=${req.id}`,
+          requestedBy: member,
+        },
+        tx,
+      );
+      if (status === 'approved') await tx.paymentRequest.update({ where: { id: req.id }, data: { status: 'approved' } });
+      return req.id;
+    });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'payment_request', entityId: id, action: 'create', changes: data });
+    return this.detail(member, id);
+  }
+
+  /** Records the payment from an account; the request must be approved. */
+  @Post(':requestId/pay')
+  @RequirePermission('finance', 'edit')
+  @HttpCode(200)
+  async pay(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string, @Body({ schema: markPaidSchema }) body: z.output<typeof markPaidSchema>) {
+    const req = await this.find(member, requestId);
+    if (req.status !== 'approved') {
+      throw new BadRequestException(req.status === 'paid' ? 'This request is already paid' : 'Only approved requests can be paid');
+    }
+    const tx: TransactionBody = {
+      type: req.partyId ? 'payment_out' : 'expense',
+      date: body.date,
+      partyId: req.partyId,
+      costCodeId: req.costCodeId,
+      accountId: body.accountId,
+      paymentMode: body.paymentMode,
+      reference: body.reference,
+      notes: req.purpose,
+      amount: Number(req.amount),
+      gstRate: 0,
+      items: [],
+      attachmentIds: [],
+    };
+    await this.prisma.$transaction(async (t) => {
+      // Guard against paying twice when two people click at once.
+      const claimed = await t.paymentRequest.updateMany({ where: { id: requestId, status: 'approved' }, data: { status: 'paid', paidAt: new Date() } });
+      if (!claimed.count) throw new BadRequestException('This request is already paid');
+      const transactionId = await this.transactions.create(member, req.projectId, tx, { preApproved: true, tx: t });
+      await t.paymentRequest.update({ where: { id: requestId }, data: { transactionId } });
+    });
+    await this.notifications.notify(member.companyId, [req.requestedById], {
+      type: 'payment_request_paid',
+      title: `Paid: ${formatInr(Number(req.amount))} · ${req.purpose.slice(0, 60)}`,
+      link: `/c/${member.companyId}/finance/payment-requests?open=${requestId}`,
+    });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'payment_request', entityId: requestId, action: 'pay', changes: body });
+    return this.detail(member, requestId);
+  }
+
+  /** The requester may withdraw a request that isn't paid; finance "delete" may remove any unpaid one. */
+  @Delete(':requestId')
+  @RequirePermission('finance', 'create')
+  @HttpCode(204)
+  async remove(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string) {
+    const req = await this.find(member, requestId);
+    if (req.status === 'paid') throw new BadRequestException('A paid request can’t be deleted; delete its payment in Transactions instead');
+    if (req.requestedById !== member.id && !hasPermission(member, 'finance', 'delete')) {
+      throw new ForbiddenException('Only the person who raised this request can withdraw it');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.paymentRequest.update({ where: { id: requestId }, data: { deletedAt: new Date() } });
+      await this.approvals.cancel('payment_request', requestId, tx);
+    });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'payment_request', entityId: requestId, action: 'delete' });
+  }
+
+  private async find(member: MemberContext, requestId: string) {
+    const row = await this.prisma.paymentRequest.findFirst({ where: { AND: [this.scope(member), { id: requestId }] }, include: INCLUDE });
+    if (!row) throw new NotFoundException('Payment request not found');
+    return row;
+  }
+
+  private async assertRefs(member: MemberContext, partyId: string | null, costCodeId: string | null) {
+    const bad = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
+    if (partyId && !(await this.prisma.party.count({ where: { id: partyId, companyId: member.companyId, deletedAt: null } }))) throw bad('partyId', 'Pick a valid party');
+    if (costCodeId && !(await this.prisma.costCode.count({ where: { id: costCodeId, companyId: member.companyId, deletedAt: null } }))) {
+      throw bad('costCodeId', 'Pick a valid cost code');
+    }
+  }
+}

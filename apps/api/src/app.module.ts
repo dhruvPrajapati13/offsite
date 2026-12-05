@@ -13,9 +13,20 @@ import { RolesController } from './roles/roles.controller.js';
 import { MembersController } from './members/members.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { FilesController } from './files/files.controller.js';
-import { FilesService } from './files/files.service.js';
-import { StorageService } from './files/storage.service.js';
 import { HealthController } from './health.controller.js';
+import { PartiesController } from './parties/parties.controller.js';
+import { TransactionsController } from './transactions/transactions.controller.js';
+import { TodosController } from './todos/todos.controller.js';
+import { TasksController } from './tasks/tasks.controller.js';
+import { AttendanceController } from './attendance/attendance.controller.js';
+import { DrawingsController } from './drawings/drawings.controller.js';
+import { ApprovalsController } from './approvals/approvals.controller.js';
+import { CoreModule } from './core.module.js';
+import { FinanceModule } from './finance/finance.module.js';
+import { TeamModule } from './team/team.module.js';
+import { PayrollModule } from './payroll/payroll.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -29,6 +40,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     JwtModule.register({ global: true }),
     PrismaModule,
+    CoreModule,
+    FinanceModule,
+    TeamModule,
+    PayrollModule,
+    DashboardModule,
+    ReportsModule,
   ],
   controllers: [
     HealthController,
@@ -39,11 +56,16 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     MembersController,
     ProjectsController,
     FilesController,
+    PartiesController,
+    TransactionsController,
+    TodosController,
+    TasksController,
+    AttendanceController,
+    DrawingsController,
+    ApprovalsController,
   ],
   providers: [
     AuthService,
-    FilesService,
-    StorageService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: AppExceptionFilter },
     { provide: APP_PIPE, useFactory: createValidationPipe },

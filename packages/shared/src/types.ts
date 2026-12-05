@@ -29,8 +29,9 @@ export interface ProjectListItem {
   stage: string;
   category: string;
   progress: number;
-  moneyIn: number;
-  moneyOut: number;
+  /** null when the member can't view finance. */
+  moneyIn: number | null;
+  moneyOut: number | null;
   openTodos: number;
   pinned: boolean;
   color: string;

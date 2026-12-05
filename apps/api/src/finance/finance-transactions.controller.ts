@@ -1,0 +1,124 @@
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { companyTransactionSchema, financeTransactionQuerySchema, SYSTEM_TRANSACTION_TYPES, type TransactionKind } from '@offsite/shared';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { userNames } from '../common/names.js';
+import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { getAccessibleProject } from '../common/project-access.js';
+import { ApprovalsService } from '../approvals/approvals.service.js';
+import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
+import { transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
+import { transactionsWorkbook } from '../transactions/export.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { FinanceService } from './finance.service.js';
+
+const uuid = { schema: z.uuid() };
+type Query = z.output<typeof financeTransactionQuerySchema>;
+type Body = z.output<typeof companyTransactionSchema>;
+
+const isSystem = (type: string) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(type);
+
+/**
+ * Every transaction in the company: on projects the member can open, plus office entries (no project).
+ * Salary and salary-advance entries are posted by Payroll and can't be edited or deleted here.
+ */
+@Controller('companies/:companyId/finance/transactions')
+export class FinanceTransactionsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly finance: FinanceService,
+    private readonly transactions: TransactionsService,
+    private readonly approvals: ApprovalsService,
+  ) {}
+
+  private where(member: MemberContext, q: Query): Prisma.TransactionWhereInput {
+    return {
+      AND: [
+        this.finance.transactionScope(member),
+        transactionFilters(q),
+        q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
+        q.status ? { approvalStatus: q.status } : {},
+        q.accountId ? { accountId: q.accountId } : {},
+      ],
+    };
+  }
+
+  @Get()
+  @RequirePermission('finance', 'create')
+  async list(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query) {
+    const where = this.where(member, q);
+    const rows = await this.prisma.transaction.findMany({ where, include: TRANSACTION_INCLUDE, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 1000 });
+    const [names, counts, approvals] = await Promise.all([
+      userNames(this.prisma, rows.map((r) => r.createdById)),
+      this.attachmentCounts(rows.map((r) => r.id)),
+      this.approvals.latestFor('transaction', rows.filter((r) => r.approvalStatus !== 'approved').map((r) => r.id)),
+    ]);
+    const canView = hasPermission(member, 'finance', 'view');
+    return {
+      items: rows.map((r) => ({ ...this.transactions.toDto(r, names), attachmentCount: counts.get(r.id) ?? 0, waitingOn: approvals.get(r.id)?.waitingOn ?? null })),
+      // Totals of the filtered entries (approved only), for finance viewers.
+      summary: canView ? await transactionSummary(this.prisma, where) : null,
+      ownOnly: !canView,
+      truncated: rows.length === 1000,
+    };
+  }
+
+  @Get('export')
+  @RequirePermission('finance', 'view')
+  async export(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query, @Res({ passthrough: true }) res: Response) {
+    const buffer = await transactionsWorkbook(this.prisma, member.companyId, this.where(member, q));
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(buffer, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="transactions.xlsx"',
+    });
+  }
+
+  @Get(':transactionId')
+  @RequirePermission('finance', 'create')
+  async detail(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
+    return this.transactions.detail({ AND: [this.finance.transactionScope(member), { id: transactionId }] });
+  }
+
+  /** An office entry when projectId is empty, otherwise on a project the member can open. */
+  @Post()
+  @RequirePermission('finance', 'create')
+  async create(@CurrentMember() member: MemberContext, @Body({ schema: companyTransactionSchema }) body: Body) {
+    const { projectId, ...rest } = body;
+    if (projectId) await getAccessibleProject(this.prisma, member, projectId);
+    const id = await this.transactions.create(member, projectId, rest);
+    return this.detail(member, id);
+  }
+
+  /** The project of an entry doesn't change on edit. */
+  @Patch(':transactionId')
+  @RequirePermission('finance', 'edit')
+  async update(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string, @Body({ schema: companyTransactionSchema }) body: Body) {
+    const existing = await this.findEditable(member, transactionId);
+    const { projectId: _ignored, ...rest } = body;
+    await this.transactions.update(member, existing, rest);
+    return this.detail(member, transactionId);
+  }
+
+  @Delete(':transactionId')
+  @RequirePermission('finance', 'delete')
+  @HttpCode(204)
+  async remove(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
+    await this.findEditable(member, transactionId);
+    await this.transactions.remove(member, transactionId);
+  }
+
+  private async findEditable(member: MemberContext, transactionId: string) {
+    const existing = await this.prisma.transaction.findFirst({ where: { AND: [this.finance.transactionScope(member), { id: transactionId }] } });
+    if (!existing) throw new NotFoundException('Transaction not found');
+    if (isSystem(existing.type as TransactionKind)) throw new BadRequestException('Salary entries are posted by Payroll; change them there');
+    return existing;
+  }
+
+  private async attachmentCounts(ids: string[]) {
+    if (!ids.length) return new Map<string, number>();
+    const rows = await this.prisma.fileObject.groupBy({ by: ['ownerId'], where: { ownerType: 'transaction', ownerId: { in: ids }, deletedAt: null }, _count: { _all: true } });
+    return new Map(rows.map((r) => [r.ownerId!, r._count._all]));
+  }
+}

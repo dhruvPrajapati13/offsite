@@ -35,6 +35,7 @@ export async function createCompanyWithOwner(
 ) {
   const company = await tx.company.create({ data: { name: params.name } });
   let adminRoleId = '';
+  let hrRoleId = '';
   for (const r of SYSTEM_ROLES) {
     const role = await tx.role.create({
       data: {
@@ -47,7 +48,20 @@ export async function createCompanyWithOwner(
       },
     });
     if (r.isAdmin) adminRoleId = role.id;
+    if (r.key === 'hr') hrRoleId = role.id;
   }
+  // Common leave types so staff can apply from day one; editable in Team Schedule › Setup.
+  await tx.leaveType.createMany({
+    data: [
+      { companyId: company.id, name: 'Casual leave', code: 'CL', yearlyQuota: 12, paid: true },
+      { companyId: company.id, name: 'Sick leave', code: 'SL', yearlyQuota: 7, paid: true },
+      { companyId: company.id, name: 'Loss of pay', code: 'LOP', yearlyQuota: 0, paid: false },
+    ],
+  });
+  // Leave needs someone's OK by default: HR approves (Admins can always approve). Editable in Settings.
+  await tx.approvalRule.create({
+    data: { companyId: company.id, docType: 'leave_request', name: 'Leave applications', levels: { create: { level: 1, roleId: hrRoleId } } },
+  });
   await tx.unit.createMany({
     data: DEFAULT_UNITS.map(([name, symbol]) => ({ companyId: company.id, name, symbol })),
   });

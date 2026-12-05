@@ -24,7 +24,7 @@ const uuid = { schema: z.uuid() };
 // Minimal shape shared by the four Prisma delegates used here.
 interface Delegate {
   findMany(args: object): Promise<unknown[]>;
-  findFirst(args: object): Promise<unknown | null>;
+  findFirst(args: object): Promise<unknown>; // the row, or null
   create(args: object): Promise<{ id: string }>;
   update(args: object): Promise<unknown>;
 }

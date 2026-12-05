@@ -1,10 +1,10 @@
-// Offsite — Milestone 1 schema (identity, tenancy, settings, projects, files)
+// Offsite schema: identity, tenancy, settings, projects, files (M1); parties, transactions, to-dos, tasks, labour attendance, drawings (M2)
 
 generator client {
-  provider             = "prisma-client"
-  output               = "../src/generated/prisma"
-  moduleFormat         = "esm"
-  importFileExtension  = "js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
@@ -14,14 +14,14 @@ datasource db {
 // ---------------- Identity ----------------
 
 model User {
-  id                 String    @id @default(uuid()) @db.Uuid
+  id                 String   @id @default(uuid()) @db.Uuid
   name               String
-  email              String    @unique
+  email              String   @unique
   phone              String?
   passwordHash       String
-  mustChangePassword Boolean   @default(false)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  mustChangePassword Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   memberships   CompanyMember[]
   refreshTokens RefreshToken[]
@@ -43,19 +43,19 @@ model RefreshToken {
 // ---------------- Tenancy ----------------
 
 model Company {
-  id           String    @id @default(uuid()) @db.Uuid
-  name         String
-  phone        String?
-  email        String?
-  address      String?
-  gstin        String?
-  pan          String?
-  logoFileId   String?   @db.Uuid
-  signatureFileId String? @db.Uuid
-  stampFileId  String?   @db.Uuid
-  seatLimit    Int       @default(25)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  phone           String?
+  email           String?
+  address         String?
+  gstin           String?
+  pan             String?
+  logoFileId      String?  @db.Uuid
+  signatureFileId String?  @db.Uuid
+  stampFileId     String?  @db.Uuid
+  seatLimit       Int      @default(25)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   members     CompanyMember[]
   roles       Role[]
@@ -67,6 +67,11 @@ model Company {
   files       FileObject[]
   folders     Folder[]
   auditLogs   AuditLog[]
+  parties     Party[]
+  workers     Worker[]
+  /// Weekly off days (0 = Sunday … 6 = Saturday).
+  weekOffDays Int[]           @default([0])
+  accounts    Account[]
 }
 
 enum MemberStatus {
@@ -85,12 +90,39 @@ model CompanyMember {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role           Role            @relation(fields: [roleId], references: [id])
-  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  projectMembers ProjectMember[]
-  pins           ProjectPin[]
+  // Staff profile and pay (M3)
+  designation      String?
+  staffType        String    @default("office") // office | site
+  branchId         String?   @db.Uuid
+  joiningDate      DateTime? @db.Date
+  wageType         String    @default("monthly") // monthly | daily
+  monthlySalary    Decimal?  @db.Decimal(12, 2)
+  dailyRate        Decimal?  @db.Decimal(10, 2)
+  overtimeRate     Decimal   @default(0) @db.Decimal(10, 2) // per hour
+  salaryTemplateId String?   @db.Uuid
+  bankName         String?
+  bankAccount      String?
+  ifsc             String?
+  pan              String?
+  uan              String?
+  esiNumber        String?
+
+  company         Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role            Role              @relation(fields: [roleId], references: [id])
+  department      Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  projectMembers  ProjectMember[]
+  pins            ProjectPin[]
+  assignedTodos   Todo[]            @relation("TodoAssignee")
+  assignedTasks   Task[]            @relation("TaskAssignee")
+  branch          Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  salaryTemplate  SalaryTemplate?   @relation(fields: [salaryTemplateId], references: [id], onDelete: SetNull)
+  staffAttendance StaffAttendance[]
+  rosterEntries   RosterEntry[]
+  leaveRequests   LeaveRequest[]
+  payrollItems    PayrollItem[]
+  salaryAdvances  SalaryAdvance[]
+  notifications   Notification[]
 
   @@unique([companyId, userId])
   @@index([companyId, status])
@@ -99,7 +131,7 @@ model CompanyMember {
 model Role {
   id          String   @id @default(uuid()) @db.Uuid
   companyId   String   @db.Uuid
-  key         String?  // system role key (admin, project_manager, ...) or null for custom roles
+  key         String? // system role key (admin, project_manager, ...) or null for custom roles
   name        String
   isAdmin     Boolean  @default(false)
   isSystem    Boolean  @default(false)
@@ -122,8 +154,9 @@ model Branch {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   projects Project[]
+  members  CompanyMember[]
 
   @@index([companyId])
 }
@@ -206,12 +239,23 @@ model Project {
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
 
-  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  branch  Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  members ProjectMember[]
-  pins    ProjectPin[]
-  files   FileObject[]
-  folders Folder[]
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch            Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  members           ProjectMember[]
+  pins              ProjectPin[]
+  files             FileObject[]
+  folders           Folder[]
+  parties           ProjectParty[]
+  transactions      Transaction[]
+  todos             Todo[]
+  tasks             Task[]
+  workers           ProjectWorker[]
+  attendance        Attendance[]
+  drawings          Drawing[]
+  rosterEntries     RosterEntry[]
+  staffAttendance   StaffAttendance[]
+  paymentRequests   PaymentRequest[]
+  labourSettlements LabourSettlement[]
 
   @@index([companyId, status])
 }
@@ -229,9 +273,9 @@ model ProjectMember {
 }
 
 model ProjectPin {
-  projectId String        @db.Uuid
-  memberId  String        @db.Uuid
-  createdAt DateTime      @default(now())
+  projectId String   @db.Uuid
+  memberId  String   @db.Uuid
+  createdAt DateTime @default(now())
 
   project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   member  CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
@@ -270,7 +314,10 @@ model FileObject {
   storageKey   String    @unique
   mimeType     String
   sizeBytes    Int
-  purpose      String    @default("project_file") // project_file | company_logo | company_signature | company_stamp
+  purpose      String    @default("project_file") // project_file | company_logo | company_signature | company_stamp | attachment | drawing
+  // An attachment belongs to one record once that record is saved: todo, todo_comment, task_progress, transaction.
+  ownerType    String?
+  ownerId      String?   @db.Uuid
   createdById  String?   @db.Uuid
   createdAt    DateTime  @default(now())
   deletedAt    DateTime?
@@ -280,22 +327,803 @@ model FileObject {
   folder  Folder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
 
   @@index([companyId, projectId, folderId])
+  @@index([ownerType, ownerId])
 }
 
 // ---------------- Audit ----------------
 
 model AuditLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  companyId  String   @db.Uuid
-  userId     String?  @db.Uuid
-  entity     String
-  entityId   String?
-  action     String
-  changes    Json?
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  userId    String?  @db.Uuid
+  entity    String
+  entityId  String?
+  action    String
+  changes   Json?
+  createdAt DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, entity, entityId])
   @@index([companyId, createdAt])
+}
+
+// ---------------- Parties (M2) ----------------
+
+enum PartyType {
+  client
+  vendor
+  subcontractor
+  labour_contractor
+}
+
+/**
+ * Someone the company does business with. Company-wide, linked to the projects it works on.
+ */
+model Party {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  type        PartyType
+  name        String
+  phone       String?
+  email       String?
+  gstin       String?
+  address     String?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  projects          ProjectParty[]
+  transactions      Transaction[]
+  workers           Worker[]
+  paymentRequests   PaymentRequest[]
+  labourSettlements LabourSettlement[]
+
+  @@index([companyId, type])
+}
+
+model ProjectParty {
+  projectId String   @db.Uuid
+  partyId   String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party   Party   @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, partyId])
+}
+
+// ---------------- Transactions (M2) ----------------
+
+enum TransactionType {
+  payment_in
+  payment_out
+  purchase
+  expense
+  sales_invoice
+  salary // posted by payroll, one per project share (M3)
+  salary_advance // advance paid to a staff member (M3)
+}
+
+/**
+ * Money on a project. Amounts are computed by the API: subtotal (sum of items, or the entered amount),
+ * GST split equally into CGST and SGST, total = subtotal + cgst + sgst.
+ */
+model Transaction {
+  id             String          @id @default(uuid()) @db.Uuid
+  companyId      String          @db.Uuid
+  projectId      String?         @db.Uuid // null: company-level (office) entry
+  type           TransactionType
+  date           DateTime        @db.Date
+  partyId        String?         @db.Uuid
+  costCodeId     String?         @db.Uuid
+  paymentMode    String?
+  reference      String?
+  notes          String?
+  subtotal       Decimal         @db.Decimal(16, 2)
+  gstRate        Decimal         @default(0) @db.Decimal(5, 2)
+  cgst           Decimal         @default(0) @db.Decimal(16, 2)
+  sgst           Decimal         @default(0) @db.Decimal(16, 2)
+  total          Decimal         @db.Decimal(16, 2)
+  accountId      String?         @db.Uuid // bank/cash account money moved through (payments, expenses)
+  /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
+  approvalStatus ApprovalStatus  @default(approved)
+  createdById    String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+
+  project Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party   Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  account Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  items   TransactionItem[]
+
+  @@index([companyId, projectId, date])
+  @@index([partyId])
+  @@index([accountId])
+}
+
+model TransactionItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  transactionId String  @db.Uuid
+  description   String
+  quantity      Decimal @db.Decimal(14, 3)
+  unit          String?
+  rate          Decimal @db.Decimal(16, 2)
+  amount        Decimal @db.Decimal(16, 2)
+  sort          Int     @default(0)
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+}
+
+// ---------------- To-dos (M2) ----------------
+
+enum TodoStatus {
+  open
+  done
+}
+
+enum Priority {
+  low
+  medium
+  high
+}
+
+model Todo {
+  id            String     @id @default(uuid()) @db.Uuid
+  companyId     String     @db.Uuid
+  projectId     String     @db.Uuid
+  title         String
+  description   String?
+  assigneeId    String?    @db.Uuid
+  dueDate       DateTime?  @db.Date
+  priority      Priority   @default(medium)
+  status        TodoStatus @default(open)
+  completedAt   DateTime?
+  completedById String?    @db.Uuid
+  createdById   String?    @db.Uuid
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  deletedAt     DateTime?
+
+  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee CompanyMember? @relation("TodoAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments TodoComment[]
+
+  @@index([companyId, projectId, status])
+  @@index([assigneeId, status])
+}
+
+model TodoComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  todoId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  todo Todo @relation(fields: [todoId], references: [id], onDelete: Cascade)
+
+  @@index([todoId])
+}
+
+// ---------------- Tasks (M2) ----------------
+
+/**
+ * Work breakdown. A task with children is a group: its dates and progress come from its children.
+ * Progress of a task = doneQty / plannedQty; unit "%" with plannedQty 100 means progress in percent.
+ */
+model Task {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String    @db.Uuid
+  parentId    String?   @db.Uuid
+  name        String
+  startDate   DateTime  @db.Date
+  endDate     DateTime  @db.Date
+  unit        String    @default("%")
+  plannedQty  Decimal   @default(100) @db.Decimal(14, 3)
+  doneQty     Decimal   @default(0) @db.Decimal(14, 3)
+  assigneeId  String?   @db.Uuid
+  dependsOnId String?   @db.Uuid
+  sort        Int       @default(0)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent     Task?          @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children   Task[]         @relation("TaskTree")
+  dependsOn  Task?          @relation("TaskDependency", fields: [dependsOnId], references: [id], onDelete: SetNull)
+  dependents Task[]         @relation("TaskDependency")
+  assignee   CompanyMember? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  progress   TaskProgress[]
+
+  @@index([companyId, projectId])
+}
+
+model TaskProgress {
+  id          String   @id @default(uuid()) @db.Uuid
+  taskId      String   @db.Uuid
+  date        DateTime @db.Date
+  quantity    Decimal  @db.Decimal(14, 3)
+  note        String?
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, date])
+}
+
+// ---------------- Labour attendance (M2) ----------------
+
+/**
+ * A named labourer, usually supplied by a labour contractor party.
+ */
+model Worker {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  partyId      String?   @db.Uuid
+  name         String
+  phone        String?
+  trade        String?
+  dailyWage    Decimal   @db.Decimal(10, 2)
+  overtimeRate Decimal   @default(0) @db.Decimal(10, 2) // per hour
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contractor Party?          @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  projects   ProjectWorker[]
+  attendance Attendance[]
+
+  @@index([companyId])
+}
+
+model ProjectWorker {
+  projectId String   @db.Uuid
+  workerId  String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  worker  Worker  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, workerId])
+}
+
+enum AttendanceStatus {
+  present
+  half_day
+  absent
+}
+
+/**
+ * One worker, one day: a worker can't be marked on two projects on the same date.
+ */
+model Attendance {
+  id            String           @id @default(uuid()) @db.Uuid
+  companyId     String           @db.Uuid
+  projectId     String           @db.Uuid
+  workerId      String           @db.Uuid
+  date          DateTime         @db.Date
+  status        AttendanceStatus
+  overtimeHours Decimal          @default(0) @db.Decimal(4, 1)
+  wage          Decimal          @db.Decimal(10, 2) // snapshot: day wage by status + overtime
+  markedById    String?          @db.Uuid
+  settlementId  String?          @db.Uuid // set once billed to the contractor (M3)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  worker  Worker  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([workerId, date])
+  @@index([projectId, date])
+}
+
+// ---------------- Design / drawings (M2) ----------------
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+model Drawing {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String    @db.Uuid
+  name        String
+  category    String    @default("architectural")
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  project  Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions DrawingVersion[]
+
+  @@index([companyId, projectId])
+}
+
+model DrawingVersion {
+  id           String       @id @default(uuid()) @db.Uuid
+  drawingId    String       @db.Uuid
+  version      Int
+  fileId       String       @db.Uuid
+  notes        String?
+  status       ReviewStatus @default(pending)
+  reviewedById String?      @db.Uuid
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdById  String?      @db.Uuid
+  createdAt    DateTime     @default(now())
+
+  drawing  Drawing          @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  comments DrawingComment[]
+
+  @@unique([drawingId, version])
+}
+
+/**
+ * Comment on a drawing version; x/y (0–1) pin it to a spot on an image drawing.
+ */
+model DrawingComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  versionId String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  x         Float?
+  y         Float?
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  version DrawingVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([versionId])
+}
+
+// ---------------- Approvals and notifications (M3) ----------------
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum ApprovalDocType {
+  transaction
+  payment_request
+  leave_request
+  payroll_run
+}
+
+/**
+ * Which documents need approval: by type and amount range, approved level by level.
+ */
+model ApprovalRule {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @db.Uuid
+  docType   ApprovalDocType
+  name      String
+  minAmount Decimal         @default(0) @db.Decimal(16, 2)
+  maxAmount Decimal?        @db.Decimal(16, 2) // null: no upper limit
+  active    Boolean         @default(true)
+  /// An approver at a higher level may approve before the lower levels have.
+  allowSkip Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  levels ApprovalLevel[]
+
+  @@index([companyId, docType])
+}
+
+/**
+ * One approver per level: everyone with a role, or one named member.
+ */
+model ApprovalLevel {
+  id       String  @id @default(uuid()) @db.Uuid
+  ruleId   String  @db.Uuid
+  level    Int
+  roleId   String? @db.Uuid
+  memberId String? @db.Uuid
+
+  rule ApprovalRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, level])
+}
+
+model ApprovalRequest {
+  id            String          @id @default(uuid()) @db.Uuid
+  companyId     String          @db.Uuid
+  docType       ApprovalDocType
+  docId         String          @db.Uuid
+  projectId     String?         @db.Uuid
+  title         String
+  amount        Decimal?        @db.Decimal(16, 2)
+  ruleId        String?         @db.Uuid
+  /// Snapshot of the rule's levels when submitted: [{ level, roleId, memberId, label }].
+  levels        Json
+  currentLevel  Int             @default(1)
+  allowSkip     Boolean         @default(false) // copied from the rule when submitted
+  /// Where to open the document in the app.
+  link          String?
+  status        ApprovalStatus  @default(pending)
+  requestedById String          @db.Uuid // company member
+  createdAt     DateTime        @default(now())
+  decidedAt     DateTime?
+
+  actions ApprovalAction[]
+
+  @@index([companyId, status])
+  @@index([docType, docId])
+}
+
+model ApprovalAction {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @db.Uuid
+  level     Int
+  action    String // submit | approve | reject
+  memberId  String   @db.Uuid
+  comment   String?
+  createdAt DateTime @default(now())
+
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  memberId  String    @db.Uuid
+  type      String
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  member CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, readAt])
+}
+
+// ---------------- Finance (M3) ----------------
+
+enum AccountType {
+  cash
+  bank
+}
+
+model Account {
+  id             String      @id @default(uuid()) @db.Uuid
+  companyId      String      @db.Uuid
+  name           String
+  type           AccountType
+  bankName       String?
+  accountNumber  String?
+  ifsc           String?
+  openingBalance Decimal     @default(0) @db.Decimal(16, 2)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  deletedAt      DateTime?
+
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  transfersOut AccountTransfer[] @relation("TransferFrom")
+  transfersIn  AccountTransfer[] @relation("TransferTo")
+
+  @@index([companyId])
+}
+
+model AccountTransfer {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  fromAccountId String    @db.Uuid
+  toAccountId   String    @db.Uuid
+  amount        Decimal   @db.Decimal(16, 2)
+  date          DateTime  @db.Date
+  reference     String?
+  notes         String?
+  createdById   String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+  deletedAt     DateTime?
+
+  fromAccount Account @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount   Account @relation("TransferTo", fields: [toAccountId], references: [id])
+
+  @@index([companyId, date])
+}
+
+enum PaymentRequestStatus {
+  pending
+  approved
+  rejected
+  paid
+}
+
+/**
+ * Site asks the office for money; once approved, the accountant pays it and it becomes a payment out.
+ */
+model PaymentRequest {
+  id            String               @id @default(uuid()) @db.Uuid
+  companyId     String               @db.Uuid
+  projectId     String?              @db.Uuid
+  partyId       String?              @db.Uuid
+  costCodeId    String?              @db.Uuid
+  amount        Decimal              @db.Decimal(16, 2)
+  purpose       String
+  neededBy      DateTime?            @db.Date
+  status        PaymentRequestStatus @default(pending)
+  requestedById String               @db.Uuid // company member
+  transactionId String?              @db.Uuid
+  paidAt        DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  deletedAt     DateTime?
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party   Party?   @relation(fields: [partyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
+}
+
+// ---------------- Team Schedule (M3) ----------------
+
+model Shift {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  name         String
+  startTime    String // "09:00"
+  endTime      String // "18:00"
+  breakMinutes Int       @default(60)
+  graceMinutes Int       @default(10)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  rosterEntries RosterEntry[]
+
+  @@index([companyId])
+}
+
+/**
+ * Who works where on a day: one entry per person per day.
+ */
+model RosterEntry {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  memberId    String   @db.Uuid
+  date        DateTime @db.Date
+  projectId   String?  @db.Uuid // null: office
+  shiftId     String?  @db.Uuid
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  member  CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  project Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  shift   Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@unique([memberId, date])
+  @@index([companyId, date])
+}
+
+enum StaffAttendanceStatus {
+  present
+  absent
+  half_day
+  paid_leave
+  unpaid_leave
+  week_off
+  holiday
+}
+
+/**
+ * Staff (members) attendance: one entry per person per day, by punch, by a supervisor, or from approved leave.
+ */
+model StaffAttendance {
+  id            String                @id @default(uuid()) @db.Uuid
+  companyId     String                @db.Uuid
+  memberId      String                @db.Uuid
+  date          DateTime              @db.Date
+  status        StaffAttendanceStatus
+  projectId     String?               @db.Uuid
+  punchIn       DateTime?
+  punchOut      DateTime?
+  overtimeHours Decimal               @default(0) @db.Decimal(4, 1)
+  source        String                @default("manual") // punch | manual | leave
+  note          String?
+  markedById    String?               @db.Uuid
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  member  CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  project Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@unique([memberId, date])
+  @@index([companyId, date])
+}
+
+model LeaveType {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  name         String
+  code         String
+  yearlyQuota  Decimal   @db.Decimal(5, 1)
+  paid         Boolean   @default(true)
+  carryForward Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  requests LeaveRequest[]
+
+  @@index([companyId])
+}
+
+model LeaveRequest {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @db.Uuid
+  memberId    String         @db.Uuid
+  leaveTypeId String         @db.Uuid
+  fromDate    DateTime       @db.Date
+  toDate      DateTime       @db.Date
+  halfDay     Boolean        @default(false)
+  days        Decimal        @db.Decimal(5, 1) // working days, excluding week-offs and holidays
+  reason      String?
+  status      ApprovalStatus @default(pending)
+  decidedAt   DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  member    CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  leaveType LeaveType     @relation(fields: [leaveTypeId], references: [id])
+
+  @@index([companyId, status])
+}
+
+model Holiday {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  date      DateTime @db.Date
+  name      String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, date])
+}
+
+// ---------------- Payroll (M3) ----------------
+
+/**
+ * Splits a monthly salary into earnings and deductions. components:
+ * { earnings: [{ name, type: pct_gross|pct_basic|fixed|remainder, value }],
+ * deductions: [{ name, type: pct_basic|pct_gross|fixed, value, baseCap?, maxGross? }] }
+ */
+model SalaryTemplate {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @db.Uuid
+  name       String
+  components Json
+  isDefault  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  members CompanyMember[]
+
+  @@index([companyId])
+}
+
+enum PayrollStatus {
+  draft
+  pending_approval
+  approved
+  paid
+}
+
+model PayrollRun {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  month           String // YYYY-MM
+  status          PayrollStatus @default(draft)
+  totalGross      Decimal       @default(0) @db.Decimal(16, 2)
+  totalDeductions Decimal       @default(0) @db.Decimal(16, 2)
+  totalNet        Decimal       @default(0) @db.Decimal(16, 2)
+  notes           String?
+  accountId       String?       @db.Uuid
+  createdById     String?       @db.Uuid
+  approvedAt      DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items PayrollItem[]
+
+  @@unique([companyId, month])
+}
+
+model PayrollItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  runId           String   @db.Uuid
+  memberId        String   @db.Uuid
+  wageType        String
+  rate            Decimal  @db.Decimal(12, 2) // monthly salary or daily rate
+  daysInMonth     Int
+  presentDays     Decimal  @db.Decimal(5, 1)
+  halfDays        Int
+  paidLeaveDays   Decimal  @db.Decimal(5, 1)
+  unpaidLeaveDays Decimal  @db.Decimal(5, 1)
+  absentDays      Decimal  @db.Decimal(5, 1)
+  weekOffDays     Int
+  holidayDays     Int
+  payableDays     Decimal  @db.Decimal(5, 1)
+  overtimeHours   Decimal  @db.Decimal(6, 1)
+  overtimePay     Decimal  @db.Decimal(12, 2)
+  earnings        Json // [{ name, amount }]
+  deductions      Json // [{ name, amount }]
+  gross           Decimal  @db.Decimal(12, 2)
+  totalDeductions Decimal  @db.Decimal(12, 2)
+  advanceRecovery Decimal  @default(0) @db.Decimal(12, 2)
+  tds             Decimal  @default(0) @db.Decimal(12, 2)
+  adjustment      Decimal  @default(0) @db.Decimal(12, 2) // + bonus / − other deduction
+  net             Decimal  @db.Decimal(12, 2)
+  note            String?
+  projectDays     Json // { [projectId or "office"]: days } for charging salary to projects
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  run    PayrollRun    @relation(fields: [runId], references: [id], onDelete: Cascade)
+  member CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, memberId])
+}
+
+model SalaryAdvance {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  memberId        String    @db.Uuid
+  date            DateTime  @db.Date
+  amount          Decimal   @db.Decimal(12, 2)
+  monthlyRecovery Decimal   @db.Decimal(12, 2)
+  recovered       Decimal   @default(0) @db.Decimal(12, 2)
+  note            String?
+  accountId       String?   @db.Uuid
+  transactionId   String?   @db.Uuid
+  createdById     String?   @db.Uuid
+  createdAt       DateTime  @default(now())
+  deletedAt       DateTime?
+
+  member CompanyMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, memberId])
+}
+
+/**
+ * A labour contractor's wages for a project and date range, billed as a purchase bill.
+ */
+model LabourSettlement {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @db.Uuid
+  projectId     String   @db.Uuid
+  partyId       String   @db.Uuid
+  fromDate      DateTime @db.Date
+  toDate        DateTime @db.Date
+  manDays       Decimal  @db.Decimal(8, 1)
+  amount        Decimal  @db.Decimal(14, 2)
+  transactionId String   @db.Uuid
+  createdById   String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party   Party   @relation(fields: [partyId], references: [id])
+
+  @@index([companyId, partyId])
 }

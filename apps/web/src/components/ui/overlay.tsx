@@ -6,18 +6,33 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
+// Open overlays, innermost last: Escape closes only the top one (e.g. a party drawer over a transaction form).
+const escapeStack: { current: () => void }[] = [];
+let escapeListening = false;
+function onEscapeKey(e: KeyboardEvent) {
+  if (e.key === "Escape" && escapeStack.length) escapeStack[escapeStack.length - 1].current();
+}
+
 function useEscape(open: boolean, onClose: () => void) {
+  const handler = useRef(onClose);
+  useEffect(() => {
+    handler.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
+    const entry = { current: () => handler.current() };
+    escapeStack.push(entry);
+    if (!escapeListening) {
+      document.addEventListener("keydown", onEscapeKey);
+      escapeListening = true;
+    }
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
+      escapeStack.splice(escapeStack.indexOf(entry), 1);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open]);
 }
 
 /** Right-side panel used for create/edit/detail views, so the list behind stays visible. */

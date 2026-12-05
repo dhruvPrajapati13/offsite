@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Bell,
   Building2,
   CalendarDays,
   Check,
@@ -17,6 +16,8 @@ import {
   Menu,
   Plus,
   Settings,
+  Stamp,
+  UserRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -24,13 +25,18 @@ import { can, type MeCompany, type ModuleKey } from "@offsite/shared";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/misc";
+import { NotificationBell } from "@/features/approvals/bell";
+import { useApprovalCount } from "@/features/approvals/api";
 import { Logo } from "./logo";
 import { CreateCompanyDialog } from "./create-company-dialog";
 
-const NAV: { group?: string; items: { label: string; href: string; icon: typeof Building2; module: ModuleKey }[] }[] = [
+/** module null: everyone sees it (own work and approvals). */
+const NAV: { group?: string; items: { label: string; href: string; icon: typeof Building2; module: ModuleKey | null; badge?: "approvals"; alsoFor?: "create" }[] }[] = [
   {
     items: [
       { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "dashboard" },
+      { label: "My work", href: "me", icon: UserRound, module: null },
+      { label: "Approvals", href: "approvals", icon: Stamp, module: null, badge: "approvals" },
       { label: "Reports", href: "reports", icon: FileBarChart2, module: "reports" },
     ],
   },
@@ -44,20 +50,23 @@ const NAV: { group?: string; items: { label: string; href: string; icon: typeof 
   {
     group: "Money",
     items: [
-      { label: "Finance", href: "finance", icon: Wallet, module: "finance" },
+      // Site engineers can only add entries and payment requests, which also live under Finance.
+      { label: "Finance", href: "finance", icon: Wallet, module: "finance", alsoFor: "create" },
       { label: "Payroll", href: "payroll", icon: IndianRupee, module: "payroll" },
     ],
   },
   { group: "Admin", items: [{ label: "Settings", href: "settings", icon: Settings, module: "settings" }] },
 ];
 
-const allowed = (c: MeCompany, m: ModuleKey) => c.role.isAdmin || can(c.role.permissions, m, "view");
+const allowed = (c: MeCompany, m: ModuleKey | null, alsoFor?: "create") =>
+  m === null || c.role.isAdmin || can(c.role.permissions, m, "view") || (!!alsoFor && can(c.role.permissions, m, alsoFor));
 
 export function AppShell({ company, children }: { company: MeCompany; children: ReactNode }) {
   const pathname = usePathname();
   // The mobile menu stays open only on the page where it was opened, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const mobileOpen = openedOn === pathname;
+  const approvals = useApprovalCount();
   const setMobileOpen = (open: boolean) => setOpenedOn(open ? pathname : null);
 
   return (
@@ -78,7 +87,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
         <CompanySwitcher company={company} />
         <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
           {NAV.map((section, i) => {
-            const items = section.items.filter((it) => allowed(company, it.module));
+            const items = section.items.filter((it) => allowed(company, it.module, it.alsoFor));
             if (!items.length) return null;
             return (
               <div key={i} className="mt-4">
@@ -98,7 +107,12 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
                       )}
                     >
                       <it.icon className={cn("h-4 w-4", active && "text-brand-200")} aria-hidden />
-                      {it.label}
+                      <span className="flex-1">{it.label}</span>
+                      {it.badge === "approvals" && !!approvals.data?.pending && (
+                        <span className="num rounded-full bg-amber-accent px-1.5 text-[11px] font-semibold leading-5 text-ink-950" aria-label={`${approvals.data.pending} waiting`}>
+                          {approvals.data.pending}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -116,13 +130,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
           <Menu className="h-5 w-5" />
         </button>
         <div className="flex-1" />
-        <button
-          className="relative rounded-md p-2 text-muted hover:bg-surface hover:text-text"
-          aria-label="Notifications"
-          title="Notifications arrive with approvals in a later release"
-        >
-          <Bell className="h-[18px] w-[18px]" />
-        </button>
+        <NotificationBell />
       </header>
 
       <main className="px-4 py-6 lg:px-8">{children}</main>

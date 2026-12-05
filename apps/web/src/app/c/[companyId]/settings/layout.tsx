@@ -11,8 +11,15 @@ const SECTIONS = [
   { slug: "team", label: "Team & access" },
   { slug: "roles", label: "Roles & permissions" },
   { slug: "masters", label: "Cost codes & units" },
+  { slug: "approvals", label: "Multi-level approval" },
 ];
-const LATER = ["Multi-level approval", "Payroll", "Holiday & week-off", "Documents & numbering", "Notifications"];
+/** Set up inside their own sections, linked here so they're easy to find. */
+const ELSEWHERE = [
+  { href: "team-schedule/setup", label: "Shifts, leave & holidays" },
+  { href: "payroll/setup", label: "Salary templates" },
+  { href: "finance/accounts", label: "Bank & cash accounts" },
+];
+const LATER = ["Documents & numbering", "Notification settings"];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   const { companyId } = useParams<{ companyId: string }>();
@@ -39,6 +46,12 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
               </Link>
             );
           })}
+          <p className="mt-4 hidden px-3 text-[11px] font-medium text-muted lg:block">In other sections</p>
+          {ELSEWHERE.map((l) => (
+            <Link key={l.href} href={`/c/${companyId}/${l.href}`} className="hidden whitespace-nowrap rounded-md px-3 py-1.5 text-sm text-muted hover:bg-white hover:text-text lg:block">
+              {l.label} →
+            </Link>
+          ))}
           <p className="mt-4 hidden px-3 text-[11px] font-medium text-muted lg:block">Coming later</p>
           {LATER.map((l) => (
             <span key={l} className="hidden cursor-not-allowed px-3 py-1.5 text-sm text-muted/60 lg:block" title="Planned for a later milestone">

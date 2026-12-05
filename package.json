@@ -8,7 +8,7 @@
     "build": "pnpm --filter @offsite/shared run build && pnpm --filter api run build && pnpm --filter web run build",
     "test": "pnpm --filter api run test && pnpm --filter api run test:e2e",
     "test:browser": "pnpm --filter web run test:e2e",
-    "lint": "pnpm --filter web run lint",
+    "lint": "pnpm --filter api run lint && pnpm --filter web run lint",
     "db:migrate": "pnpm --filter api run db:migrate",
     "db:seed": "pnpm --filter api run db:seed",
     "db:studio": "pnpm --filter api exec prisma studio"

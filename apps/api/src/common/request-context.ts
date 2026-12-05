@@ -51,3 +51,8 @@ export function projectAccessWhere(member: MemberContext) {
   if (member.isAdmin || member.allProjects) return {};
   return { members: { some: { memberId: member.id } } };
 }
+
+/** Same check as @RequirePermission, for handlers whose rule depends on the data. */
+export function hasPermission(member: MemberContext, module: ModuleKey, action: ActionKey) {
+  return member.isAdmin || !!member.permissions[module]?.includes(action);
+}

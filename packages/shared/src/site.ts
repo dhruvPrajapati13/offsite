@@ -1,0 +1,340 @@
+/**
+ * Milestone 2: project work. Parties, transactions (with CGST + SGST), to-dos, tasks,
+ * labour attendance and drawings. Schemas validate on the API and in the web forms.
+ */
+import { z } from 'zod';
+import { optionalDate, optionalText, trimmed } from './schemas.js';
+
+/** Accepts "YYYY-MM-DD" or a full ISO timestamp (what a parsed form Date serialises to); stored as a date. */
+const requiredDate = z
+  .union([z.iso.date('Pick a date'), z.iso.datetime('Pick a date')], 'Pick a date')
+  .transform((v) => new Date(v.length === 10 ? v : v.slice(0, 10)));
+const optionalId = z
+  .union([z.uuid(), z.literal(''), z.null()])
+  .optional()
+  .transform((v) => v || null);
+const attachmentIds = z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]);
+
+/** A number typed into a form (string or number), required, within a range. */
+export const amount = (min: number, max: number, label = 'a number') =>
+  z.union([z.number(), z.string()]).transform((v, ctx) => {
+    const n = typeof v === 'number' ? v : v.trim() === '' ? Number.NaN : Number(v.replace(/,/g, ''));
+    if (Number.isNaN(n)) {
+      ctx.addIssue({ code: 'custom', message: `Enter ${label}` });
+      return z.NEVER;
+    }
+    if (n < min || n > max) {
+      ctx.addIssue({ code: 'custom', message: min > 0 && n <= 0 ? 'Must be more than 0' : `Enter a value between ${min} and ${max}` });
+      return z.NEVER;
+    }
+    return n;
+  });
+
+/** Rounds to paise (2 decimals) without floating-point drift. */
+export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// ---------- Parties ----------
+export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor'] as const;
+export type PartyType = (typeof PARTY_TYPES)[number];
+export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
+  client: 'Client',
+  vendor: 'Vendor',
+  subcontractor: 'Subcontractor',
+  labour_contractor: 'Labour contractor',
+};
+
+export const partySchema = z.object({
+  type: z.enum(PARTY_TYPES, 'Pick a party type'),
+  name: trimmed(150).min(2, 'Enter a name'),
+  phone: optionalText(30),
+  email: z.union([z.email('Enter a valid email'), z.literal(''), z.null()]).optional().transform((v) => v || null),
+  gstin: z
+    .union([z.string().trim().toUpperCase().regex(/^[0-9A-Z]{15}$/, 'GSTIN has 15 letters and digits'), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => v || null),
+  address: optionalText(500),
+});
+export type PartyInput = z.input<typeof partySchema>;
+
+export const projectPartySchema = z.object({ partyId: z.uuid('Pick a party') });
+
+// ---------- Transactions ----------
+/** Entries people add by hand. */
+export const TRANSACTION_TYPES = ['payment_in', 'payment_out', 'purchase', 'expense', 'sales_invoice'] as const;
+export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+/** Entries Offsite posts itself: salaries from a paid payroll run, and salary advances. */
+export const SYSTEM_TRANSACTION_TYPES = ['salary', 'salary_advance'] as const;
+export type SystemTransactionType = (typeof SYSTEM_TRANSACTION_TYPES)[number];
+export type TransactionKind = TransactionType | SystemTransactionType;
+export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES];
+export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
+  payment_in: 'Payment in',
+  payment_out: 'Payment out',
+  purchase: 'Purchase bill',
+  expense: 'Expense',
+  sales_invoice: 'Sales invoice',
+  salary: 'Salary',
+  salary_advance: 'Salary advance',
+};
+/** Money that left a bank/cash account. */
+export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expense', 'salary', 'salary_advance'];
+/** Money that came into a bank/cash account. */
+export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
+/** Bills carry line items; the others are a single amount. */
+export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice'];
+/** Types that must name a party. */
+export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice'];
+/** Types where GST applies. */
+export const GST_TYPES: readonly TransactionType[] = ['purchase', 'expense', 'sales_invoice'];
+
+export const GST_RATES = [0, 5, 12, 18, 28] as const;
+export const PAYMENT_MODES = ['cash', 'bank_transfer', 'upi', 'cheque', 'card'] as const;
+export const PAYMENT_MODE_LABELS: Record<(typeof PAYMENT_MODES)[number], string> = {
+  cash: 'Cash',
+  bank_transfer: 'Bank transfer',
+  upi: 'UPI',
+  cheque: 'Cheque',
+  card: 'Card',
+};
+
+export const transactionItemSchema = z.object({
+  description: trimmed(200).min(1, 'Describe the item'),
+  quantity: amount(0.001, 1e9, 'a quantity'),
+  unit: optionalText(20),
+  rate: amount(0, 1e11, 'a rate'),
+});
+
+const transactionFields = {
+  type: z.enum(TRANSACTION_TYPES),
+  date: requiredDate,
+  partyId: optionalId,
+  costCodeId: optionalId,
+  paymentMode: z.union([z.enum(PAYMENT_MODES), z.literal(''), z.null()]).optional().transform((v) => v || null),
+  reference: optionalText(60),
+  notes: optionalText(1000),
+  /** Entered amount for payments and expenses (before GST). Ignored for itemised types. */
+  amount: z.union([z.number(), z.string(), z.null()]).optional(),
+  gstRate: z.coerce
+    .number()
+    .refine((r) => (GST_RATES as readonly number[]).includes(r), 'Pick a GST rate')
+    .default(0),
+  items: z.array(transactionItemSchema).max(200).default([]),
+  /** Bank or cash account the money moved through (payments and expenses). */
+  accountId: optionalId,
+  attachmentIds,
+};
+
+function checkTransaction(
+  t: { type: TransactionType; partyId: string | null; items: unknown[]; amount?: number | string | null; gstRate: number },
+  ctx: z.RefinementCtx,
+) {
+  if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId) {
+    ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'Pick a party' });
+  }
+  if (ITEMISED_TYPES.includes(t.type)) {
+    if (!t.items.length) ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add at least one item' });
+  } else {
+    const n = t.amount === null || t.amount === undefined || t.amount === '' ? Number.NaN : Number(t.amount);
+    if (!(n > 0) || n > 1e12) ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Enter an amount more than 0' });
+  }
+  if (!GST_TYPES.includes(t.type) && t.gstRate !== 0) {
+    ctx.addIssue({ code: 'custom', path: ['gstRate'], message: 'Payments carry no GST' });
+  }
+}
+
+/** A transaction on a project (the project comes from the URL). */
+export const transactionSchema = z.object(transactionFields).superRefine(checkTransaction);
+export type TransactionInput = z.input<typeof transactionSchema>;
+
+/** A transaction entered from company Finance: on a project, or company-level (office) when projectId is empty. */
+export const companyTransactionSchema = z.object({ ...transactionFields, projectId: optionalId }).superRefine(checkTransaction);
+export type CompanyTransactionInput = z.input<typeof companyTransactionSchema>;
+
+export interface TransactionTotals {
+  items: { amount: number }[];
+  subtotal: number;
+  cgst: number;
+  sgst: number;
+  total: number;
+}
+
+/** Subtotal, CGST and SGST (each half the GST rate) and total, rounded to paise. */
+export function computeTransactionTotals(t: {
+  type: TransactionType;
+  amount?: number | string | null;
+  gstRate?: number | string | null;
+  items?: { quantity: number | string; rate: number | string }[];
+}): TransactionTotals {
+  const itemised = ITEMISED_TYPES.includes(t.type);
+  const items = itemised ? (t.items ?? []).map((i) => ({ amount: round2((Number(i.quantity) || 0) * (Number(i.rate) || 0)) })) : [];
+  const subtotal = itemised ? round2(items.reduce((s, i) => s + i.amount, 0)) : round2(Number(t.amount) || 0);
+  const rate = GST_TYPES.includes(t.type) ? Number(t.gstRate) || 0 : 0;
+  const half = round2((subtotal * rate) / 200);
+  return { items, subtotal, cgst: half, sgst: half, total: round2(subtotal + half * 2) };
+}
+
+/**
+ * How a transaction moves a party's balance on a project. Positive means the party owes the company
+ * (to receive), negative means the company owes the party (to pay).
+ * Sales invoice and payment out raise it; payment in and purchase bills lower it. Expenses are paid on the spot.
+ */
+export function partyBalanceEffect(type: TransactionKind, total: number): number {
+  switch (type) {
+    case 'sales_invoice':
+    case 'payment_out':
+      return total;
+    case 'payment_in':
+    case 'purchase':
+      return -total;
+    default:
+      return 0;
+  }
+}
+
+export const transactionListQuerySchema = z.object({
+  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES]).optional(),
+  partyId: z.uuid().optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+});
+
+// ---------- To-dos ----------
+export const PRIORITIES = ['low', 'medium', 'high'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABELS: Record<Priority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+
+export const todoSchema = z.object({
+  title: trimmed(200).min(2, 'Enter what needs doing'),
+  description: optionalText(2000),
+  assigneeId: optionalId,
+  dueDate: optionalDate,
+  priority: z.enum(PRIORITIES).default('medium'),
+  attachmentIds,
+});
+export type TodoInput = z.input<typeof todoSchema>;
+
+export const todoStatusSchema = z.object({ status: z.enum(['open', 'done']) });
+
+export const todoCommentSchema = z
+  .object({ body: z.string().trim().max(2000).default(''), attachmentIds })
+  .refine((c) => c.body.length > 0 || c.attachmentIds.length > 0, { message: 'Write a comment or attach a photo', path: ['body'] });
+
+export const todoListQuerySchema = z.object({
+  status: z.enum(['open', 'done']).optional(),
+  mine: z.enum(['1', '0']).optional(),
+});
+
+// ---------- Tasks ----------
+export const taskSchema = z
+  .object({
+    name: trimmed(200).min(2, 'Enter a task name'),
+    parentId: optionalId,
+    startDate: requiredDate,
+    endDate: requiredDate,
+    unit: trimmed(20).min(1).default('%'),
+    plannedQty: amount(0.001, 1e9, 'the planned quantity'),
+    assigneeId: optionalId,
+    dependsOnId: optionalId,
+  })
+  .refine((t) => t.endDate >= t.startDate, { message: 'End date must be on or after the start date', path: ['endDate'] });
+export type TaskInput = z.input<typeof taskSchema>;
+
+export const taskProgressSchema = z.object({
+  date: requiredDate,
+  quantity: amount(0.001, 1e9, 'the quantity done'),
+  note: optionalText(1000),
+  attachmentIds,
+});
+export type TaskProgressInput = z.input<typeof taskProgressSchema>;
+
+/** Whole days from a to b (date-only values). */
+export function daysBetween(a: Date, b: Date) {
+  return Math.round((Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()) - Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate())) / 86_400_000);
+}
+
+// ---------- Labour attendance ----------
+export const TRADES = ['Mason', 'Helper', 'Carpenter', 'Bar bender', 'Electrician', 'Plumber', 'Painter', 'Welder', 'Tile fitter', 'Other'] as const;
+
+export const workerSchema = z.object({
+  name: trimmed(100).min(2, 'Enter the worker’s name'),
+  phone: optionalText(30),
+  trade: optionalText(40),
+  partyId: optionalId,
+  dailyWage: amount(0, 1e6, 'the daily wage'),
+  overtimeRate: z
+    .union([z.number(), z.string(), z.null()])
+    .optional()
+    .transform((v, ctx) => {
+      if (v === null || v === undefined || v === '') return 0;
+      const n = Number(v);
+      if (Number.isNaN(n) || n < 0 || n > 1e5) {
+        ctx.addIssue({ code: 'custom', message: 'Enter an hourly rate' });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  /** When creating from a project, also add the worker to it. */
+  projectId: optionalId,
+});
+export type WorkerInput = z.input<typeof workerSchema>;
+
+export const projectWorkersSchema = z.object({ workerIds: z.array(z.uuid()).min(1, 'Pick at least one worker').max(500) });
+
+export const ATTENDANCE_STATUSES = ['present', 'half_day', 'absent'] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = { present: 'Present', half_day: 'Half day', absent: 'Absent' };
+
+export const attendanceMarkSchema = z.object({
+  date: requiredDate,
+  entries: z
+    .array(
+      z.object({
+        workerId: z.uuid(),
+        /** null clears the day's entry for this worker. */
+        status: z.enum(ATTENDANCE_STATUSES).nullable(),
+        overtimeHours: z.coerce.number().min(0, 'Overtime can’t be negative').max(16, 'At most 16 hours').default(0),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+export type AttendanceMarkInput = z.input<typeof attendanceMarkSchema>;
+
+/** Day's pay: full wage present, half on a half day, none absent, plus overtime hours × rate. */
+export function wageFor(status: AttendanceStatus, dailyWage: number, overtimeHours: number, overtimeRate: number) {
+  const base = status === 'present' ? dailyWage : status === 'half_day' ? dailyWage / 2 : 0;
+  return round2(base + (status === 'absent' ? 0 : overtimeHours * overtimeRate));
+}
+
+export const attendanceRangeSchema = z
+  .object({ from: z.iso.date(), to: z.iso.date() })
+  .refine((r) => r.to >= r.from, { message: '“To” must be on or after “From”', path: ['to'] })
+  .refine((r) => daysBetween(new Date(r.from), new Date(r.to)) <= 92, { message: 'Pick up to 3 months', path: ['to'] });
+
+// ---------- Drawings ----------
+export const DRAWING_CATEGORIES = ['architectural', 'structural', 'mep', 'interior', 'landscape', 'other'] as const;
+export const DRAWING_CATEGORY_LABELS: Record<(typeof DRAWING_CATEGORIES)[number], string> = {
+  architectural: 'Architectural',
+  structural: 'Structural',
+  mep: 'MEP',
+  interior: 'Interior',
+  landscape: 'Landscape',
+  other: 'Other',
+};
+
+/** Sent as multipart fields with the file; names are strings. */
+export const drawingSchema = z.object({
+  name: trimmed(150).min(2, 'Enter a drawing name'),
+  category: z.enum(DRAWING_CATEGORIES).default('architectural'),
+  notes: optionalText(1000),
+});
+export const drawingVersionSchema = z.object({ notes: optionalText(1000) });
+export const drawingReviewSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
+  note: optionalText(1000),
+});
+export const drawingCommentSchema = z.object({
+  body: trimmed(2000).min(1, 'Write a comment'),
+  x: z.number().min(0).max(1).nullable().optional().transform((v) => v ?? null),
+  y: z.number().min(0).max(1).nullable().optional().transform((v) => v ?? null),
+});

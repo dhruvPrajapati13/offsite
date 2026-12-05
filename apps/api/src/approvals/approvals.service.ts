@@ -1,0 +1,273 @@
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@offsite/shared';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { MemberContext } from '../common/request-context.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { NotificationsService } from './notifications.service.js';
+
+type Tx = Prisma.TransactionClient;
+
+export interface LevelSnapshot {
+  level: number;
+  roleId: string | null;
+  memberId: string | null;
+  label: string;
+}
+
+/**
+ * Each module registers what happens to its document when a request is decided
+ * (e.g. a transaction becomes approved and starts counting in balances).
+ */
+export interface ApprovalHandler {
+  onDecided(args: { companyId: string; docId: string; status: 'approved' | 'rejected'; decidedBy: MemberContext }, tx: Tx): Promise<void>;
+}
+
+export interface SubmitParams {
+  companyId: string;
+  docType: ApprovalDocType;
+  docId: string;
+  projectId?: string | null;
+  title: string;
+  amount?: number | null;
+  /** Where approvers open the document, e.g. /c/{companyId}/p/{projectId}/transaction */
+  link: string;
+  requestedBy: MemberContext;
+}
+
+type RequestRow = Prisma.ApprovalRequestGetPayload<{ include: { actions: true } }>;
+
+/**
+ * Multi-level approvals. A document is checked against the company's active rules for its type; the rule whose
+ * amount range fits (the most specific minimum wins) gives the levels. No matching rule means approved at once.
+ *
+ * Who can act on a pending request:
+ * - an approver of the current level (by role, or named);
+ * - with "allow skip", an approver of a later level, which approves everything up to theirs;
+ * - an Admin, whose approval completes the request.
+ * The person who raised a request can't approve it unless they are an Admin.
+ */
+@Injectable()
+export class ApprovalsService {
+  private readonly handlers = new Map<ApprovalDocType, ApprovalHandler>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  register(docType: ApprovalDocType, handler: ApprovalHandler) {
+    this.handlers.set(docType, handler);
+  }
+
+  /** Starts approval. Returns "approved" when no rule applies, otherwise "pending". Supersedes an earlier pending request. */
+  async submit(p: SubmitParams, tx: Tx): Promise<'approved' | 'pending'> {
+    await tx.approvalRequest.deleteMany({ where: { docType: p.docType, docId: p.docId, status: 'pending' } });
+    const amount = p.amount ?? 0;
+    const rules = await tx.approvalRule.findMany({
+      where: {
+        companyId: p.companyId,
+        docType: p.docType,
+        active: true,
+        minAmount: { lte: amount },
+        OR: [{ maxAmount: null }, { maxAmount: { gte: amount } }],
+      },
+      include: { levels: { orderBy: { level: 'asc' } } },
+      orderBy: { minAmount: 'desc' },
+      take: 1,
+    });
+    const rule = rules[0];
+    if (!rule?.levels.length) return 'approved';
+
+    const levels = await this.snapshot(p.companyId, rule.levels, tx);
+    await tx.approvalRequest.create({
+      data: {
+        companyId: p.companyId,
+        docType: p.docType,
+        docId: p.docId,
+        projectId: p.projectId ?? null,
+        title: p.title,
+        amount: p.amount ?? null,
+        ruleId: rule.id,
+        levels: levels as unknown as Prisma.InputJsonValue,
+        currentLevel: 1,
+        allowSkip: rule.allowSkip,
+        link: p.link,
+        requestedById: p.requestedBy.id,
+        actions: { create: { level: 0, action: 'submit', memberId: p.requestedBy.id } },
+      },
+    });
+    await this.notifyLevel(p.companyId, levels[0], { title: p.title, exclude: p.requestedBy.id }, tx);
+    return 'pending';
+  }
+
+  /** Drops any pending request for a document (e.g. it was deleted). */
+  async cancel(docType: ApprovalDocType, docId: string, tx: Tx | PrismaService = this.prisma) {
+    await tx.approvalRequest.deleteMany({ where: { docType, docId, status: 'pending' } });
+  }
+
+  async decide(requestId: string, member: MemberContext, decision: 'approve' | 'reject', comment: string | null) {
+    return this.prisma.$transaction(async (tx) => {
+      const request = await tx.approvalRequest.findFirst({ where: { id: requestId, companyId: member.companyId }, include: { actions: true } });
+      if (!request) throw new NotFoundException('Approval not found');
+      if (request.status !== 'pending') throw new ForbiddenException(`This was already ${request.status}`);
+      const levels = request.levels as unknown as LevelSnapshot[];
+      const actLevel = this.actingLevel(request, levels, member);
+      if (actLevel === null) throw new ForbiddenException("You're not an approver at this step");
+      const link = request.link;
+
+      if (decision === 'reject') {
+        await tx.approvalAction.create({ data: { requestId, level: actLevel, action: 'reject', memberId: member.id, comment } });
+        await tx.approvalRequest.update({ where: { id: requestId }, data: { status: 'rejected', decidedAt: new Date() } });
+        await this.handlers.get(request.docType)?.onDecided({ companyId: request.companyId, docId: request.docId, status: 'rejected', decidedBy: member }, tx);
+        await this.notifications.notify(
+          request.companyId,
+          [request.requestedById],
+          { type: 'approval_rejected', title: `Rejected: ${request.title}`, body: comment, link },
+          tx,
+        );
+        return { status: 'rejected' as const };
+      }
+
+      const final = member.isAdmin || actLevel >= levels.length;
+      await tx.approvalAction.create({ data: { requestId, level: actLevel, action: 'approve', memberId: member.id, comment } });
+      if (final) {
+        await tx.approvalRequest.update({ where: { id: requestId }, data: { status: 'approved', currentLevel: levels.length, decidedAt: new Date() } });
+        await this.handlers.get(request.docType)?.onDecided({ companyId: request.companyId, docId: request.docId, status: 'approved', decidedBy: member }, tx);
+        await this.notifications.notify(
+          request.companyId,
+          [request.requestedById],
+          { type: 'approval_approved', title: `Approved: ${request.title}`, body: comment, link },
+          tx,
+        );
+        return { status: 'approved' as const };
+      }
+      const next = actLevel + 1;
+      await tx.approvalRequest.update({ where: { id: requestId }, data: { currentLevel: next } });
+      await this.notifyLevel(request.companyId, levels[next - 1], { title: request.title, exclude: request.requestedById }, tx);
+      return { status: 'pending' as const };
+    });
+  }
+
+  async pendingCount(member: MemberContext) {
+    const rows = await this.prisma.approvalRequest.findMany({ where: { companyId: member.companyId, status: 'pending' }, include: { actions: true } });
+    return rows.filter((r) => this.actingLevel(r, r.levels as unknown as LevelSnapshot[], member) !== null).length;
+  }
+
+  /** Latest request per document, for status chips on lists. */
+  async latestFor(docType: ApprovalDocType, docIds: string[]) {
+    const map = new Map<string, { id: string; status: string; currentLevel: number; levels: number; waitingOn: string | null }>();
+    if (!docIds.length) return map;
+    const rows = await this.prisma.approvalRequest.findMany({ where: { docType, docId: { in: docIds } }, orderBy: { createdAt: 'asc' } });
+    for (const r of rows) {
+      const levels = r.levels as unknown as LevelSnapshot[];
+      map.set(r.docId, {
+        id: r.id,
+        status: r.status,
+        currentLevel: r.currentLevel,
+        levels: levels.length,
+        waitingOn: r.status === 'pending' ? levels[r.currentLevel - 1]?.label ?? null : null,
+      });
+    }
+    return map;
+  }
+
+  /** Builds views (with steps and whether the member can act) for a list of requests. */
+  async toViews(rows: RequestRow[], member: MemberContext): Promise<ApprovalRequestView[]> {
+    const memberIds = [...new Set(rows.flatMap((r) => [r.requestedById, ...r.actions.map((a) => a.memberId)]))];
+    const projectIds = [...new Set(rows.map((r) => r.projectId).filter(Boolean))] as string[];
+    const [members, projects] = await Promise.all([
+      this.prisma.companyMember.findMany({ where: { id: { in: memberIds } }, select: { id: true, user: { select: { name: true } } } }),
+      this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }),
+    ]);
+    const name = new Map(members.map((m) => [m.id, m.user.name]));
+    const projectName = new Map(projects.map((p) => [p.id, p.name]));
+
+    return rows.map((r) => {
+      const levels = r.levels as unknown as LevelSnapshot[];
+      const steps: ApprovalStepView[] = levels.map((l) => {
+        const act = [...r.actions].reverse().find((a) => a.level === l.level && a.action !== 'submit');
+        let status: ApprovalStepView['status'] = 'waiting';
+        if (act?.action === 'approve') status = 'done';
+        else if (act?.action === 'reject') status = 'rejected';
+        else if (r.status === 'approved') status = 'skipped';
+        else if (r.status === 'pending' && l.level === r.currentLevel) status = 'current';
+        else if (r.status === 'pending' && l.level < r.currentLevel) status = 'skipped';
+        return {
+          level: l.level,
+          label: l.label,
+          status,
+          actedBy: act ? name.get(act.memberId) ?? null : null,
+          actedAt: act ? act.createdAt.toISOString() : null,
+          comment: act?.comment ?? null,
+        };
+      });
+      return {
+        id: r.id,
+        docType: r.docType,
+        docId: r.docId,
+        projectId: r.projectId,
+        projectName: r.projectId ? projectName.get(r.projectId) ?? null : null,
+        title: r.title,
+        amount: r.amount === null ? null : Number(r.amount),
+        status: r.status,
+        currentLevel: r.currentLevel,
+        requestedBy: name.get(r.requestedById) ?? 'Unknown',
+        createdAt: r.createdAt.toISOString(),
+        decidedAt: r.decidedAt?.toISOString() ?? null,
+        canAct: r.status === 'pending' && this.actingLevel(r, levels, member) !== null,
+        steps,
+        link: r.link ?? '',
+      };
+    });
+  }
+
+  /** The level the member would approve at, or null if they can't act. */
+  actingLevel(
+    request: { status: string; currentLevel: number; requestedById: string; allowSkip: boolean },
+    levels: LevelSnapshot[],
+    member: MemberContext,
+  ): number | null {
+    if (request.status !== 'pending') return null;
+    if (member.isAdmin) return request.currentLevel;
+    if (request.requestedById === member.id) return null;
+    const matches = (l: LevelSnapshot) => (l.roleId && l.roleId === member.roleId) || (l.memberId && l.memberId === member.id);
+    const current = levels[request.currentLevel - 1];
+    if (current && matches(current)) return request.currentLevel;
+    const later = levels.filter((l) => l.level > request.currentLevel && matches(l));
+    if (later.length && request.allowSkip) return later[later.length - 1].level;
+    return null;
+  }
+
+  private async snapshot(companyId: string, levels: { level: number; roleId: string | null; memberId: string | null }[], tx: Tx): Promise<LevelSnapshot[]> {
+    const roleIds = levels.map((l) => l.roleId).filter(Boolean) as string[];
+    const memberIds = levels.map((l) => l.memberId).filter(Boolean) as string[];
+    const [roles, members] = await Promise.all([
+      tx.role.findMany({ where: { companyId, id: { in: roleIds } }, select: { id: true, name: true } }),
+      tx.companyMember.findMany({ where: { companyId, id: { in: memberIds } }, select: { id: true, user: { select: { name: true } } } }),
+    ]);
+    const roleName = new Map(roles.map((r) => [r.id, r.name]));
+    const memberName = new Map(members.map((m) => [m.id, m.user.name]));
+    return levels.map((l, i) => ({
+      level: i + 1,
+      roleId: l.roleId,
+      memberId: l.memberId,
+      label: l.roleId ? roleName.get(l.roleId) ?? 'Removed role' : memberName.get(l.memberId!) ?? 'Removed member',
+    }));
+  }
+
+  private async notifyLevel(
+    companyId: string,
+    level: LevelSnapshot | undefined,
+    p: { title: string; exclude: string },
+    tx: Tx,
+  ) {
+    if (!level) return;
+    const ids = level.memberId ? [level.memberId] : await this.notifications.membersWithRole(companyId, level.roleId!, tx);
+    await this.notifications.notify(
+      companyId,
+      ids.filter((id) => id !== p.exclude),
+      { type: 'approval_needed', title: `Approval needed: ${p.title}`, body: `Level ${level.level} · ${level.label}`, link: `/c/${companyId}/approvals` },
+      tx,
+    );
+  }
+}
