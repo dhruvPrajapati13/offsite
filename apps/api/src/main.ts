@@ -26,4 +26,6 @@ async function bootstrap() {
 
   await app.listen(config.port);
 }
-await bootstrap();
+// Not awaited: on Vercel, app.listen() is taken over by the platform and never resolves,
+// so awaiting it here would keep the module from finishing loading and every request would hang.
+void bootstrap();
