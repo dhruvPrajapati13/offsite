@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { Dialog, Drawer } from "@/components/ui/overlay";
-import { Badge, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { ApprovalSteps } from "@/features/approvals/components";
 import { AttachmentList } from "@/features/site/attachments";
 import { fmtQty, projectBase, useInvalidateMaterials, useMaterialCategories, useMaterialRequest, useMaterialRequests, useProjectMaterials, type RequestRow } from "./api";
@@ -70,7 +70,7 @@ export function RequestsDrawer({
   return (
     <Drawer open={open} onClose={onClose} title="Material request" width="max-w-xl">
       <div className="space-y-4">
-        <div className="grid grid-cols-4 gap-2" role="tablist">
+        <div className={cn(segTrack, "grid w-full grid-cols-4")} role="tablist">
           {REQUEST_TABS.map((t) => (
             <button
               key={t}
@@ -81,10 +81,7 @@ export function RequestsDrawer({
                 setTab(t);
                 setSelected(new Set());
               }}
-              className={cn(
-                "rounded-lg border py-2 text-sm font-medium",
-                tab === t ? "border-ink-900 bg-ink-900 text-white" : "border-line text-text hover:bg-surface",
-              )}
+              className={segItem(tab === t)}
             >
               {REQUEST_TAB_LABELS[t]}
             </button>

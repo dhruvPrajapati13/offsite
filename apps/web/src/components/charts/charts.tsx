@@ -12,11 +12,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/misc";
 
-/** Fixed categorical order: 1 blue, 2 orange, 3 aqua. Past three series, fold into "Other". */
-export const SERIES = ["#257de0", "#f47230", "#00b894"] as const;
-const GRID = "#e7e7e7";
-const AXIS = "#c2c2c2";
-const INK_2 = "#666666";
+/**
+ * Fixed categorical order in Offsite's colours: 1 teal (brand), 2 amber, 3 indigo. Past three series, fold into "Other".
+ * Validated for the light card surface (CVD ΔE ≥ 12, normal-vision ΔE ≥ 25); amber sits under 3:1, so legend + table view stay.
+ */
+export const SERIES = ["#0f8f80", "#e0811f", "#5b62d6"] as const;
+const GRID = "#edf0f4";
+const AXIS = "#d3d9e3";
+const INK_2 = "#5f6b80";
 
 export interface Series {
   name: string;
@@ -312,13 +315,13 @@ export function BarList({
       {items.map((i) => (
         <li key={i.label} className="text-sm">
           <div className="mb-1 flex items-baseline justify-between gap-3">
-            <span className="truncate">{i.label}</span>
+            <span className="truncate text-text-2">{i.label}</span>
             <span className="num shrink-0 font-medium">
               {format(i.value)}
               {i.note && <span className="ml-1.5 text-xs font-normal">{i.note}</span>}
             </span>
           </div>
-          <div className="relative h-2.5 rounded-full bg-slate-100">
+          <div className="relative h-2 rounded-full bg-ink-100">
             <div className="h-full rounded-full" style={{ width: `${(Math.max(i.value, 0) / max) * 100}%`, background: color }} />
             {i.marker != null && i.marker > 0 && (
               <span
@@ -398,21 +401,21 @@ export function ChartCard({
 }) {
   const [view, setView] = useState<"chart" | "table">("chart");
   return (
-    <Card className={cn("p-5", className)}>
-      <div className="mb-3 flex items-start justify-between gap-3">
+    <Card className={cn("p-5 lg:p-6", className)}>
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em]">{title}</h3>
+          {subtitle && <p className="mt-1 max-w-xl text-xs leading-5 text-muted">{subtitle}</p>}
         </div>
         {table && (
-          <div className="inline-flex shrink-0 rounded-md border border-line p-0.5 text-xs" role="tablist" aria-label={`${title} view`}>
+          <div className="inline-flex shrink-0 rounded-lg bg-ink-50 p-0.5 text-xs ring-1 ring-inset ring-line" role="tablist" aria-label={`${title} view`}>
             {(["chart", "table"] as const).map((v) => (
               <button
                 key={v}
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={cn("rounded px-2 py-0.5", view === v ? "bg-surface font-medium text-text" : "text-muted hover:text-text")}
+                className={cn("rounded-md px-2.5 py-1 transition-colors", view === v ? "bg-white font-medium text-text shadow-xs" : "text-muted hover:text-text")}
               >
                 {v === "chart" ? "Chart" : "Table"}
               </button>

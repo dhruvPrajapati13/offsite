@@ -214,7 +214,7 @@ function Projects() {
                     <td className="num px-4 py-3 text-right text-[13px]">
                       <span className="text-emerald-700">{formatINRShort(p.moneyIn)}</span>
                       <span className="text-muted"> / </span>
-                      <span className="text-red-700">{formatINRShort(p.moneyOut)}</span>
+                      <span className="text-text">{formatINRShort(p.moneyOut)}</span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className={cn("num inline-block min-w-7 rounded-md px-1.5 py-0.5 text-xs font-medium", p.openTodos ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-muted")}>

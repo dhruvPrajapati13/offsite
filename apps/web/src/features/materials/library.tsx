@@ -65,7 +65,7 @@ export function MaterialLibrary() {
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <Card className="h-fit p-2">
           <div className="flex items-center justify-between px-2 py-1.5">
-            <h2 className="text-[13px] font-semibold uppercase text-muted">Categories</h2>
+            <h2 className="text-[13px] font-semibold text-muted">Categories</h2>
             {canEdit && (
               <Button size="sm" variant="ghost" onClick={() => setCategoryDialog({})}>
                 <Plus className="h-3.5 w-3.5" /> Add

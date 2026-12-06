@@ -34,12 +34,12 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await shot(page, "03-project-overview");
 
   // A second project the member must not see
-  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();
   await page.getByRole("button", { name: "New project" }).first().click();
   await page.getByLabel("Project name").fill("Hidden Warehouse");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Hidden Warehouse", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("link", { name: "Riverside Apartments" })).toBeVisible();
   await shot(page, "04-projects-list");
 

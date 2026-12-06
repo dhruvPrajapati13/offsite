@@ -7,7 +7,7 @@ import { AlertTriangle, CalendarRange, ChevronDown, ClipboardList, HardHat, Imag
 import { PROJECT_CATEGORY_LABELS, PROJECT_STAGE_LABELS, STAFF_STATUS_LABELS, shortMonthLabel, type ProjectDashboard, type StaffStatus } from "@offsite/shared";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, Badge, Card, ErrorState, ProgressBar, Spinner } from "@/components/ui/misc";
+import { Avatar, Badge, Card, ErrorState, ProgressBar, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { BarList, ChartCard, ColumnChart, LineChart, SERIES } from "@/components/charts/charts";
 import { useProject } from "@/features/projects/api";
 import { shortDay, useProjectDashboard } from "@/features/dashboard/api";
@@ -56,14 +56,14 @@ export default function ProjectOverview() {
         ) : (
           <>
             {d.financial && (
-              <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="tablist" aria-label="Dashboard view">
+              <div className={segTrack} role="tablist" aria-label="Dashboard view">
                 {(["financial", "operational"] as const).map((t) => (
                   <button
                     key={t}
                     role="tab"
                     aria-selected={active === t}
                     onClick={() => setTab(t)}
-                    className={cn("rounded-md px-3 py-1.5 text-sm", active === t ? "bg-brand-600 font-medium text-white" : "text-muted hover:text-text")}
+                    className={segItem(active === t)}
                   >
                     {t === "financial" ? "Financial" : "Operational"}
                   </button>

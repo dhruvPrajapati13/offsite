@@ -5,7 +5,7 @@ import { MATERIAL_ENTRY_LABELS } from "@offsite/shared";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Drawer } from "@/components/ui/overlay";
-import { EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { fmtQty, useMaterialDetail } from "./api";
 
 type Filter = "all" | "in" | "out";
@@ -49,7 +49,7 @@ export function MaterialDetailDrawer({ projectId, materialId, onClose, onOpenEnt
               <p className="text-lg font-semibold text-red-700">{fmtQty(d.stockOut)}</p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2" role="tablist">
+          <div className={cn(segTrack, "grid w-full grid-cols-3")} role="tablist">
             {(
               [
                 ["all", "All entries"],
@@ -63,7 +63,7 @@ export function MaterialDetailDrawer({ projectId, materialId, onClose, onOpenEnt
                 role="tab"
                 aria-selected={filter === k}
                 onClick={() => setFilter(k)}
-                className={cn("rounded-lg border py-2 text-sm font-medium", filter === k ? "border-ink-900 bg-ink-900 text-white" : "border-line hover:bg-surface")}
+                className={segItem(filter === k)}
               >
                 {label}
               </button>

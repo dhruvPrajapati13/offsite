@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
-import { EmptyState, Spinner } from "@/components/ui/misc";
+import { EmptyState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { useCompanyWorkers, useInvalidateAttendance, type Worker } from "./api";
 import { WorkerForm } from "./worker-form";
 
@@ -103,14 +103,14 @@ function AddWorkers({ onClose, projectId, onProject, canCreate }: { onClose: () 
         </>
       }
     >
-      <div className="mb-5 inline-flex rounded-lg bg-surface p-1 text-sm" role="tablist">
+      <div className={cn(segTrack, "mb-5")} role="tablist">
         {(["existing", "new"] as const).map((t) => (
           <button
             key={t}
             role="tab"
             aria-selected={showTab === t}
             onClick={() => setTab(t)}
-            className={cn("rounded-md px-3 py-1.5", showTab === t ? "bg-white font-medium shadow-xs" : "text-muted hover:text-text")}
+            className={segItem(showTab === t)}
           >
             {t === "existing" ? "Existing workers" : "New worker"}
           </button>

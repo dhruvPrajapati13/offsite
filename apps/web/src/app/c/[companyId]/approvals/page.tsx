@@ -8,7 +8,7 @@ import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
-import { Badge, Card, EmptyState, ErrorState, PageHeader, Spinner } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, PageHeader, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { ApprovalBadge, ApprovalSteps, DecisionBox } from "@/features/approvals/components";
 import { useApprovals } from "@/features/approvals/api";
 
@@ -37,14 +37,14 @@ export default function ApprovalsPage() {
     <div className="max-w-5xl">
       <PageHeader title="Approvals" description="Payments, bills, payment requests, leave and payroll that need a decision" />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="tablist" aria-label="Approvals view">
+        <div className={segTrack} role="tablist" aria-label="Approvals view">
           {tabs.map(([v, label]) => (
             <button
               key={v}
               role="tab"
               aria-selected={view === v}
               onClick={() => setView(v)}
-              className={cn("rounded-md px-3 py-1.5 text-sm", view === v ? "bg-brand-600 font-medium text-white" : "text-muted hover:text-text")}
+              className={segItem(view === v)}
             >
               {label}
             </button>

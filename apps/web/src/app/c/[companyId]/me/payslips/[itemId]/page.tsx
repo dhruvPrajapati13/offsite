@@ -60,7 +60,7 @@ export default function PayslipPage() {
             </div>
           </div>
           <div className="text-right">
-            <p className="text-xs uppercase tracking-wide text-muted">Payslip</p>
+            <p className="text-xs font-medium text-muted">Payslip</p>
             <p className="text-base font-semibold">{s.monthLabel}</p>
             {s.paidAt && <p className="text-xs text-muted">Paid {formatDate(s.paidAt)}</p>}
           </div>

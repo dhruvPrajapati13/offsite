@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import { usePermission } from "@/lib/company";
-import { cn } from "@/lib/utils";
+import { segItem, segTrack } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { RequirePermission } from "@/components/common/guard";
 import { useProjectWorkers, type Worker } from "@/features/attendance/api";
@@ -32,14 +32,14 @@ function Attendance() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg bg-white p-1 text-sm shadow-xs ring-1 ring-line" role="tablist" aria-label="Attendance view">
+        <div className={segTrack} role="tablist" aria-label="Attendance view">
           {(["daily", "summary"] as const).map((v) => (
             <button
               key={v}
               role="tab"
               aria-selected={view === v}
               onClick={() => setView(v)}
-              className={cn("rounded-md px-3 py-1.5", view === v ? "bg-brand-50 font-medium text-brand-700" : "text-muted hover:text-text")}
+              className={segItem(view === v)}
             >
               {v === "daily" ? "Daily" : "Summary"}
             </button>

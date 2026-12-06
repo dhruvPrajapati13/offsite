@@ -2,7 +2,7 @@ import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type Selec
 import { cn } from "@/lib/utils";
 
 const control =
-  "w-full rounded-md border border-line bg-white px-3 text-sm text-text placeholder:text-muted/70 shadow-xs transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-surface disabled:text-muted aria-[invalid=true]:border-red-400";
+  "w-full rounded-lg border border-line-strong/80 bg-white px-3 text-sm text-text placeholder:text-muted/60 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-line-strong focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:bg-ink-50 disabled:text-muted aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:ring-red-500/15";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...rest },
@@ -23,7 +23,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ref,
 ) {
   return (
-    <select ref={ref} className={cn(control, "h-9 pr-8", className)} {...rest}>
+    <select ref={ref} className={cn(control, "h-9 cursor-pointer pr-8", className)} {...rest}>
       {children}
     </select>
   );
@@ -55,7 +55,7 @@ export function Field({
       </label>
       {children({ id, "aria-invalid": !!error, "aria-describedby": error || hint ? msgId : undefined })}
       {error ? (
-        <p id={msgId} className="text-xs text-red-600">
+        <p id={msgId} className="text-xs text-red-700">
           {error}
         </p>
       ) : hint ? (
@@ -70,7 +70,7 @@ export function Field({
 export function Checkbox({ label, description, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; description?: string }) {
   return (
     <label className="flex items-start gap-2.5 text-sm cursor-pointer">
-      <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-line accent-brand-600" {...rest} />
+      <input type="checkbox" className="mt-0.5 h-4 w-4 cursor-pointer rounded border-line accent-brand-600" {...rest} />
       <span>
         <span className="text-text">{label}</span>
         {description && <span className="block text-xs text-muted">{description}</span>}

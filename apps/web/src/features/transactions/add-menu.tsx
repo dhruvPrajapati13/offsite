@@ -58,7 +58,7 @@ export function AddTransactionMenu({ onPick, onPickMaterial }: { onPick: (t: Tra
           ))}
           {onPickMaterial && (
             <>
-              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[11px] font-semibold uppercase text-muted">Material</p>
+              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-xs font-medium text-muted">Material</p>
               {MATERIAL_ITEMS.map((m) => (
                 <button
                   key={m.kind}

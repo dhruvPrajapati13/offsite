@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { useProject } from "@/features/projects/api";
 import { fmtQty, projectBase, useInvalidateMaterials, useMaterialCategories, useProjectMaterials, type MaterialView, type PendingReceive, type ProjectMaterialRow } from "./api";
 import { MaterialPickerDrawer } from "./material-picker";
@@ -106,7 +106,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      <div className="flex gap-1 rounded-full bg-white p-1 shadow-xs ring-1 ring-line w-fit" role="tablist">
+      <div className={segTrack} role="tablist">
         {(
           [
             ["list", "Material list"],
@@ -119,7 +119,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
             role="tab"
             aria-selected={view === k}
             onClick={() => setView(k)}
-            className={cn("rounded-full px-4 py-1.5 text-[13px] font-medium", view === k ? "bg-ink-900 text-white" : "text-muted hover:text-text")}
+            className={segItem(view === k)}
           >
             {label}
           </button>
@@ -156,11 +156,11 @@ export function MaterialTab({ projectId }: { projectId: string }) {
       ) : (
         <div className="space-y-4">
           {list.data.groups.map((g) => (
-            <Card key={g.category?.id ?? "none"} className="overflow-hidden">
-              <table className="w-full text-sm">
+            <Card key={g.category?.id ?? "none"} className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-sm">
                 <thead>
-                  <tr className="bg-surface text-left">
-                    <th className="px-4 py-3 text-[13px] font-semibold uppercase text-text">{g.category?.name ?? "Uncategorised"}</th>
+                  <tr className="bg-ink-50/70 text-left">
+                    <th className="px-4 py-3 text-[13px] font-semibold text-text">{g.category?.name ?? "Uncategorised"}</th>
                     <th className="w-24 px-3 py-3 text-xs font-medium text-muted">Unit</th>
                     <th className="w-32 px-3 py-3 text-center text-xs font-medium text-muted">Estimated</th>
                     <th className="w-28 px-3 py-3 text-right text-xs font-medium text-muted">Received</th>
@@ -170,9 +170,9 @@ export function MaterialTab({ projectId }: { projectId: string }) {
                 </thead>
                 <tbody>
                   {g.items.map((row) => (
-                    <tr key={row.material.id} className="group border-t border-line hover:bg-surface/50">
+                    <tr key={row.material.id} className="group border-t border-line transition-colors hover:bg-ink-50/60">
                       <td className="px-4 py-3">
-                        <button type="button" onClick={() => setDetailId(row.material.id)} className="font-medium text-text hover:text-brand-700 hover:underline">
+                        <button type="button" onClick={() => setDetailId(row.material.id)} className="text-left font-medium text-text hover:text-brand-700 hover:underline">
                           {row.material.name}
                         </button>
                       </td>

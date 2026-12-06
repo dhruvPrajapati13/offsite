@@ -77,8 +77,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       {data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Stat label="Money in" value={data.summary.moneyIn} tone="text-emerald-700" />
-          <Stat label="Money out" value={data.summary.moneyOut} tone="text-red-700" hint={company ? "Payments, expenses and salaries" : "Payments out + expenses"} />
-          <Stat label="Net" value={data.summary.net} tone={data.summary.net >= 0 ? "text-emerald-700" : "text-red-700"} />
+          <Stat label="Money out" value={data.summary.moneyOut} hint={company ? "Payments, expenses and salaries" : "Payments out + expenses"} />
+          <Stat label="Net" value={data.summary.net} tone={data.summary.net >= 0 ? "text-money-in" : "text-red-700"} />
           <Stat label="Purchases" value={data.summary.purchases} hint={`Input GST ${formatINRShort(data.summary.inputGst)}`} />
           <Stat
             label="Expenses"
@@ -279,12 +279,12 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
 
 function Stat({ label, value, tone, hint }: { label: string; value: number; tone?: string; hint?: string }) {
   return (
-    <Card className="p-4">
-      <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={cn("num mt-1.5 text-lg font-semibold", tone)} title={formatINR(value, true)}>
+    <Card className="p-4 lg:p-5">
+      <p className="text-[13px] text-muted">{label}</p>
+      <p className={cn("num mt-2 text-2xl font-semibold tracking-[-0.015em]", tone)} title={formatINR(value, true)}>
         {formatINRShort(value)}
       </p>
-      {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </Card>
   );
 }

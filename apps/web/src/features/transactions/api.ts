@@ -136,12 +136,11 @@ export function useInvalidateMoney() {
 /** Entries posted by Payroll: shown everywhere, edited only in Payroll. */
 export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(t);
 
-/** Money moving in (green) or out (red); bills don't move money. */
+/** Money moving in reads green; money out stays in text ink (paying is normal, not an error). Bills don't move money. */
 export function amountTone(t: TransactionKind) {
-  if (t === "payment_in") return "text-emerald-700";
-  if (t === "payment_out" || t === "expense" || t === "salary" || t === "salary_advance") return "text-red-700";
-  if (t === "material_return") return "text-emerald-700";
-  return "";
+  if (t === "payment_in" || t === "material_return") return "text-money-in";
+  if (t === "payment_out" || t === "expense" || t === "salary" || t === "salary_advance") return "text-text";
+  return "text-text-2";
 }
 
 /** Badge tone per type: money in green, money out red, bills amber/blue. */

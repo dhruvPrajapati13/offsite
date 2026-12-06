@@ -36,27 +36,28 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const base = `/c/${companyId}/p/${projectId}`;
 
   return (
-    <div className="-mx-4 -mt-6 lg:-mx-8">
-      <div className="border-b border-line bg-white px-4 pt-4 lg:px-8">
-        <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text">
+    <div className="-mx-4 -mt-6 lg:-mx-8 lg:-mt-8">
+      <div className="border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6">
+        <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text lg:hidden">
           <ArrowLeft className="h-3.5 w-3.5" /> All projects
         </Link>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Avatar name={p.name} color={p.color} size="lg" />
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold tracking-tight">{p.name}</h1>
-            <p className="flex items-center gap-1 text-xs text-muted">
-              {p.code && <span className="mr-2 font-medium text-text/70">{p.code}</span>}
+          <div className="min-w-0 flex-1 basis-48">
+            <h1 className="truncate text-xl font-semibold tracking-[-0.015em] lg:text-2xl">{p.name}</h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+              {p.code && <span className="code-stamp">{p.code}</span>}
               {(p.city || p.address) && (
-                <>
+                <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5" aria-hidden /> {p.city || p.address}
-                </>
+                </span>
               )}
             </p>
           </div>
+          <div className="flex items-center gap-2">
           <button
             onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
-            className={cn("rounded-md p-2 hover:bg-surface", p.pinned ? "text-brand-600" : "text-muted")}
+            className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
             aria-label={p.pinned ? "Unpin project" : "Pin project"}
             title={p.pinned ? "Unpin" : "Pin to top of the list"}
           >
@@ -83,8 +84,9 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
           ) : (
             <Badge tone={statusTone[p.status]}>{PROJECT_STATUS_LABELS[p.status]}</Badge>
           )}
+          </div>
         </div>
-        <nav className="-mb-px mt-4 flex gap-1 overflow-x-auto" aria-label="Project sections">
+        <nav className="-mx-4 -mb-px mt-5 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] lg:-mx-2 lg:px-0" aria-label="Project sections">
           {PROJECT_TABS.map((t) => {
             const href = `${base}/${t.slug}`;
             const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -94,8 +96,8 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-sm transition-colors",
-                  active ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-muted hover:text-text",
+                  "whitespace-nowrap border-b-2 px-3 pb-3 pt-1 text-sm transition-colors",
+                  active ? "border-brand-600 font-medium text-text" : "border-transparent text-muted hover:border-line-strong hover:text-text",
                 )}
               >
                 {t.label}
@@ -104,7 +106,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
-      <div className="px-4 py-6 lg:px-8">{children}</div>
+      <div className="px-4 py-6 lg:px-8 lg:py-8">{children}</div>
     </div>
   );
 }

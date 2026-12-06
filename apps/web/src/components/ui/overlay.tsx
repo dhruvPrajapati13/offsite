@@ -61,25 +61,25 @@ export function Drawer({
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-ink-950/40 backdrop-blur-[1px]" onClick={onClose} aria-hidden />
+      <div className="fade-enter absolute inset-0 bg-ink-950/45" onClick={onClose} aria-hidden />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn("relative flex h-full w-full flex-col bg-white shadow-2xl drawer-enter", width)}
+        className={cn("drawer-enter relative flex h-full w-full flex-col bg-white shadow-[-24px_0_48px_-12px_rgb(10_16_28/0.25)]", width)}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
           <div>
-            <h2 className="text-base font-semibold text-text">{title}</h2>
-            {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+            <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-text">{title}</h2>
+            {description && <p className="mt-1 text-[13px] text-muted">{description}</p>}
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="-mr-2 -mt-1">
             <X className="h-4 w-4" />
           </Button>
         </header>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-line bg-surface/60 px-6 py-3">{footer}</footer>}
+        {footer && <footer className="flex justify-end gap-2 border-t border-line bg-ink-50/70 px-6 py-3.5">{footer}</footer>}
       </div>
     </div>,
     document.body,
@@ -103,13 +103,13 @@ export function Dialog({
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-ink-950/40" onClick={onClose} aria-hidden />
-      <div role="dialog" aria-modal="true" aria-label={title} className="relative w-full max-w-md rounded-xl bg-white shadow-2xl">
-        <div className="px-6 pt-5 pb-4">
-          <h2 className="text-base font-semibold">{title}</h2>
+      <div className="fade-enter absolute inset-0 bg-ink-950/45" onClick={onClose} aria-hidden />
+      <div role="dialog" aria-modal="true" aria-label={title} className="pop-enter relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-pop ring-1 ring-ink-950/5">
+        <div className="px-6 pt-6 pb-5">
+          <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
           <div className="mt-2 text-sm text-muted">{children}</div>
         </div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line px-6 py-3">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-line bg-ink-50/70 px-6 py-3.5">{footer}</div>}
       </div>
     </div>,
     document.body,

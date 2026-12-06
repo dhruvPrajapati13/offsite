@@ -2,27 +2,51 @@
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono-face), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Offsite palette: deep ink navigation, teal brand, warm amber for highlights */
-  --color-ink-950: #0b1220;
-  --color-ink-900: #111a2c;
-  --color-ink-800: #1b263b;
-  --color-ink-700: #2a3750;
-  --color-ink-300: #a7b1c4;
+  /* Offsite palette: deep ink navigation, teal brand, warm amber for highlights.
+     Surfaces stay near-neutral (a faint ink tint); colour lives in the accent, charts and status. */
+  --color-ink-950: #0a101c;
+  --color-ink-900: #101827;
+  --color-ink-800: #1a2436;
+  --color-ink-700: #283449;
+  --color-ink-600: #3b475d;
+  --color-ink-400: #7d889c;
+  --color-ink-300: #a3adbf;
+  --color-ink-200: #d3d9e3;
+  --color-ink-100: #e9edf3;
+  --color-ink-50: #f3f5f9;
 
-  --color-brand-50: #effaf7;
-  --color-brand-100: #d5f2ea;
-  --color-brand-200: #a9e3d4;
+  --color-brand-50: #eefaf7;
+  --color-brand-100: #d3f1e9;
+  --color-brand-200: #a6e1d2;
+  --color-brand-300: #6ec9b5;
+  --color-brand-400: #34ad97;
   --color-brand-500: #14907e;
   --color-brand-600: #0f766e;
   --color-brand-700: #115e59;
+  --color-brand-800: #134e4a;
+  --color-brand-900: #0f3b38;
 
   --color-amber-accent: #d97706;
 
-  --color-surface: #f5f6f8;
-  --color-line: #e4e7ec;
-  --color-text: #101828;
-  --color-muted: #5d6b82;
+  --color-surface: #f5f7fa;
+  --color-line: #e4e8ee;
+  --color-line-strong: #d3d9e3;
+  --color-text: #111827;
+  --color-text-2: #3b475d;
+  --color-muted: #5f6b80;
+
+  /* Money: inflow reads green; outflow stays in text ink (it's normal, not an error). */
+  --color-money-in: #047857;
+
+  --radius-control: 8px;
+
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.04);
+  --shadow-pop: 0 12px 32px -4px rgb(16 24 40 / 0.14), 0 4px 8px -2px rgb(16 24 40 / 0.06);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html,
@@ -34,6 +58,12 @@ body {
 body {
   font-family: var(--font-sans);
   font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-brand-100);
+  color: var(--color-brand-900);
 }
 
 /* Tabular numbers for money and counts */
@@ -41,14 +71,144 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Signature: site and document codes (GVR-01, MR-12, GRN-4) read like a stamped reference. */
+.code-stamp {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  color: var(--color-text-2);
+  background: var(--color-ink-50);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  white-space: nowrap;
+}
+
+/* Small keyboard hint, e.g. ⌘K */
+.keycap {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-muted);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--color-line), 0 1px 0 var(--color-line);
+}
+
 :focus-visible {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
 }
 
+@layer base {
+  /* One chevron for every native select, so dropdowns match the inputs on every browser. */
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%235f6b80' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 16px 16px;
+    padding-right: 32px;
+  }
+
+  input[type="date"],
+  input[type="month"],
+  input[type="time"] {
+    color-scheme: light;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="month"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    opacity: 0.55;
+    cursor: pointer;
+    transition: opacity 150ms;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover,
+  input[type="month"]::-webkit-calendar-picker-indicator:hover,
+  input[type="time"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 0.9;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-brand-600);
+  }
+
+  /* Table headers across the app: quiet, sentence case, one weight. */
+  thead th {
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+
+  /* Thin, quiet scrollbars inside panels and tables. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink-200) transparent;
+  }
+}
+
+/* On phones, tables in a scroll container keep a readable width and scroll sideways instead of squashing.
+   In the base layer so a table's own min-w-* utility still wins. */
+@layer base {
+  @media (max-width: 767px) {
+    .overflow-x-auto > table,
+    .overflow-x-auto > div > table {
+      min-width: 600px;
+    }
+  }
+}
+
+/* ---- Motion: one easing curve; short and purposeful ---- */
 @keyframes drawer-in {
   from {
-    transform: translateX(24px);
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes pop-in {
+  from {
+    transform: translateY(6px) scale(0.98);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes menu-in {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes page-in {
+  from {
+    transform: translateY(6px);
     opacity: 0;
   }
   to {
@@ -57,10 +217,26 @@ body {
   }
 }
 .drawer-enter {
-  animation: drawer-in 160ms ease-out;
+  animation: drawer-in 260ms var(--ease-out);
+}
+.pop-enter {
+  animation: pop-in 200ms var(--ease-out);
+}
+.menu-enter {
+  animation: menu-in 160ms var(--ease-out);
+}
+.fade-enter {
+  animation: fade-in 200ms var(--ease-out);
+}
+.page-enter {
+  animation: page-in 320ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .drawer-enter {
+  .drawer-enter,
+  .pop-enter,
+  .menu-enter,
+  .fade-enter,
+  .page-enter {
     animation: none;
   }
 }

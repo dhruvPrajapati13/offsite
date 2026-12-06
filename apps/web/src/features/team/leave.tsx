@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/format";
 import { useOpenParam } from "@/lib/use-open-param";
 import { cn } from "@/lib/utils";
 import { Drawer } from "@/components/ui/overlay";
-import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { AttachmentList } from "@/features/site/attachments";
 import { localIso, useLeaveBalances, useLeaveRequest, useLeaveRequests, type LeaveRequest } from "./api";
@@ -38,14 +38,14 @@ export function LeaveBoard() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="tablist" aria-label="View">
+        <div className={segTrack} role="tablist" aria-label="View">
           {(["requests", "balances"] as const).map((v) => (
             <button
               key={v}
               role="tab"
               aria-selected={view === v}
               onClick={() => setView(v)}
-              className={cn("rounded-md px-3 py-1.5 text-sm", view === v ? "bg-brand-50 font-medium text-brand-700" : "text-muted hover:text-text")}
+              className={segItem(view === v)}
             >
               {v === "requests" ? "Requests" : "Balances"}
             </button>

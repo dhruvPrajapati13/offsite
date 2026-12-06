@@ -6,11 +6,12 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "outline-danger";
 type Size = "sm" | "md" | "icon";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700 shadow-sm",
-  secondary: "bg-white text-text border border-line hover:bg-surface shadow-sm",
-  ghost: "text-muted hover:bg-surface hover:text-text",
-  danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm",
-  "outline-danger": "border border-red-200 text-red-700 bg-white hover:bg-red-50",
+  primary:
+    "bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(16_24_40/0.12)] hover:bg-brand-700 active:bg-brand-800",
+  secondary: "bg-white text-text border border-line-strong/80 shadow-xs hover:bg-ink-50 hover:border-line-strong active:bg-ink-100",
+  ghost: "text-muted hover:bg-ink-50 hover:text-text active:bg-ink-100",
+  danger: "bg-red-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(16_24_40/0.12)] hover:bg-red-700",
+  "outline-danger": "border border-red-200 text-red-700 bg-white shadow-xs hover:bg-red-50",
 };
 const sizes: Record<Size, string> = {
   sm: "h-8 px-3 text-[13px] gap-1.5",
@@ -34,7 +35,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap",
+        "inline-flex items-center rounded-lg font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55 [&_svg]:shrink-0",
         variants[variant],
         sizes[size],
         className,

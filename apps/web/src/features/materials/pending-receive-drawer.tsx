@@ -6,7 +6,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/overlay";
-import { EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { fmtQty, usePendingReceive, type PendingReceive } from "./api";
 import type { ReceiveLine } from "./received-form";
 
@@ -68,7 +68,7 @@ export function PendingReceiveDrawer({
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 rounded-lg bg-surface p-1" role="tablist">
+        <div className={cn(segTrack, "grid w-full grid-cols-2")} role="tablist">
           {(
             [
               ["transfers", "Transferred items", transfers.length],
@@ -81,9 +81,9 @@ export function PendingReceiveDrawer({
               type="button"
               aria-selected={active === key}
               onClick={() => setTab(key)}
-              className={cn("rounded-md py-2 text-sm font-medium", active === key ? "bg-white text-brand-700 shadow-sm" : "text-muted hover:text-text")}
+              className={segItem(active === key)}
             >
-              {label} <span className="ml-1 rounded-full bg-brand-50 px-1.5 text-xs text-brand-700">{n}</span>
+              {label} <span className="num text-xs font-normal text-muted">{n}</span>
             </button>
           ))}
         </div>

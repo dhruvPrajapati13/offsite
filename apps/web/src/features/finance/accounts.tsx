@@ -229,7 +229,7 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
               <Figure label="In" tone="text-emerald-700">
                 {formatINR(s.totalIn, true)}
               </Figure>
-              <Figure label="Out" tone="text-red-700">
+              <Figure label="Out">
                 {formatINR(s.totalOut, true)}
               </Figure>
               <Figure label="Closing">{formatINR(s.closingBalance, true)}</Figure>
@@ -257,7 +257,7 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
                           {(e.projectName || e.reference) && <p className="text-xs text-muted">{[e.projectName, e.reference].filter(Boolean).join(" · ")}</p>}
                         </td>
                         <td className="num px-3 py-2 text-right text-emerald-700">{e.moneyIn ? formatINR(e.moneyIn, true) : ""}</td>
-                        <td className="num px-3 py-2 text-right text-red-700">{e.moneyOut ? formatINR(e.moneyOut, true) : ""}</td>
+                        <td className="num px-3 py-2 text-right">{e.moneyOut ? formatINR(e.moneyOut, true) : ""}</td>
                         <td className={cn("num px-3 py-2 text-right", e.balance < 0 && "text-red-700")}>{formatINR(e.balance, true)}</td>
                       </tr>
                     ))}

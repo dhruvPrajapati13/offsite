@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/form";
-import { Avatar, Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Avatar, Badge, Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { priorityTone, todosBase, useInvalidateTodos, useTodos, type Todo, type TodoFilters } from "@/features/todos/api";
 import { TodoDetailDrawer } from "@/features/todos/todo-detail";
 import { useOpenParam } from "@/lib/use-open-param";
@@ -53,17 +53,14 @@ export default function ProjectTodos() {
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
-          <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="tablist" aria-label="Filter to-dos">
+          <div className={segTrack} role="tablist" aria-label="Filter to-dos">
             {STATUS_TABS.map((t) => (
               <button
                 key={t.key}
                 role="tab"
                 aria-selected={status === t.key}
                 onClick={() => setStatus(t.key)}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-sm transition-colors",
-                  status === t.key ? "bg-brand-600 font-medium text-white" : "text-muted hover:text-text",
-                )}
+                className={segItem(status === t.key)}
               >
                 {t.label}
               </button>

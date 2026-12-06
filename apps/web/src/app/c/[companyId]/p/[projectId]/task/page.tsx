@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/overlay";
-import { Avatar, Badge, Card, EmptyState, ErrorState, ProgressBar, RowMenu, Spinner } from "@/components/ui/misc";
+import { Avatar, Badge, Card, EmptyState, ErrorState, ProgressBar, RowMenu, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { qty, statusMeta, tasksBase, useInvalidateTasks, useTasks, type Task } from "@/features/tasks/api";
 import { TaskFormDrawer } from "@/features/tasks/task-form";
 import { ProgressDrawer } from "@/features/tasks/progress-drawer";
@@ -92,7 +92,7 @@ export default function ProjectTasks() {
           )}
         </div>
         <div className="flex gap-2">
-          <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="tablist" aria-label="View">
+          <div className={segTrack} role="tablist" aria-label="View">
             {(
               [
                 ["list", "List", <List key="l" className="h-3.5 w-3.5" />],
@@ -104,10 +104,7 @@ export default function ProjectTasks() {
                 role="tab"
                 aria-selected={view === key}
                 onClick={() => setView(key)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm",
-                  view === key ? "bg-brand-600 font-medium text-white" : "text-muted hover:text-text",
-                )}
+                className={segItem(view === key)}
               >
                 {icon} {label}
               </button>

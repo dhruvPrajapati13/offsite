@@ -8,17 +8,10 @@ import {
   ArrowUpRight,
   Building2,
   CheckCircle2,
-  ClipboardList,
   HardHat,
-  IndianRupee,
-  Landmark,
   ListChecks,
   PencilRuler,
-  Scale,
   Stamp,
-  TrendingDown,
-  TrendingUp,
-  Users,
   Wallet,
 } from "lucide-react";
 import { shortMonthLabel, type ActivityItem, type CompanyDashboard } from "@offsite/shared";
@@ -63,7 +56,7 @@ function Dashboard() {
       <PageHeader title="Dashboard" description="Projects, money, people and pending work across your company" />
 
       {/* One filter row scopes everything below the "Today" tiles. */}
-      <div className="mb-5 flex flex-wrap items-end gap-3">
+      <div className="mb-6 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-[13px] font-medium">
           <span className="block">Period</span>
           <Select className="w-48" value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)} aria-label="Period">
@@ -118,7 +111,7 @@ function Dashboard() {
       ) : dash.error || !d ? (
         <ErrorState error={dash.error} onRetry={() => dash.refetch()} />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <Kpis kpis={d.kpis} companyId={companyId} />
           <Charts d={d} loading={refetching} />
           <ProjectsTable rows={d.projects} companyId={companyId} showMoney={!!d.money} loading={refetching} />
@@ -131,64 +124,93 @@ function Dashboard() {
 
 function Kpis({ kpis: k, companyId }: { kpis: CompanyDashboard["kpis"]; companyId: string }) {
   const base = `/c/${companyId}`;
+  const hasMoney = k.netCash !== null;
+  const staff = k.staffPresentToday !== null ? `${k.staffPresentToday % 1 ? k.staffPresentToday.toFixed(1) : k.staffPresentToday} / ${k.staffTotal}` : null;
   return (
-    <section aria-label="Today">
-      <p className="mb-2 text-xs font-medium text-muted">Today, across the company</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <Tile label="Pending approvals" icon={<Stamp className="h-4 w-4" />} href={`${base}/approvals`} value={String(k.pendingApprovals)} hint="Waiting for you" />
-        <Tile label="My open to-dos" icon={<ClipboardList className="h-4 w-4" />} value={String(k.myOpenTodos)} hint="Assigned to you" />
-        <Tile label="Active projects" icon={<Building2 className="h-4 w-4" />} href={`${base}/projects`} value={String(k.activeProjects)} hint="Ongoing" />
-        {k.netCash !== null && (
-          <Tile
-            label="Net cash position"
-            icon={<Scale className="h-4 w-4" />}
-            href={`${base}/finance`}
-            value={formatINRShort(k.netCash)}
-            hint="Cash & bank + receivables − payables"
-            tone={k.netCash < 0 ? "red" : undefined}
-          />
-        )}
-        {k.cashAndBank !== null && <Tile label="Cash & bank" icon={<Landmark className="h-4 w-4" />} href={`${base}/finance/accounts`} value={formatINRShort(k.cashAndBank)} hint="All accounts" />}
-        {k.receivables !== null && <Tile label="Receivables" icon={<TrendingUp className="h-4 w-4" />} href={`${base}/finance/parties`} value={formatINRShort(k.receivables)} hint="Parties owe you" />}
-        {k.payables !== null && (
-          <Tile label="Payables" icon={<TrendingDown className="h-4 w-4" />} href={`${base}/finance/parties`} value={formatINRShort(k.payables)} hint="You owe parties (incl. client advances)" />
-        )}
-        {k.staffPresentToday !== null && (
-          <Tile
-            label="Staff present today"
-            icon={<Users className="h-4 w-4" />}
-            href={`${base}/team-schedule`}
-            value={`${k.staffPresentToday % 1 ? k.staffPresentToday.toFixed(1) : k.staffPresentToday} / ${k.staffTotal}`}
-            hint="Half days count half"
-          />
-        )}
-        {k.payrollDue && (
-          <Tile
-            label="Payroll due"
-            icon={<IndianRupee className="h-4 w-4" />}
-            href={`${base}/payroll`}
-            value={formatINRShort(k.payrollDue.amount)}
-            hint={k.payrollDue.basis === "run" ? `${shortMonthLabel(k.payrollDue.month!)} run, not yet paid` : "Estimate: monthly salaries of active staff"}
-          />
+    <section aria-label="Today" className={cn("grid gap-4", hasMoney && "xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]")}>
+      {hasMoney && (
+        <Card className="flex flex-col p-5 lg:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[13px] text-muted">Net cash position</p>
+              <p className={cn("num mt-2 text-4xl font-semibold tracking-[-0.025em]", k.netCash! < 0 && "text-red-700")} title={formatINR(k.netCash!)}>
+                {formatINRShort(k.netCash!)}
+              </p>
+            </div>
+            <Link href={`${base}/finance`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50">
+              Finance <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </div>
+          {/* How the figure adds up, as a sum you can read left to right. */}
+          <div className="mt-6 grid grid-cols-[1fr_auto_1fr_auto_1fr] items-end gap-x-3 border-t border-line pt-4">
+            <Part label="Cash & bank" value={k.cashAndBank} href={`${base}/finance/accounts`} />
+            <Op>+</Op>
+            <Part label="Receivables" value={k.receivables} href={`${base}/finance/parties`} />
+            <Op>−</Op>
+            <Part label="Payables" value={k.payables} href={`${base}/finance/parties`} />
+          </div>
+          {k.payrollDue && (
+            <Link href={`${base}/payroll`} className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-ink-50 px-3 py-2 text-[13px] transition-colors hover:bg-ink-100">
+              <span className="text-muted">
+                Payroll due
+                <span className="ml-1.5 text-xs">
+                  {k.payrollDue.basis === "run" ? `${shortMonthLabel(k.payrollDue.month!)} run, not yet paid` : "estimate from monthly salaries"}
+                </span>
+              </span>
+              <span className="num font-medium text-text">{formatINRShort(k.payrollDue.amount)}</span>
+            </Link>
+          )}
+        </Card>
+      )}
+      <div className={cn("grid gap-4 sm:grid-cols-2", !hasMoney && "lg:grid-cols-4")}>
+        <Tile label="Pending approvals" href={`${base}/approvals`} value={String(k.pendingApprovals)} hint="Waiting for you" accent={k.pendingApprovals > 0} />
+        <Tile label="My open to-dos" href={`${base}/me`} value={String(k.myOpenTodos)} hint="Assigned to you" />
+        <Tile label="Active projects" href={`${base}/projects`} value={String(k.activeProjects)} hint="Ongoing" />
+        {staff ? (
+          <Tile label="Staff present today" href={`${base}/team-schedule`} value={staff} hint="Half days count half" />
+        ) : (
+          !hasMoney &&
+          k.payrollDue && <Tile label="Payroll due" href={`${base}/payroll`} value={formatINRShort(k.payrollDue.amount)} hint="Not yet paid" />
         )}
       </div>
     </section>
   );
 }
 
-function Tile({ label, value, hint, icon, href, tone }: { label: string; value: string; hint?: string; icon: ReactNode; href?: string; tone?: "red" }) {
+function Part({ label, value, href }: { label: string; value: number | null; href: string }) {
+  return (
+    <Link href={href} className="group min-w-0 rounded-lg -m-1 p-1 transition-colors hover:bg-ink-50">
+      <p className="truncate text-xs text-muted group-hover:text-text-2">{label}</p>
+      <p className="num mt-1 truncate text-base font-semibold text-text">{value === null ? "—" : formatINRShort(value)}</p>
+    </Link>
+  );
+}
+
+function Op({ children }: { children: ReactNode }) {
+  return (
+    <span className="pb-0.5 text-lg text-ink-300" aria-hidden>
+      {children}
+    </span>
+  );
+}
+
+function Tile({ label, value, hint, href, accent }: { label: string; value: string; hint?: string; href?: string; accent?: boolean }) {
   const body = (
     <>
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
-        {icon} {label}
+      <p className="flex items-center justify-between gap-2 text-[13px] text-muted">
+        {label}
+        {href && <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />}
       </p>
-      <p className={cn("mt-1.5 text-2xl font-semibold tracking-tight", tone === "red" && "text-red-700")}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
+      <p className="num mt-2 flex items-center gap-2 text-[28px] leading-none font-semibold tracking-[-0.02em]">
+        {value}
+        {accent && <span className="h-2 w-2 rounded-full bg-amber-accent" aria-label="Needs attention" />}
+      </p>
+      {hint && <p className="mt-2 text-xs text-muted">{hint}</p>}
     </>
   );
-  const cls = "block rounded-xl border border-line bg-white p-4 shadow-xs";
+  const cls = "group block rounded-xl border border-line bg-white p-5 shadow-sm";
   return href ? (
-    <Link href={href} className={cn(cls, "transition-colors hover:border-brand-300")}>
+    <Link href={href} className={cn(cls, "transition-colors hover:border-line-strong")}>
       {body}
     </Link>
   ) : (
