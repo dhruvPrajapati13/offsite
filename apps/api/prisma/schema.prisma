@@ -256,6 +256,9 @@ model Project {
   staffAttendance   StaffAttendance[]
   paymentRequests   PaymentRequest[]
   labourSettlements LabourSettlement[]
+  projectMaterials  ProjectMaterial[]
+  materialRequests  MaterialRequest[]
+  materialEntries   MaterialEntry[]
 
   @@index([companyId, status])
 }
@@ -405,6 +408,8 @@ enum TransactionType {
   sales_invoice
   salary // posted by payroll, one per project share (M3)
   salary_advance // advance paid to a staff member (M3)
+  material_return // goods sent back to a vendor: lowers what is owed and the project's expense
+  material_transfer // material sent to another project: for information, no effect on balances
 }
 
 /**
@@ -428,6 +433,8 @@ model Transaction {
   sgst           Decimal         @default(0) @db.Decimal(16, 2)
   total          Decimal         @db.Decimal(16, 2)
   accountId      String?         @db.Uuid // bank/cash account money moved through (payments, expenses)
+  /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
+  extras         Json?
   /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
   approvalStatus ApprovalStatus  @default(approved)
   createdById    String?         @db.Uuid
@@ -446,16 +453,23 @@ model Transaction {
 }
 
 model TransactionItem {
-  id            String  @id @default(uuid()) @db.Uuid
-  transactionId String  @db.Uuid
-  description   String
-  quantity      Decimal @db.Decimal(14, 3)
-  unit          String?
-  rate          Decimal @db.Decimal(16, 2)
-  amount        Decimal @db.Decimal(16, 2)
-  sort          Int     @default(0)
+  id             String  @id @default(uuid()) @db.Uuid
+  transactionId  String  @db.Uuid
+  description    String
+  quantity       Decimal @db.Decimal(14, 3)
+  unit           String?
+  rate           Decimal @db.Decimal(16, 2)
+  amount         Decimal @db.Decimal(16, 2)
+  sort           Int     @default(0)
+  /// Material bills: the material, its own GST and discount (%), and the received line it bills.
+  materialId     String? @db.Uuid
+  gstRate        Decimal @default(0) @db.Decimal(5, 2)
+  discount       Decimal @default(0) @db.Decimal(5, 2)
+  receivedLineId String? @db.Uuid
 
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([materialId])
 }
 
 // ---------------- To-dos (M2) ----------------
@@ -700,6 +714,7 @@ enum ApprovalDocType {
   payment_request
   leave_request
   payroll_run
+  material_request
 }
 
 /**
@@ -857,6 +872,7 @@ model PaymentRequest {
   projectId     String?              @db.Uuid
   partyId       String?              @db.Uuid
   costCodeId    String?              @db.Uuid
+  billId        String?              @db.Uuid // material purchase bill this pays (M5)
   amount        Decimal              @db.Decimal(16, 2)
   purpose       String
   neededBy      DateTime?            @db.Date
@@ -1126,4 +1142,181 @@ model LabourSettlement {
   party   Party   @relation(fields: [partyId], references: [id])
 
   @@index([companyId, partyId])
+}
+
+// ---------------- Materials ----------------
+
+model MaterialCategory {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  materials Material[]
+
+  @@index([companyId])
+}
+
+/**
+ * A material in the company's library. The unit is a free symbol (e.g. bags, cum), usually one from Units.
+ */
+model Material {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  categoryId  String?   @db.Uuid
+  name        String
+  unit        String
+  specs       String?
+  hsnCode     String?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  category     MaterialCategory?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  projects     ProjectMaterial[]
+  requestLines MaterialRequestLine[]
+  entryLines   MaterialEntryLine[]
+
+  @@index([companyId, categoryId])
+}
+
+/**
+ * A material in use on a project, with the quantity estimated for it.
+ */
+model ProjectMaterial {
+  projectId    String   @db.Uuid
+  materialId   String   @db.Uuid
+  estimatedQty Decimal  @default(0) @db.Decimal(14, 3)
+  createdAt    DateTime @default(now())
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, materialId])
+}
+
+enum MaterialRequestStatus {
+  pending
+  approved
+  rejected
+}
+
+/**
+ * Site asks for material; a manager approves (or the approval rule's levels do).
+ */
+model MaterialRequest {
+  id              String                @id @default(uuid()) @db.Uuid
+  companyId       String                @db.Uuid
+  projectId       String                @db.Uuid
+  number          String
+  date            DateTime              @db.Date
+  notes           String?
+  status          MaterialRequestStatus @default(pending)
+  createdById     String                @db.Uuid
+  decidedById     String?               @db.Uuid // company member, when decided without an approval rule
+  decidedAt       DateTime?
+  decisionComment String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  deletedAt       DateTime?
+
+  project Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lines   MaterialRequestLine[]
+
+  @@index([companyId, projectId, status])
+}
+
+model MaterialRequestLine {
+  id             String    @id @default(uuid()) @db.Uuid
+  requestId      String    @db.Uuid
+  materialId     String    @db.Uuid
+  quantity       Decimal   @db.Decimal(14, 3)
+  specs          String?
+  orderedAt      DateTime?
+  orderedPartyId String?   @db.Uuid
+  sort           Int       @default(0)
+
+  request  MaterialRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  material Material            @relation(fields: [materialId], references: [id])
+  received MaterialEntryLine[]
+
+  @@index([materialId])
+}
+
+enum MaterialEntryType {
+  received
+  transfer_in
+  used
+  wastage
+  transfer_out
+  returned
+}
+
+/**
+ * One stock movement on a project. received and transfer_in add stock; used, wastage, transfer_out and returned
+ * take it away. Current stock = sum(in) - sum(out), defective quantity on a transfer in not counted.
+ */
+model MaterialEntry {
+  id              String            @id @default(uuid()) @db.Uuid
+  companyId       String            @db.Uuid
+  projectId       String            @db.Uuid
+  type            MaterialEntryType
+  number          String?
+  date            DateTime          @db.Date
+  partyId         String?           @db.Uuid
+  taskId          String?           @db.Uuid
+  equipment       String?
+  deliveryChallan String?
+  vehicleNo       String?
+  eWayBillNo      String?
+  reference       String?
+  costCodeId      String?           @db.Uuid
+  notes           String?
+  /// transfer_out: where it goes. transfer_in: sourceEntryId is the transfer_out it receives.
+  toProjectId     String?           @db.Uuid
+  sourceEntryId   String?           @db.Uuid
+  /// received entries made by a material purchase bill (lines added to the bill directly).
+  billId          String?           @db.Uuid
+  /// The money entry for a transfer out or a return.
+  transactionId   String?           @db.Uuid
+  charges         Decimal           @default(0) @db.Decimal(16, 2)
+  createdById     String            @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  deletedAt       DateTime?
+
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lines   MaterialEntryLine[]
+
+  @@index([companyId, projectId, date])
+  @@index([toProjectId])
+  @@index([sourceEntryId])
+}
+
+model MaterialEntryLine {
+  id            String   @id @default(uuid()) @db.Uuid
+  entryId       String   @db.Uuid
+  materialId    String   @db.Uuid
+  quantity      Decimal  @db.Decimal(14, 3)
+  defectQty     Decimal  @default(0) @db.Decimal(14, 3)
+  rate          Decimal? @db.Decimal(16, 2)
+  gstRate       Decimal  @default(0) @db.Decimal(5, 2)
+  discount      Decimal  @default(0) @db.Decimal(5, 2)
+  amount        Decimal? @db.Decimal(16, 2)
+  specs         String?
+  requestLineId String?  @db.Uuid
+  /// The purchase bill (transaction) that billed this received line.
+  billedById    String?  @db.Uuid
+  sort          Int      @default(0)
+
+  entry       MaterialEntry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  material    Material             @relation(fields: [materialId], references: [id])
+  requestLine MaterialRequestLine? @relation(fields: [requestLineId], references: [id], onDelete: SetNull)
+
+  @@index([materialId])
+  @@index([billedById])
+  @@index([requestLineId])
 }

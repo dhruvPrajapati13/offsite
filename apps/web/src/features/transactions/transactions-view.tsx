@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Download, Paperclip, ReceiptIndianRupee } from "lucide-react";
+import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
 import { ALL_TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -25,7 +25,12 @@ import {
   type TransactionFilters,
   type TxScope,
 } from "./api";
-import { AddTransactionMenu } from "./add-menu";
+import { AddTransactionMenu, type MaterialEntryKind } from "./add-menu";
+import { useUnbilledVendors } from "@/features/materials/api";
+import { MaterialBillDrawer } from "@/features/materials/bill-form";
+import { MaterialReturnDrawer } from "@/features/materials/return-form";
+import { UnbilledItemsDrawer } from "@/features/materials/unbilled-drawer";
+import type { UnbilledItem } from "@/features/materials/api";
 import { TransactionDetailDrawer } from "./transaction-detail";
 import { TransactionFormDrawer } from "./transaction-form";
 
@@ -45,6 +50,11 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
+  const projectId = "projectId" in scope ? scope.projectId : null;
+  const [material, setMaterial] = useState<MaterialEntryKind | "unbilled" | null>(null);
+  const [billFrom, setBillFrom] = useState<{ partyId: string; items: UnbilledItem[] } | null>(null);
+  const unbilled = useUnbilledVendors(projectId ?? "", !!projectId && canCreate);
+  const unbilledCount = unbilled.data?.reduce((s, v) => s + v.count, 0) ?? 0;
   const projects = useProjectOptions(company);
   const list = useTransactions(scope, filters);
   const data = list.data;
@@ -129,7 +139,13 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
               <Download className="h-4 w-4" /> Export
             </Button>
           )}
-          {canCreate && <AddTransactionMenu onPick={setNewType} />}
+          {projectId && canCreate && (
+            <Button variant="secondary" onClick={() => setMaterial("unbilled")} title="Unbilled material items" aria-label={`Unbilled material items (${unbilledCount})`}>
+              <Truck className="h-4 w-4" /> Unbilled
+              <span className={cn("rounded-full px-1.5 text-xs", unbilledCount ? "bg-brand-600 text-white" : "bg-surface text-muted")}>{unbilledCount}</span>
+            </Button>
+          )}
+          {canCreate && <AddTransactionMenu onPick={setNewType} onPickMaterial={projectId ? setMaterial : undefined} />}
         </div>
       </div>
 
@@ -180,7 +196,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                     <td className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(t.date)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={TYPE_TONE[t.type]}>{TRANSACTION_TYPE_LABELS[t.type]}</Badge>
+                        <Badge tone={TYPE_TONE[t.type]}>{t.isMaterial && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[t.type]}</Badge>
                         <ApprovalBadge status={t.approvalStatus} waitingOn={t.waitingOn} />
                       </div>
                     </td>
@@ -215,6 +231,30 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
           setEditing(t);
         }}
       />
+      {projectId && (
+        <>
+          <MaterialBillDrawer
+            open={material === "material_purchase" || !!billFrom}
+            onClose={() => {
+              setMaterial(null);
+              setBillFrom(null);
+            }}
+            projectId={projectId}
+            partyId={billFrom?.partyId}
+            items={billFrom?.items}
+          />
+          <MaterialReturnDrawer open={material === "material_return"} onClose={() => setMaterial(null)} projectId={projectId} />
+          <UnbilledItemsDrawer
+            open={material === "unbilled"}
+            onClose={() => setMaterial(null)}
+            projectId={projectId}
+            onNext={(partyId, items) => {
+              setMaterial(null);
+              setBillFrom({ partyId, items });
+            }}
+          />
+        </>
+      )}
       <TransactionFormDrawer
         scope={scope}
         type={newType}

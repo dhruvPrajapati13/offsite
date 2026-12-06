@@ -2,13 +2,14 @@
 import { z } from 'zod';
 import { trimmed } from './schemas.js';
 
-export const APPROVAL_DOC_TYPES = ['transaction', 'payment_request', 'leave_request', 'payroll_run'] as const;
+export const APPROVAL_DOC_TYPES = ['transaction', 'payment_request', 'leave_request', 'payroll_run', 'material_request'] as const;
 export type ApprovalDocType = (typeof APPROVAL_DOC_TYPES)[number];
 export const APPROVAL_DOC_LABELS: Record<ApprovalDocType, string> = {
   transaction: 'Payment entries and bills',
   payment_request: 'Payment requests',
   leave_request: 'Leave applications',
   payroll_run: 'Payroll runs',
+  material_request: 'Material requests',
 };
 /** Document types where amount ranges make sense. */
 export const AMOUNT_DOC_TYPES: readonly ApprovalDocType[] = ['transaction', 'payment_request', 'payroll_run'];

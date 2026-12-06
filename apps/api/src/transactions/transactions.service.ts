@@ -3,6 +3,7 @@ import {
   computeTransactionTotals,
   GST_TYPES,
   ITEMISED_TYPES,
+  MATERIAL_TRANSACTION_TYPES,
   TRANSACTION_TYPE_LABELS,
 } from '@offsite/shared';
 import type { z } from 'zod';
@@ -68,9 +69,23 @@ export class TransactionsService implements OnModuleInit {
       sgst: num(t.sgst)!,
       total: num(t.total)!,
       approvalStatus: t.approvalStatus,
+      /** Made in the Material section (material purchase, return or transfer); changed only there. */
+      isMaterial: (MATERIAL_TRANSACTION_TYPES as readonly string[]).includes(t.type) || t.items.some((i) => i.materialId),
+      extras: (t.extras ?? null) as { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number } | null,
       items: [...t.items]
         .sort((a, b) => a.sort - b.sort)
-        .map((i) => ({ id: i.id, description: i.description, quantity: num(i.quantity)!, unit: i.unit, rate: num(i.rate)!, amount: num(i.amount)! })),
+        .map((i) => ({
+          id: i.id,
+          description: i.description,
+          quantity: num(i.quantity)!,
+          unit: i.unit,
+          rate: num(i.rate)!,
+          amount: num(i.amount)!,
+          materialId: i.materialId,
+          gstRate: num(i.gstRate)!,
+          discount: num(i.discount)!,
+          receivedLineId: i.receivedLineId,
+        })),
       createdById: t.createdById,
       createdByName: t.createdById ? names.get(t.createdById) ?? null : null,
       createdAt: t.createdAt,
@@ -156,6 +171,32 @@ export class TransactionsService implements OnModuleInit {
       }
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'transaction', entityId: transactionId, action: 'delete' });
+  }
+
+  /** Material bills, returns and transfers are changed from the Material section only. */
+  async assertNotMaterial(t: { id: string; type: string }) {
+    const material =
+      (MATERIAL_TRANSACTION_TYPES as readonly string[]).includes(t.type) ||
+      (await this.prisma.transactionItem.count({ where: { transactionId: t.id, materialId: { not: null } } })) > 0;
+    if (material) throw new BadRequestException('This entry was made in the Material section; change or delete it there');
+  }
+
+  /** Starts approval for an entry written elsewhere (material bills and returns). */
+  async submitForApproval(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, title: string, total: number) {
+    const status = await this.approvals.submit(
+      {
+        companyId: member.companyId,
+        docType: 'transaction',
+        docId: id,
+        projectId,
+        title,
+        amount: total,
+        link: projectId ? `/c/${member.companyId}/p/${projectId}/transaction?open=${id}` : `/c/${member.companyId}/finance/transactions?open=${id}`,
+        requestedBy: member,
+      },
+      tx,
+    );
+    await tx.transaction.update({ where: { id }, data: { approvalStatus: status } });
   }
 
   private async submit(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, body: TransactionBody, total: number) {

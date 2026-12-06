@@ -25,6 +25,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 const DAY = 86_400_000;
 /** Money that counts as project cost: material bills, site expenses and salary shares. */
 const EXPENSE_TYPES = ['purchase', 'expense', 'salary'] as const;
+/** Credits against expense (material returns). */
+const EXPENSE_CREDITS = ['material_return'] as const;
 
 /** Today as "YYYY-MM-DD" in the server's local calendar (matches how dates are entered). */
 function todayIso() {
@@ -235,7 +237,7 @@ export class DashboardService {
       const rows = money.filter((m) => m.projectId === p.id);
       const sum = (types: readonly string[]) => round2(rows.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
       const budget = p.estimatedBudget === null ? null : Number(p.estimatedBudget);
-      const expense = canFinance ? sum(EXPENSE_TYPES) : null;
+      const expense = canFinance ? round2(sum(EXPENSE_TYPES) - sum(EXPENSE_CREDITS)) : null;
       return {
         id: p.id,
         name: p.name,
@@ -492,7 +494,7 @@ export class DashboardService {
     const where = { projectId: project.id, ...POSTED };
     const [byType, byCode, parties, first, codes] = await Promise.all([
       this.prisma.transaction.groupBy({ by: ['type'], where, _sum: { total: true } }),
-      this.prisma.transaction.groupBy({ by: ['costCodeId', 'type'], where: { ...where, type: { in: [...EXPENSE_TYPES] } }, _sum: { total: true } }),
+      this.prisma.transaction.groupBy({ by: ['costCodeId', 'type'], where: { ...where, type: { in: [...EXPENSE_TYPES, ...EXPENSE_CREDITS] } }, _sum: { total: true } }),
       this.partyBalances({ companyId: member.companyId, projectId: project.id }),
       this.prisma.transaction.findFirst({ where, orderBy: { date: 'asc' }, select: { date: true } }),
       this.prisma.costCode.findMany({ where: { companyId: member.companyId } }),
@@ -500,7 +502,7 @@ export class DashboardService {
     const get = (types: readonly string[]) => round2(byType.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
     const moneyIn = get(MONEY_IN_TYPES);
     const moneyOut = get(MONEY_OUT_TYPES);
-    const expense = get(EXPENSE_TYPES);
+    const expense = round2(get(EXPENSE_TYPES) - get(EXPENSE_CREDITS));
     const budget = project.estimatedBudget === null ? null : Number(project.estimatedBudget);
 
     // Cost codes; salaries carry none, so they get their own line, and uncoded bills/expenses another.
@@ -514,7 +516,8 @@ export class DashboardService {
         name: r.type === 'salary' ? 'Salaries' : c?.name ?? 'No cost code',
         amount: 0,
       };
-      line.amount = round2(line.amount + Number(r._sum.total ?? 0));
+      const sign = (EXPENSE_CREDITS as readonly string[]).includes(r.type) ? -1 : 1;
+      line.amount = round2(line.amount + sign * Number(r._sum.total ?? 0));
       lines.set(key, line);
     }
 

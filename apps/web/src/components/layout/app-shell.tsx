@@ -20,6 +20,7 @@ import {
   UserRound,
   Wallet,
   X,
+  Library,
 } from "lucide-react";
 import { can, type MeCompany, type ModuleKey } from "@offsite/shared";
 import { useAuth } from "@/lib/auth";
@@ -45,6 +46,7 @@ const NAV: { group?: string; items: { label: string; href: string; icon: typeof 
     items: [
       { label: "Projects", href: "projects", icon: Building2, module: "project" },
       { label: "Team Schedule", href: "team-schedule", icon: CalendarDays, module: "teamSchedule" },
+      { label: "Library", href: "library", icon: Library, module: "project" },
     ],
   },
   {

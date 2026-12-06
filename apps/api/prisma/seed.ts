@@ -11,6 +11,7 @@ import { seedSiteData } from './seed-site.js';
 import { seedTeam } from './seed-team.js';
 import { seedFinance } from './seed-finance.js';
 import { seedPayroll } from './seed-payroll.js';
+import { seedMaterials } from './seed-materials.js';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 const PASSWORD = 'Admin@123';
@@ -28,6 +29,7 @@ async function main() {
   await seedTeam(prisma, admin.companyId);
   await seedFinance(prisma, admin.companyId);
   await seedPayroll(prisma, admin.companyId);
+  if (await seedMaterials(prisma, admin.companyId)) console.log('Added the material library, estimates, requests and stock entries.');
 }
 
 async function seedFoundation() {

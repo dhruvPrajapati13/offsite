@@ -90,6 +90,8 @@ export const paymentRequestSchema = z.object({
   projectId: optionalId,
   partyId: optionalId,
   costCodeId: optionalId,
+  /** The material purchase bill this payment is for (same party). */
+  billId: optionalId,
   neededBy: optionalDate,
   attachmentIds: z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]),
 });

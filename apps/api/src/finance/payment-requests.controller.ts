@@ -128,6 +128,12 @@ export class PaymentRequestsController implements OnModuleInit {
   async create(@CurrentMember() member: MemberContext, @Body({ schema: paymentRequestSchema }) body: z.output<typeof paymentRequestSchema>) {
     if (body.projectId) await getAccessibleProject(this.prisma, member, body.projectId);
     await this.assertRefs(member, body.partyId, body.costCodeId);
+    if (body.billId) {
+      const bill = await this.prisma.transaction.findFirst({ where: { id: body.billId, companyId: member.companyId, type: 'purchase', deletedAt: null }, select: { partyId: true, projectId: true } });
+      if (!bill || bill.partyId !== body.partyId || (body.projectId && bill.projectId !== body.projectId)) {
+        throw new BadRequestException({ message: 'Pick a purchase bill of this party', errors: [{ path: 'billId', message: 'Pick a purchase bill of this party' }] });
+      }
+    }
     const { attachmentIds, ...data } = body;
     const id = await this.prisma.$transaction(async (tx) => {
       const req = await tx.paymentRequest.create({ data: { ...data, companyId: member.companyId, requestedById: member.id } });

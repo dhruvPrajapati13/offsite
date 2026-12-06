@@ -36,6 +36,7 @@ const DOC_HINTS: Record<ApprovalDocType, string> = {
   payment_request: "Requests for money raised by site teams.",
   leave_request: "Leave applied for by staff.",
   payroll_run: "A month's payroll before it can be paid.",
+  material_request: "Materials requested by site teams. Without a rule, anyone with Project approve permission decides.",
 };
 
 function range(r: Pick<Rule, "minAmount" | "maxAmount">) {

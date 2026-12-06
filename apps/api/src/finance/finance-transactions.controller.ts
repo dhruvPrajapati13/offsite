@@ -113,6 +113,7 @@ export class FinanceTransactionsController {
     const existing = await this.prisma.transaction.findFirst({ where: { AND: [this.finance.transactionScope(member), { id: transactionId }] } });
     if (!existing) throw new NotFoundException('Transaction not found');
     if (isSystem(existing.type as TransactionKind)) throw new BadRequestException('Salary entries are posted by Payroll; change them there');
+    await this.transactions.assertNotMaterial(existing);
     return existing;
   }
 

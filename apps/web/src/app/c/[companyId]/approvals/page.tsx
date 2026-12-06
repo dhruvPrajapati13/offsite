@@ -18,6 +18,7 @@ const OPEN_LABEL: Record<ApprovalRequestView["docType"], string> = {
   payment_request: "Open the payment request",
   leave_request: "Open the leave application",
   payroll_run: "Open the payroll run",
+  material_request: "Open the material requests",
 };
 
 /** Approvals inbox: what's waiting for me, what I've asked for, and (for Settings editors) everything. */

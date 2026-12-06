@@ -13,8 +13,14 @@ const HINTS: Record<TransactionType, string> = {
   sales_invoice: "Bill raised to the client",
 };
 
-/** "+ Add" button opening a menu of transaction types. */
-export function AddTransactionMenu({ onPick }: { onPick: (t: TransactionType) => void }) {
+export type MaterialEntryKind = "material_purchase" | "material_return";
+const MATERIAL_ITEMS: { kind: MaterialEntryKind; label: string; hint: string }[] = [
+  { kind: "material_purchase", label: "Material purchase", hint: "Vendor bill for material received or bought" },
+  { kind: "material_return", label: "Material return", hint: "Material sent back to the vendor" },
+];
+
+/** "+ Add" button opening a menu of transaction types (and, on a project, the material entries). */
+export function AddTransactionMenu({ onPick, onPickMaterial }: { onPick: (t: TransactionType) => void; onPickMaterial?: (k: MaterialEntryKind) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,6 +56,26 @@ export function AddTransactionMenu({ onPick }: { onPick: (t: TransactionType) =>
               <span className="block text-xs text-muted">{HINTS[t]}</span>
             </button>
           ))}
+          {onPickMaterial && (
+            <>
+              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[11px] font-semibold uppercase text-muted">Material</p>
+              {MATERIAL_ITEMS.map((m) => (
+                <button
+                  key={m.kind}
+                  role="menuitem"
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onPickMaterial(m.kind);
+                  }}
+                  className="block w-full px-3 py-2 text-left hover:bg-surface"
+                >
+                  <span className="block text-sm text-text">{m.label}</span>
+                  <span className="block text-xs text-muted">{m.hint}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>

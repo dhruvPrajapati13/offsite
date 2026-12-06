@@ -70,7 +70,7 @@ describe('Reports (e2e)', () => {
 
   it('lists only the reports each role may run', async () => {
     const all = (await as(owner.token).get(`${c}/reports`).expect(200)).body;
-    expect(all.map((g: { group: string }) => g.group)).toEqual(['sales', 'payments', 'progress', 'purchase', 'parties', 'team']);
+    expect(all.map((g: { group: string }) => g.group)).toEqual(['sales', 'payments', 'progress', 'purchase', 'parties', 'materials', 'team']);
     const keys = (body: { reports: { key: string }[] }[]) => body.flatMap((g) => g.reports.map((r) => r.key));
 
     const hr = keys((await as(people.hr.token).get(`${c}/reports`).expect(200)).body);

@@ -6,14 +6,14 @@ import { z } from 'zod';
 import { optionalDate, optionalText, trimmed } from './schemas.js';
 
 /** Accepts "YYYY-MM-DD" or a full ISO timestamp (what a parsed form Date serialises to); stored as a date. */
-const requiredDate = z
+export const requiredDate = z
   .union([z.iso.date('Pick a date'), z.iso.datetime('Pick a date')], 'Pick a date')
   .transform((v) => new Date(v.length === 10 ? v : v.slice(0, 10)));
-const optionalId = z
+export const optionalId = z
   .union([z.uuid(), z.literal(''), z.null()])
   .optional()
   .transform((v) => v || null);
-const attachmentIds = z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]);
+export const attachmentIds = z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]);
 
 /** A number typed into a form (string or number), required, within a range. */
 export const amount = (min: number, max: number, label = 'a number') =>
@@ -65,8 +65,13 @@ export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 /** Entries Offsite posts itself: salaries from a paid payroll run, and salary advances. */
 export const SYSTEM_TRANSACTION_TYPES = ['salary', 'salary_advance'] as const;
 export type SystemTransactionType = (typeof SYSTEM_TRANSACTION_TYPES)[number];
-export type TransactionKind = TransactionType | SystemTransactionType;
-export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES];
+/** Entries the Material section posts: returns to a vendor, and transfers out to another project (for information). */
+export const MATERIAL_TRANSACTION_TYPES = ['material_return', 'material_transfer'] as const;
+export type MaterialTransactionType = (typeof MATERIAL_TRANSACTION_TYPES)[number];
+export type TransactionKind = TransactionType | SystemTransactionType | MaterialTransactionType;
+export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES];
+/** Entries that lower a project's expense (credits against purchases). */
+export const EXPENSE_CREDIT_TYPES: readonly TransactionKind[] = ['material_return'];
 export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   payment_in: 'Payment in',
   payment_out: 'Payment out',
@@ -75,6 +80,8 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   sales_invoice: 'Sales invoice',
   salary: 'Salary',
   salary_advance: 'Salary advance',
+  material_return: 'Material return',
+  material_transfer: 'Material transfer out',
 };
 /** Money that left a bank/cash account. */
 export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expense', 'salary', 'salary_advance'];
@@ -176,12 +183,13 @@ export function computeTransactionTotals(t: {
 /**
  * How a transaction moves a party's balance on a project. Positive means the party owes the company
  * (to receive), negative means the company owes the party (to pay).
- * Sales invoice and payment out raise it; payment in and purchase bills lower it. Expenses are paid on the spot.
+ * Sales invoice, payment out and material return raise it; payment in and purchase bills lower it. Expenses are paid on the spot.
  */
 export function partyBalanceEffect(type: TransactionKind, total: number): number {
   switch (type) {
     case 'sales_invoice':
     case 'payment_out':
+    case 'material_return':
       return total;
     case 'payment_in':
     case 'purchase':
@@ -192,7 +200,7 @@ export function partyBalanceEffect(type: TransactionKind, total: number): number
 }
 
 export const transactionListQuerySchema = z.object({
-  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES]).optional(),
+  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES]).optional(),
   partyId: z.uuid().optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),

@@ -464,7 +464,7 @@ const expenseByCostCode: ReportDef = {
       ctx.prisma.costCode.findMany({ where: { companyId: ctx.member.companyId }, select: { id: true, code: true, name: true } }),
       ctx.prisma.transaction.groupBy({
         by: ['costCodeId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary'] } },
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return'] } },
         _sum: { subtotal: true },
       }),
     ]);
@@ -474,6 +474,7 @@ const expenseByCostCode: ReportDef = {
       const v = byCode.get(k) ?? { purchases: 0, expenses: 0, salaries: 0 };
       const amt = money(s._sum.subtotal);
       if (s.type === 'purchase') v.purchases += amt;
+      else if (s.type === 'material_return') v.purchases -= amt;
       else if (s.type === 'expense') v.expenses += amt;
       else v.salaries += amt;
       byCode.set(k, v);
@@ -521,7 +522,7 @@ const budgetVsActual: ReportDef = {
       projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
         by: ['projectId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary'] }, projectId: { not: null } },
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return'] }, projectId: { not: null } },
         _sum: { subtotal: true },
       }),
     ]);
@@ -539,7 +540,7 @@ const budgetVsActual: ReportDef = {
       ],
       rows: projects.map((p) => {
         const budget = money(p.estimatedBudget);
-        const purchases = get(p.id, 'purchase');
+        const purchases = round2(get(p.id, 'purchase') - get(p.id, 'material_return'));
         const expenses = get(p.id, 'expense');
         const salaries = get(p.id, 'salary');
         const actual = round2(purchases + expenses + salaries);

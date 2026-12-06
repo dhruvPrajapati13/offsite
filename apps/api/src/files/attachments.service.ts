@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { FilesService } from './files.service.js';
 
-export type AttachmentOwner = 'todo' | 'todo_comment' | 'task_progress' | 'transaction' | 'payment_request' | 'leave_request';
+export type AttachmentOwner = 'todo' | 'todo_comment' | 'task_progress' | 'transaction' | 'payment_request' | 'leave_request' | 'material_request' | 'material_entry';
 type Tx = Pick<PrismaService, 'fileObject'>;
 
 /**

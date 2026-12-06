@@ -8,3 +8,4 @@ export * from './team.js';
 export * from './payroll.js';
 export * from './reports.js';
 export * from './dashboard.js';
+export * from './materials.js';

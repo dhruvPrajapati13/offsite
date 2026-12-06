@@ -44,11 +44,12 @@ export async function transactionSummary(prisma: PrismaService, where: Prisma.Tr
     moneyIn,
     moneyOut,
     net: round2(moneyIn - moneyOut),
-    purchases: get('purchase'),
+    // Material returns are credits against purchases.
+    purchases: round2(get('purchase') - get('material_return')),
     sales: get('sales_invoice'),
     expenses: get('expense'),
     salaries: get('salary'),
-    inputGst: round2(gst('purchase') + gst('expense')),
+    inputGst: round2(gst('purchase') + gst('expense') - gst('material_return')),
     outputGst: round2(gst('sales_invoice')),
   };
 }
@@ -146,6 +147,7 @@ export class TransactionsController {
     const existing = await this.prisma.transaction.findFirst({ where: { ...this.scope(member, projectId), id: transactionId } });
     if (!existing) throw new NotFoundException('Transaction not found');
     assertManual(existing.type);
+    await this.transactions.assertNotMaterial(existing);
     await this.transactions.update(member, existing, body);
     return this.detail(member, projectId, transactionId);
   }
@@ -158,6 +160,7 @@ export class TransactionsController {
     const existing = await this.prisma.transaction.findFirst({ where: { ...this.scope(member, projectId), id: transactionId } });
     if (!existing) throw new NotFoundException('Transaction not found');
     assertManual(existing.type);
+    await this.transactions.assertNotMaterial(existing);
     await this.transactions.remove(member, transactionId);
   }
 

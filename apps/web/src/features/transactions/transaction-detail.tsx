@@ -13,6 +13,7 @@ import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
+import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
 import { isSystemType, TYPE_TONE, txBase, useInvalidateMoney, useTransaction, type TransactionDetail, type TxScope } from "./api";
 
 /** Read-only view of one transaction with its approval, and Edit and Delete actions. */
@@ -35,17 +36,24 @@ export function TransactionDetailDrawer({
   const invalidate = useInvalidateMoney();
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const canRequest = usePermission("finance", "create");
   const t = query.data;
-  // Salary entries are posted by Payroll and changed there.
+  // Salary entries are posted by Payroll and changed there; material entries in the Material section.
   const system = !!t && isSystemType(t.type);
-  const showEdit = canEdit && !system;
-  const showDelete = canDelete && !system;
+  const material = !!t?.isMaterial;
+  // Material bills and returns are deleted through the Material routes; transfers from the Material tab.
+  const materialDeletable = material && !!t?.project && t.type !== "material_transfer";
+  const showEdit = canEdit && !system && !material;
+  const showDelete = canDelete && !system && (!material || materialDeletable);
+  const title = t ? (material && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[t.type]) : "Transaction";
 
   async function remove() {
     if (!t) return;
     setDeleting(true);
     try {
-      await api(`${txBase(companyId, scope)}/${t.id}`, { method: "DELETE" });
+      const url = material ? `/companies/${companyId}/projects/${t.project!.id}/material-bills/${t.id}` : `${txBase(companyId, scope)}/${t.id}`;
+      await api(url, { method: "DELETE" });
       await invalidate();
       toast.success("Transaction deleted");
       setConfirm(false);
@@ -64,12 +72,17 @@ export function TransactionDetailDrawer({
       <Drawer
         open={!!transactionId}
         onClose={onClose}
-        title={t ? TRANSACTION_TYPE_LABELS[t.type] : "Transaction"}
+        title={title}
         description={t ? `${formatDate(t.date)}${t.reference ? ` · ${t.reference}` : ""}` : undefined}
         width="max-w-2xl"
         footer={
-          t && (showEdit || showDelete) ? (
+          t && (showEdit || showDelete || (material && t.type === "purchase" && canRequest)) ? (
             <>
+              {material && t.type === "purchase" && canRequest && t.party && (
+                <Button variant="secondary" onClick={() => setRequesting(true)}>
+                  Create payment request
+                </Button>
+              )}
               {showDelete && (
                 <Button variant="outline-danger" onClick={() => setConfirm(true)}>
                   <Trash2 className="h-4 w-4" /> Delete
@@ -92,7 +105,7 @@ export function TransactionDetailDrawer({
           <div className="space-y-6 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="flex flex-wrap items-center gap-2">
-                <Badge tone={TYPE_TONE[t.type]}>{TRANSACTION_TYPE_LABELS[t.type]}</Badge>
+                <Badge tone={TYPE_TONE[t.type]}>{title}</Badge>
                 <ApprovalBadge status={t.approvalStatus} />
               </span>
               <p className="num text-2xl font-semibold">{formatINR(t.total, true)}</p>
@@ -106,6 +119,13 @@ export function TransactionDetailDrawer({
               </p>
             )}
             {system && <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">Posted by Payroll. Change it from the payroll run.</p>}
+            {material && (
+              <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">
+                {t.type === "material_transfer"
+                  ? "Material sent to another project (for information; it doesn’t change balances). Delete it from the Material tab’s recent entries."
+                  : "Made in the Material section; it can be deleted but not edited. Received items it billed become unbilled again."}
+              </p>
+            )}
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{t.project?.name ?? "Company (office)"}</Item>
@@ -128,6 +148,7 @@ export function TransactionDetailDrawer({
                       <th className="px-3 py-2 font-medium">Item</th>
                       <th className="px-3 py-2 text-right font-medium">Qty</th>
                       <th className="px-3 py-2 text-right font-medium">Rate</th>
+                      {material && <th className="px-3 py-2 text-right font-medium">GST</th>}
                       <th className="px-3 py-2 text-right font-medium">Amount</th>
                     </tr>
                   </thead>
@@ -138,7 +159,11 @@ export function TransactionDetailDrawer({
                         <td className="num px-3 py-2 text-right">
                           {i.quantity} {i.unit}
                         </td>
-                        <td className="num px-3 py-2 text-right">{formatINR(i.rate, true)}</td>
+                        <td className="num px-3 py-2 text-right">
+                          {formatINR(i.rate, true)}
+                          {!!i.discount && <span className="block text-xs text-muted">−{i.discount}%</span>}
+                        </td>
+                        {material && <td className="num px-3 py-2 text-right">{i.gstRate ?? 0}%</td>}
                         <td className="num px-3 py-2 text-right">{formatINR(i.amount, true)}</td>
                       </tr>
                     ))}
@@ -149,7 +174,17 @@ export function TransactionDetailDrawer({
 
             <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3">
               <Total label="Subtotal">{formatINR(t.subtotal, true)}</Total>
-              {t.gstRate > 0 && (
+              {material && (t.cgst > 0 || t.sgst > 0) && (
+                <>
+                  <Total label="CGST">{formatINR(t.cgst, true)}</Total>
+                  <Total label="SGST">{formatINR(t.sgst, true)}</Total>
+                </>
+              )}
+              {!!t.extras?.charges && <Total label="Additional charges">{formatINR(t.extras.charges, true)}</Total>}
+              {!!t.extras?.discount && <Total label="Discount">−{formatINR(t.extras.discount, true)}</Total>}
+              {!!t.extras?.deduction && <Total label="Deduction">−{formatINR(t.extras.deduction, true)}</Total>}
+              {!!t.extras?.roundOff && <Total label="Round off">{formatINR(t.extras.roundOff, true)}</Total>}
+              {!material && t.gstRate > 0 && (
                 <>
                   <Total label={`CGST (${t.gstRate / 2}%)`}>{formatINR(t.cgst, true)}</Total>
                   <Total label={`SGST (${t.gstRate / 2}%)`}>{formatINR(t.sgst, true)}</Total>
@@ -178,6 +213,13 @@ export function TransactionDetailDrawer({
           </div>
         )}
       </Drawer>
+      {t && t.party && t.project && (
+        <PaymentRequestFormDrawer
+          open={requesting}
+          onClose={() => setRequesting(false)}
+          prefill={{ billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.total, purpose: `Payment for material bill${t.reference ? ` ${t.reference}` : ""}` }}
+        />
+      )}
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}

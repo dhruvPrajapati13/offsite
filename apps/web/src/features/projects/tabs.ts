@@ -7,6 +7,7 @@ export const PROJECT_TABS = [
   { slug: "todo", label: "To Do" },
   { slug: "task", label: "Tasks" },
   { slug: "attendance", label: "Attendance" },
+  { slug: "material", label: "Material" },
   { slug: "files", label: "Files" },
   { slug: "settings", label: "Settings" },
 ] as const;

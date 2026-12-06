@@ -24,6 +24,10 @@ export interface TransactionItem {
   unit: string | null;
   rate: number;
   amount: number;
+  /** Material bills: the material, line GST % and discount %. */
+  materialId?: string | null;
+  gstRate?: number;
+  discount?: number;
 }
 
 export type ApprovalState = "approved" | "pending" | "rejected";
@@ -45,6 +49,9 @@ export interface Transaction {
   sgst: number;
   total: number;
   approvalStatus: ApprovalState;
+  /** Made in the Material section; changed or deleted there. */
+  isMaterial?: boolean;
+  extras?: { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number } | null;
   items: TransactionItem[];
   createdById: string | null;
   createdByName: string | null;
@@ -133,6 +140,7 @@ export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as
 export function amountTone(t: TransactionKind) {
   if (t === "payment_in") return "text-emerald-700";
   if (t === "payment_out" || t === "expense" || t === "salary" || t === "salary_advance") return "text-red-700";
+  if (t === "material_return") return "text-emerald-700";
   return "";
 }
 
@@ -145,6 +153,8 @@ export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blu
   sales_invoice: "blue",
   salary: "neutral",
   salary_advance: "neutral",
+  material_return: "green",
+  material_transfer: "neutral",
 };
 
 export const NEW_TITLES: Record<TransactionType, string> = {

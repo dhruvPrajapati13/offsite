@@ -28,8 +28,9 @@ Not done yet: BOQ, and go-live preparation (hosting, backups, monitoring, email)
 | **Dashboard** | Company KPIs (approvals, to-dos, active projects, cash and bank, receivables, payables, net cash, staff present, payroll due), active projects with cost vs budget and delays, cash in vs out, spending by type, receivables vs payables, salary cost by staff type, 30-day attendance, activity feed. Filters: period, project, branch. |
 | **My work** | For every user: punch in/out, own attendance calendar, leave balances and applications, own payslips. |
 | **Approvals** | Inbox of what's waiting for you, what you've raised, and (for Settings editors) everything; approve or reject with a comment. |
-| **Reports** | 25 reports in six groups (sales, payments, progress & tasks, purchase & expense, party balances, team & payroll). Each opens on screen, downloads as Excel, or prints / saves as PDF. |
-| **Projects** | Project list with progress, money in/out, open to-dos, pin, filters and Excel export. Inside each project: **Overview** (financial and operational dashboards), **Design** (drawing versions, approve/reject, pinned comments), **BOQ** (under construction), **Party**, **Transactions** (payments, purchase bills, expenses and sales invoices with CGST + SGST), **To Do**, **Tasks** (groups, quantities, progress with photos, dependencies, delays, timeline), **Attendance** (named labour under contractors, wages, overtime), **Files**, **Settings**. |
+| **Reports** | 32 reports in seven groups (sales, payments, progress & tasks, purchase & expense, party balances, materials & inventory, team & payroll). Each opens on screen, downloads as Excel, or prints / saves as PDF. |
+| **Projects** | Project list with progress, money in/out, open to-dos, pin, filters and Excel export. Inside each project: **Overview** (financial and operational dashboards), **Design** (drawing versions, approve/reject, pinned comments), **BOQ** (under construction), **Party**, **Transactions** (payments, purchase bills, expenses and sales invoices with CGST + SGST), **To Do**, **Tasks** (groups, quantities, progress with photos, dependencies, delays, timeline), **Attendance** (named labour under contractors, wages, overtime), **Material** (stock by category with estimate, received and current stock; material requests with approval; receive at site (GRN) against approved requests; used and wastage entries tagged to tasks; transfers to other projects; material history), **Files**, **Settings**. The Transactions tab adds material purchase bills (from unbilled received items or direct), material returns and payment requests against a bill. |
+| **Library** | The company's material library: categories and materials with unit, HSN and specifications, used by every project. |
 | **Team Schedule** | Daily staff attendance sheet, weekly roster (project + shift per person per day), leave requests and balances, monthly register (muster roll export), staff directory, setup (shifts, leave types, holidays, week-offs). |
 | **Finance** | Overview, all transactions across projects and the office, payment requests (raise → approve → mark paid), party balances and ledgers, bank and cash accounts with statements and transfers. |
 | **Payroll** | Monthly payroll runs worked out from attendance, salary setup per person, salary advances, labour contractor bills, salary templates. Paying a run posts salary entries to Finance; staff get printable payslips. |
@@ -226,6 +227,14 @@ The rules both apps share live in `packages/shared/src`, so the form previews an
   their own entries.
 - **Project progress** is the duration-weighted average of its leaf tasks' progress, recalculated on every task or
   progress change. A task is delayed when its end date has passed before it reached 100%.
+- **Material stock** (`materials.ts`): every stock change is a material entry. Received and transfer in add stock
+  (defective quantity on a transfer in doesn't count); used, wastage, transfer out and return to vendor take it away.
+  Taking out more than is in stock is refused. A material request always starts Pending; with a "Material requests"
+  approval rule it follows the rule's levels, otherwise anyone with Project "approve" decides it.
+- **Material bills** (`computeMaterialBill`): per line, taxable = qty × rate less the line discount %, plus that line's
+  GST (CGST + SGST); total = taxable + GST + additional charges − discount − deduction ± round-off. A bill is a purchase
+  transaction; a material return lowers what is owed to the vendor and the project's expense. A transfer out posts a
+  "Material transfer out" entry for information only (no effect on balances).
 - **Labour attendance:** a worker can be marked on only one project per day; the day's wage (full, half or none,
   plus overtime hours × rate) is stored with the entry.
 - **Staff day status** (`team.ts`, `dayStatus`): an attendance entry wins; otherwise a holiday, then a weekly off day;

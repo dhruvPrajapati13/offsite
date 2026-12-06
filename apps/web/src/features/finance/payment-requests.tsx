@@ -43,11 +43,20 @@ function todayIso() {
 }
 
 /** Raise a payment request. Mounts fresh on each open. */
-export function PaymentRequestFormDrawer(props: { open: boolean; onClose: () => void; onSaved?: (id: string) => void }) {
+/** Prefill for a request raised from a material purchase bill. */
+export interface PaymentRequestPrefill {
+  billId: string;
+  projectId: string;
+  partyId: string;
+  amount: number;
+  purpose: string;
+}
+
+export function PaymentRequestFormDrawer(props: { open: boolean; onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   return props.open ? <PaymentRequestForm {...props} /> : null;
 }
 
-function PaymentRequestForm({ onClose, onSaved }: { onClose: () => void; onSaved?: (id: string) => void }) {
+function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateFinance();
   const projects = useProjectOptions();
@@ -56,7 +65,16 @@ function PaymentRequestForm({ onClose, onSaved }: { onClose: () => void; onSaved
   const [files, setFiles] = useState<FileDto[]>([]);
   const form = useForm({
     resolver: zodResolver(paymentRequestSchema),
-    defaultValues: { amount: "", purpose: "", projectId: "", partyId: "", costCodeId: "", neededBy: "", attachmentIds: [] } satisfies PaymentRequestInput,
+    defaultValues: {
+      amount: prefill ? String(prefill.amount) : "",
+      purpose: prefill?.purpose ?? "",
+      projectId: prefill?.projectId ?? "",
+      partyId: prefill?.partyId ?? "",
+      costCodeId: "",
+      billId: prefill?.billId ?? "",
+      neededBy: "",
+      attachmentIds: [],
+    } satisfies PaymentRequestInput,
   });
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
