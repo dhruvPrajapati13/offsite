@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { isoDay, leaveApplySchema, leaveListQuerySchema, leaveTypeSchema } from '@offsite/shared';
+import { isoDay, leaveListQuerySchema, leaveTypeSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { num } from '../common/assert.js';
@@ -50,7 +50,7 @@ export class LeaveController {
 
   // ---------- Leave types ----------
 
-  /** Any member may read leave types (they apply with them). */
+  /** Any member may read leave types. */
   @Get('leave-types')
   async types(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.leaveType.findMany({ where: { companyId: member.companyId, deletedAt: null }, orderBy: { name: 'asc' } });
@@ -119,27 +119,6 @@ export class LeaveController {
     if (row.memberId !== member.id && !hasPermission(member, 'teamSchedule', 'view')) throw new ForbiddenException("Your role doesn't allow this action");
     const [dto] = await this.toDtos([row]);
     return dto;
-  }
-
-  // ---------- Self service ----------
-
-  @Get('me/leave')
-  async mine(@CurrentMember() member: MemberContext, @Query({ schema: yearQuery }) q: z.output<typeof yearQuery>) {
-    const year = q.year ?? LeaveService.currentYear();
-    const rows = await this.prisma.leaveRequest.findMany({ where: { companyId: member.companyId, memberId: member.id }, include: this.include, orderBy: { fromDate: 'desc' }, take: 100 });
-    return { year, balances: await this.leave.balances(member.companyId, member.id, year), requests: await this.toDtos(rows) };
-  }
-
-  @Post('me/leave')
-  async apply(@CurrentMember() member: MemberContext, @Body({ schema: leaveApplySchema }) body: z.output<typeof leaveApplySchema>) {
-    const { id } = await this.leave.apply(member, body);
-    return this.detail(member, id);
-  }
-
-  @Delete('me/leave/:leaveId')
-  @HttpCode(204)
-  async cancel(@CurrentMember() member: MemberContext, @Param('leaveId', uuid) leaveId: string) {
-    await this.leave.cancel(member, leaveId);
   }
 
   private async findType(member: MemberContext, id: string) {

@@ -146,16 +146,6 @@ export interface Payslip extends Omit<PayrollItem, "name" | "designation"> {
   company: { name: string; address: string | null; gstin: string | null; logoUrl: string | null };
 }
 
-export interface MyPayslip {
-  id: string;
-  month: string;
-  monthLabel: string;
-  status: RunStatus;
-  paidAt: string | null;
-  net: number;
-  gross: number;
-}
-
 export const RUN_STATUS: Record<RunStatus, { label: string; tone: "neutral" | "amber" | "blue" | "green" }> = {
   draft: { label: "Draft", tone: "neutral" },
   pending_approval: { label: "Awaiting approval", tone: "amber" },
@@ -182,7 +172,6 @@ export const useContractors = (from: string, to: string, enabled: boolean) =>
   usePayrollQuery<ContractorRow[]>(["contractors", from, to], `/contractors?from=${from}&to=${to}`, enabled);
 export const useSettlements = () => usePayrollQuery<Settlement[]>(["settlements"], "/contractors/settlements");
 export const usePayslip = (itemId: string) => usePayrollQuery<Payslip>(["payslip", itemId], `/items/${itemId}`);
-export const useMyPayslips = () => usePayrollQuery<MyPayslip[]>(["me", "payslips"], "/me/payslips");
 
 /** Refreshes every payroll query, plus approvals (runs go through approval), projects and finance (pay posts money). */
 export function useInvalidatePayroll() {

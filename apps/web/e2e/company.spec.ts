@@ -5,8 +5,8 @@ const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 
-/** Milestone 3: approvals, Finance, Team Schedule (punch and leave) and Payroll, from a fresh company, as its admin. */
-test("approval rule, payment request paid from an account, punch in/out, leave approval, and a paid payroll run", async ({ page }) => {
+/** Milestone 3: approvals, Finance, Team Schedule and Payroll, from a fresh company, as its admin. */
+test("approval rule, payment request paid from an account, no self-service leave, and a paid payroll run", async ({ page }) => {
   test.setTimeout(180_000);
   const stamp = Date.now();
   await page.goto("/signup");
@@ -68,32 +68,11 @@ test("approval rule, payment request paid from an account, punch in/out, leave a
   await expect(page.getByText("₹4,75,000.00").first()).toBeVisible();
   await shot(page, "m3-01-accounts");
 
-  // My work: punch in and out.
-  await go("My work");
-  await page.getByRole("button", { name: "Punch in" }).click();
-  await expect(page.getByRole("button", { name: "Punch out" })).toBeVisible();
-  await page.getByRole("button", { name: "Punch out" }).click();
-  await expect(page.getByText(/Punched out/).first()).toBeVisible();
-  await shot(page, "m3-02-my-work");
-
-  // Leave: apply for a working day; the default rule waits for HR, and the admin approves from Approvals.
-  const day = new Date();
-  do day.setDate(day.getDate() + 1);
-  while (day.getDay() === 0); // Sunday is the default week-off
-  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  await page.getByRole("button", { name: "Apply for leave" }).click();
-  const leave = page.getByRole("dialog", { name: "Apply for leave" });
-  await leave.getByLabel("Leave type").selectOption({ label: "Casual leave (12 left)" });
-  await leave.getByLabel("From").fill(iso);
-  await leave.getByLabel("To").fill(iso);
-  await leave.getByLabel("Reason").fill("Family function");
-  await leave.getByRole("button", { name: "Apply" }).click();
-  await expect(page.getByText(/Awaiting HR/).first()).toBeVisible();
-  await go("Approvals");
-  await page.getByRole("button", { name: "Approve" }).first().click();
-  await expect(page.getByText("Nothing waiting for you")).toBeVisible();
-  await go("My work");
-  await expect(page.getByText(/11 left|left of 12/).first()).toBeVisible();
+  // My work and self-service leave were removed: no sidebar link, and the leave page only lists older requests.
+  await expect(page.getByRole("link", { name: "My work" })).toHaveCount(0);
+  await go("Team Schedule");
+  await page.getByRole("link", { name: "Leave", exact: true }).click();
+  await expect(page.getByText("Leave requests made earlier show here")).toBeVisible();
 
   // Payroll: pay setup, a run for last month, submit (no rule → approved) and pay.
   await go("Payroll");
@@ -114,6 +93,9 @@ test("approval rule, payment request paid from an account, punch in/out, leave a
   await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
   await shot(page, "m3-03-payroll");
 
-  await go("My work");
-  await expect(page.getByText("Paid").first()).toBeVisible(); // the payslip in My payslips
+  // The payslip opens from the run, inside Payroll.
+  await page.getByRole("link", { name: "Payslip for Money Owner" }).click();
+  await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to payroll run" }).click();
+  await expect(page.getByRole("heading", { name: /Payroll ·/ })).toBeVisible();
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -22,17 +22,19 @@ import {
 } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
-import { formatINR } from "@/lib/format";
+import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Badge } from "@/components/ui/misc";
+import { cn } from "@/lib/utils";
 import { Drawer } from "@/components/ui/overlay";
 import { useMasters } from "@/features/settings/api";
 import { useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useAccountOptions, useProjectOptions } from "@/features/finance/api";
-import { NEW_TITLES, txBase, useInvalidateMoney, type TransactionDetail, type TxScope } from "./api";
+import { NEW_TITLES, txBase, useInvalidateMoney, useOpenBills, type OpenBill, type TransactionDetail, type TxScope } from "./api";
 
 /** Party types listed first in the picker for each transaction type. */
 const PREFERRED_PARTIES: Record<TransactionType, PartyType[]> = {
@@ -44,6 +46,8 @@ const PREFERRED_PARTIES: Record<TransactionType, PartyType[]> = {
 };
 const COST_CODE_TYPES: TransactionType[] = ["expense", "purchase", "payment_out"];
 const MODE_TYPES: TransactionType[] = ["payment_in", "payment_out", "expense"];
+/** Payment out picks its method from these, as radio buttons. */
+const PAYOUT_METHODS = ["cash", "bank_transfer", "cheque"] as const;
 
 function todayIso() {
   const d = new Date();
@@ -52,19 +56,28 @@ function todayIso() {
 
 const emptyItem = { description: "", quantity: "1", unit: "", rate: "" };
 
-function defaults(type: TransactionType, t?: TransactionDetail, projectId?: string): CompanyTransactionInput {
+/** A payment out started from a purchase bill: its party, the amount due and the bill to settle. */
+export interface PaymentPrefill {
+  partyId: string;
+  projectId?: string;
+  amount: number;
+  billIds: string[];
+  notes?: string;
+}
+
+function defaults(type: TransactionType, t?: TransactionDetail, projectId?: string, prefill?: PaymentPrefill): CompanyTransactionInput {
   if (!t) {
     return {
       type,
-      projectId: projectId ?? "",
+      projectId: prefill?.projectId ?? projectId ?? "",
       accountId: "",
       date: todayIso(),
-      partyId: "",
+      partyId: prefill?.partyId ?? "",
       costCodeId: "",
-      paymentMode: "",
+      paymentMode: type === "payment_out" ? "cash" : "",
       reference: "",
-      notes: "",
-      amount: "",
+      notes: prefill?.notes ?? "",
+      amount: prefill ? String(prefill.amount) : "",
       gstRate: 0,
       items: ITEMISED_TYPES.includes(type) ? [emptyItem] : [],
       attachmentIds: [],
@@ -93,6 +106,8 @@ interface Props {
   /** Type for a new transaction; ignored when editing. */
   type: TransactionType | null;
   transaction?: TransactionDetail;
+  /** New payment out from a bill ("+ Payment out"). */
+  prefill?: PaymentPrefill;
   onClose: () => void;
   onSaved?: (t: TransactionDetail) => void;
 }
@@ -102,7 +117,7 @@ export function TransactionFormDrawer(props: Props) {
   return props.type || props.transaction ? <TransactionForm {...props} /> : null;
 }
 
-function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }: Props) {
+function TransactionForm({ scope, type: newType, transaction, prefill, onClose, onSaved }: Props) {
   const companyId = useCompanyId();
   const type = (transaction?.type ?? newType)! as TransactionType;
   const editing = !!transaction;
@@ -118,12 +133,20 @@ function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }
   const form = useForm({
     // One schema for both places: a project's tab ignores projectId (the project comes from the URL).
     resolver: zodResolver(companyTransactionSchema),
-    defaultValues: defaults(type, transaction, "projectId" in scope ? scope.projectId : undefined),
+    defaultValues: defaults(type, transaction, "projectId" in scope ? scope.projectId : undefined, prefill),
   });
+  // Payment out: the bills it settles (picked here; amounts are split oldest bill first).
+  const [billIds, setBillIds] = useState<string[]>(prefill?.billIds ?? transaction?.settles.map((x) => x.billId) ?? []);
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
   const items = useFieldArray({ control: form.control, name: "items" });
-  const [amount, gstRate, watchedItems, chosenProject] = useWatch({ control: form.control, name: ["amount", "gstRate", "items", "projectId"] });
+  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode] = useWatch({
+    control: form.control,
+    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode"],
+  });
+  const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
+  const openBills = useOpenBills(scope, type === "payment_out" ? partyId ?? "" : "", { projectId: settleProject, excludePaymentId: transaction?.id });
+  const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, Number(amount) || 0), [openBills.data, billIds, amount]);
   // Attachments are uploaded against a project (or the company), so they follow the chosen project.
   const attachProjectId = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id ?? null : chosenProject || null;
 
@@ -145,7 +168,8 @@ function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const base = txBase(companyId, scope);
-      const body = { ...values, date: form.getValues("date"), attachmentIds: files.map((f) => f.id) };
+      const settlements = type === "payment_out" ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
+      const body = { ...values, date: form.getValues("date"), settlements, attachmentIds: files.map((f) => f.id) };
       const saved = await api<TransactionDetail>(editing ? `${base}/${transaction!.id}` : base, {
         method: editing ? "PATCH" : "POST",
         body,
@@ -215,7 +239,7 @@ function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }
             >
               {(p) => (
                 <div className="flex gap-2">
-                  <Select {...p} {...r("partyId")} className="flex-1">
+                  <Select {...p} {...r("partyId", { onChange: () => setBillIds([]) })} className="flex-1">
                     <option value="">{PARTY_REQUIRED_TYPES.includes(type) ? "Pick a party" : "No party"}</option>
                     {firstParties.length > 0 && (
                       <optgroup label={preferred.map((t) => PARTY_TYPE_LABELS[t]).join(" / ")}>
@@ -270,7 +294,27 @@ function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }
                 )}
               </Field>
             )}
-            {MODE_TYPES.includes(type) && (
+            {type === "payment_out" && (
+              <fieldset className="col-span-2">
+                <legend className="mb-1.5 text-[13px] font-medium">Payment method</legend>
+                <div className="flex flex-wrap gap-2">
+                  {[...PAYOUT_METHODS, ...(paymentMode && !(PAYOUT_METHODS as readonly string[]).includes(paymentMode) ? [paymentMode] : [])].map((m) => (
+                    <label
+                      key={m}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 ring-inset",
+                        paymentMode === m ? "bg-brand-50 text-brand-700 ring-brand-300" : "ring-line hover:bg-surface",
+                      )}
+                    >
+                      <input type="radio" value={m} className="accent-brand-600" {...r("paymentMode")} />
+                      {PAYMENT_MODE_LABELS[m as keyof typeof PAYMENT_MODE_LABELS]}
+                    </label>
+                  ))}
+                </div>
+                {errors.paymentMode?.message && <p className="mt-1 text-xs text-red-600">{errors.paymentMode.message}</p>}
+              </fieldset>
+            )}
+            {MODE_TYPES.includes(type) && type !== "payment_out" && (
               <Field label="Payment mode" error={errors.paymentMode?.message}>
                 {(p) => (
                   <Select {...p} {...r("paymentMode")}>
@@ -379,6 +423,24 @@ function TransactionForm({ scope, type: newType, transaction, onClose, onSaved }
             </div>
           </section>
 
+          {type === "payment_out" && !!partyId && (
+            <SettleBills
+              loading={openBills.isLoading}
+              allocation={allocation}
+              selected={billIds}
+              error={(errors as { settlements?: { message?: string } }).settlements?.message}
+              onToggle={(id) => {
+                const next = billIds.includes(id) ? billIds.filter((b) => b !== id) : [...billIds, id];
+                setBillIds(next);
+                // With no amount yet, pay what the picked bills owe.
+                if (!(Number(amount) > 0)) {
+                  const due = (openBills.data ?? []).filter((b) => next.includes(b.id)).reduce((s, b) => s + b.balanceDue, 0);
+                  if (due > 0) form.setValue("amount", String(Math.round(due * 100) / 100), { shouldValidate: true });
+                }
+              }}
+            />
+          )}
+
           <section className="space-y-4 border-t border-line pt-5">
             <Field label="Notes" error={errors.notes?.message}>
               {(p) => <Textarea {...p} rows={2} {...r("notes")} />}
@@ -407,5 +469,90 @@ function TotalRow({ label, children }: { label: string; children: React.ReactNod
       <dt>{label}</dt>
       <dd className="num text-text">{children}</dd>
     </div>
+  );
+}
+
+interface Allocation {
+  lines: { bill: OpenBill; amount: number }[];
+  settled: number;
+  /** Paid above what the picked bills owe: stays with the party as an advance. */
+  advance: number;
+}
+
+/** Splits the amount paid over the picked bills, oldest first. */
+function allocate(bills: OpenBill[], picked: string[], amount: number): Allocation {
+  let left = Math.round(amount * 100) / 100;
+  const lines = bills.map((bill) => {
+    if (!picked.includes(bill.id) || left <= 0) return { bill, amount: 0 };
+    const a = Math.min(left, bill.balanceDue);
+    left = Math.round((left - a) * 100) / 100;
+    return { bill, amount: a };
+  });
+  const settled = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  return { lines, settled, advance: Math.max(0, Math.round((amount - settled) * 100) / 100) };
+}
+
+/** "Settle bills": the party's open purchase bills, each with what this payment puts against it. */
+function SettleBills({
+  loading,
+  allocation,
+  selected,
+  error,
+  onToggle,
+}: {
+  loading: boolean;
+  allocation: Allocation;
+  selected: string[];
+  error?: string;
+  onToggle: (billId: string) => void;
+}) {
+  return (
+    <section className="space-y-2 border-t border-line pt-5">
+      <div>
+        <h3 className="text-[13px] font-medium">Settle bills</h3>
+        <p className="text-xs text-muted">Pick the party’s outstanding bills this payment settles. The amount goes to the oldest bill first.</p>
+      </div>
+      {loading ? (
+        <p className="text-xs text-muted">Loading bills…</p>
+      ) : !allocation.lines.length ? (
+        <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">No outstanding bills for this party. The payment is kept as an advance.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {allocation.lines.map(({ bill, amount }) => {
+            const checked = selected.includes(bill.id);
+            return (
+              <li key={bill.id}>
+                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-surface/70">
+                  <input type="checkbox" className="mt-1 accent-brand-600" checked={checked} onChange={() => onToggle(bill.id)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm">
+                      {bill.isMaterial ? "Material purchase" : "Purchase bill"}
+                      {bill.reference && <span className="text-muted">#{bill.reference}</span>}
+                      {bill.approvalStatus === "pending" && <Badge tone="amber">Pending approval</Badge>}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {formatDate(bill.date)}
+                      {bill.project ? ` · ${bill.project.name}` : ""} · Bill {formatINR(bill.total, true)}
+                    </span>
+                  </span>
+                  <span className="text-right text-sm">
+                    <span className="num block">{formatINR(bill.balanceDue, true)}</span>
+                    <span className="block text-xs text-muted">due</span>
+                    {checked && <span className="num block text-xs font-medium text-brand-700">{formatINR(amount, true)} settled</span>}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {(allocation.settled > 0 || allocation.advance > 0) && (
+        <p className="text-xs text-muted">
+          {formatINR(allocation.settled, true)} settles bills
+          {allocation.advance > 0 && ` · ${formatINR(allocation.advance, true)} kept as an advance`}
+        </p>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </section>
   );
 }

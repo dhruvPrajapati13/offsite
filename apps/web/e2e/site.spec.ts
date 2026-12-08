@@ -7,7 +7,7 @@ const shot = async (page: Page, name: string) => {
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /** Milestone 2: the project tabs from a fresh company, as an admin. */
-test("party, purchase bill with GST, to-do, task progress, labour attendance and drawing approval", async ({ page }) => {
+test("party, purchase bill with GST, task progress, labour attendance and drawing approval", async ({ page }) => {
   const stamp = Date.now();
   await page.goto("/signup");
   await page.getByLabel("Company name").fill(`Site Works ${stamp}`);
@@ -59,17 +59,8 @@ test("party, purchase bill with GST, to-do, task progress, labour attendance and
   await tab("Party");
   await expect(page.getByText(/To pay ₹47,200/)).toBeVisible();
 
-  // To Do: assign to self and complete.
-  await tab("To Do");
-  await page.getByRole("button", { name: "New to-do" }).first().click();
-  await page.getByLabel("What needs doing").fill("Check curing of slab");
-  await page.getByLabel("Priority").selectOption("high");
-  await page.getByRole("button", { name: "Add to-do" }).click();
-  await expect(page.getByText("Check curing of slab").first()).toBeVisible();
-  // Saving opens the to-do's detail panel.
-  await page.getByRole("button", { name: "Mark done" }).click();
-  await page.keyboard.press("Escape");
-  await expect(page.getByText("Check curing of slab")).toHaveCount(0);
+  // To Do was removed from projects.
+  await expect(page.getByRole("link", { name: "To Do" })).toHaveCount(0);
 
   // Tasks: a 10 m³ task, 4 m³ done → 40% and project progress follows.
   await tab("Tasks");

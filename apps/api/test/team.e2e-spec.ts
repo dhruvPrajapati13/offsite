@@ -79,22 +79,6 @@ describe('Team Schedule (e2e)', () => {
     expect(xlsx.headers['content-type']).toContain('spreadsheetml');
   });
 
-  it('lets a member punch in and out once a day', async () => {
-    const se = as(people.site_engineer.token);
-    const before = await se.get(`${c}/team/me/today`).expect(200);
-    expect(before.body).toMatchObject({ canPunchIn: true, canPunchOut: false });
-    const after = await se.post(`${c}/team/me/punch-in`).send({ projectId }).expect(200);
-    expect(after.body).toMatchObject({ status: 'present', canPunchIn: false, canPunchOut: true, project: { id: projectId } });
-    await se.post(`${c}/team/me/punch-in`).send({}).expect(400);
-    const out = await se.post(`${c}/team/me/punch-out`).expect(200);
-    expect(out.body.punchOut).toBeTruthy();
-    await se.post(`${c}/team/me/punch-out`).expect(400);
-    // Someone who hasn't punched in can't punch out.
-    await as(people.accountant.token).post(`${c}/team/me/punch-out`).expect(400);
-    const month = await se.get(`${c}/team/me/attendance?month=${today.slice(0, 7)}`).expect(200);
-    expect(month.body.days.find((d: { date: string }) => d.date === today).status).toBe('present');
-  });
-
   it('plans a roster and copies a week, only with projects the planner can open', async () => {
     const shift = await as(owner.token).post(`${c}/team/shifts`).send({ name: 'Site', startTime: '08:00', endTime: '17:00' }).expect(201);
     await as(owner.token).post(`${c}/team/shifts`).send({ name: 'Bad', startTime: '25:00', endTime: '17:00' }).expect(400);
@@ -134,59 +118,38 @@ describe('Team Schedule (e2e)', () => {
       .post(`${c}/team/attendance/punch`)
       .send({ memberIds: [people.hr.memberId, people.site_engineer.memberId], action: 'in', projectId })
       .expect(200);
-    // The site engineer already punched in today.
-    expect(crew.body).toMatchObject({ done: 1, skipped: ['Person site_engineer'] });
+    expect(crew.body).toMatchObject({ done: 2, skipped: [] });
+    // Punching the same crew in again skips the people already in.
+    const again = await as(people.project_manager.token)
+      .post(`${c}/team/attendance/punch`)
+      .send({ memberIds: [people.site_engineer.memberId], action: 'in', projectId })
+      .expect(200);
+    expect(again.body).toMatchObject({ done: 0, skipped: ['Person site_engineer'] });
 
     const cleared = await as(people.project_manager.token).put(`${c}/team/attendance`).send({ date: today, entries: [{ memberId: people.accountant.memberId, status: null }] }).expect(200);
     expect(cleared.body.rows.find((r: { member: { id: string } }) => r.member.id === people.accountant.memberId).status).toBeNull();
   });
 
-  it('runs leave through HR approval, then marks the days and reduces the balance', async () => {
+  it('keeps leave types and balances, with no self-service leave or punch routes', async () => {
     const casual = await as(owner.token).post(`${c}/team/leave-types`).send({ name: 'Casual leave', code: 'cl', yearlyQuota: 2, paid: true }).expect(201);
-    const lop = await as(owner.token).post(`${c}/team/leave-types`).send({ name: 'Loss of pay', code: 'LOP', paid: false }).expect(201);
-    const se = as(people.site_engineer.token);
-
-    await se.post(`${c}/team/me/leave`).send({ leaveTypeId: casual.body.id, fromDate: monday, toDate: tuesday, halfDay: true }).expect(400);
-    const applied = await se.post(`${c}/team/me/leave`).send({ leaveTypeId: casual.body.id, fromDate: monday, toDate: tuesday, reason: 'Family function' }).expect(201);
-    expect(applied.body).toMatchObject({ status: 'pending', days: 2, waitingOn: 'HR' });
-
-    let mine = await se.get(`${c}/team/me/leave?year=${monday.slice(0, 4)}`).expect(200);
-    const cl = () => mine.body.balances.find((b: { leaveType: { id: string } }) => b.leaveType.id === casual.body.id);
-    expect(cl()).toMatchObject({ quota: 2, pending: 2, available: 0 });
-
-    // Overlap and balance checks.
-    const overlap = await se.post(`${c}/team/me/leave`).send({ leaveTypeId: lop.body.id, fromDate: tuesday, toDate: tuesday }).expect(400);
-    expect(overlap.body.errors[0].path).toBe('fromDate');
-    const noBalance = await se.post(`${c}/team/me/leave`).send({ leaveTypeId: casual.body.id, fromDate: addDaysIso(monday, 2), toDate: addDaysIso(monday, 2) }).expect(400);
-    expect(noBalance.body.message).toContain('Only 0');
-
-    // HR approves from their inbox.
-    const inbox = (await as(people.hr.token).get(`${c}/approvals`).expect(200)).body;
-    const req = inbox.find((r: { docId: string }) => r.docId === applied.body.id);
-    await as(people.hr.token).post(`${c}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
-
-    const day = await as(owner.token).get(`${c}/team/attendance?date=${monday}`).expect(200);
-    const row = day.body.rows.find((r: { member: { id: string } }) => r.member.id === people.site_engineer.memberId);
-    expect(row).toMatchObject({ status: 'paid_leave', source: 'leave', leave: expect.objectContaining({ code: 'CL' }) });
-    mine = await se.get(`${c}/team/me/leave?year=${monday.slice(0, 4)}`).expect(200);
-    expect(cl()).toMatchObject({ used: 2, pending: 0, available: 0 });
-    const notes = (await se.get(`${c}/notifications`).expect(200)).body.items;
-    expect(notes[0]).toMatchObject({ type: 'approval_approved', link: expect.stringContaining('/team-schedule/leave?open=') });
-
-    // Unpaid leave has no limit; a pending request can be cancelled by its owner.
-    const unpaid = await se.post(`${c}/team/me/leave`).send({ leaveTypeId: lop.body.id, fromDate: addDaysIso(monday, 2), toDate: addDaysIso(monday, 2), halfDay: true }).expect(201);
-    expect(unpaid.body).toMatchObject({ status: 'pending', days: 0.5 });
-    await as(people.hr.token).del(`${c}/team/me/leave/${unpaid.body.id}`).expect(400);
-    await se.del(`${c}/team/me/leave/${unpaid.body.id}`).expect(204);
-    const all = await as(people.hr.token).get(`${c}/team/leave`).expect(200);
-    expect(all.body.map((r: { id: string }) => r.id)).toEqual([applied.body.id]);
+    expect(casual.body.id).toBeTruthy();
     const balances = await as(people.hr.token).get(`${c}/team/leave/balances?year=${monday.slice(0, 4)}`).expect(200);
     expect(balances.body.rows.length).toBeGreaterThanOrEqual(5);
+    expect(await as(people.hr.token).get(`${c}/team/leave`).expect(200)).toHaveProperty('body', []);
+
+    // My Work was removed: nobody applies for leave or punches themselves in any more.
+    const se = as(people.site_engineer.token);
+    await se.post(`${c}/team/me/leave`).send({ leaveTypeId: casual.body.id, fromDate: monday, toDate: tuesday }).expect(404);
+    await se.post(`${c}/team/me/punch-in`).send({}).expect(404);
+    await se.get(`${c}/payroll/me/payslips`).expect(404);
   });
 
   it('enforces permissions and company isolation', async () => {
+    // Project pickers on Today and Roster: ongoing projects, open to Team Schedule viewers without Projects permission.
+    const pickers = await as(people.hr.token).get(`${c}/team/projects`).expect(200);
+    expect(Array.isArray(pickers.body)).toBe(true);
+    await as(people.accountant.token).get(`${c}/team/projects`).expect(403);
     await as(people.accountant.token).get(`${c}/team/staff`).expect(403);
-    await as(people.accountant.token).get(`${c}/team/me/today`).expect(200);
     await as(people.site_engineer.token).post(`${c}/team/shifts`).send({ name: 'Night', startTime: '20:00', endTime: '05:00' }).expect(403);
     await as(people.site_engineer.token).patch(`${c}/team/staff/${people.hr.memberId}`).send({ designation: 'Boss' }).expect(403);
     const staff = await as(owner.token).patch(`${c}/team/staff/${people.site_engineer.memberId}`).send({ designation: 'Site engineer', staffType: 'site', joiningDate: '2025-04-01' }).expect(200);

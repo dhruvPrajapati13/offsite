@@ -124,11 +124,4 @@ describe('Approvals and notifications (e2e)', () => {
     expect(res.body.status).toBe('approved');
     expect(res.body.request.steps.map((s: { status: string }) => s.status)).toEqual(['skipped', 'done']);
   });
-
-  it('notifies a new to-do assignee', async () => {
-    await as(owner.token).post(`${p}/todos`).send({ title: 'Check scaffolding', assigneeId: people.site_engineer.memberId }).expect(201);
-    const items = (await as(people.site_engineer.token).get(`${c}/notifications`).expect(200)).body.items;
-    expect(items[0]).toMatchObject({ type: 'todo_assigned', read: false });
-    expect(items[0].link).toContain('/todo?open=');
-  });
 });

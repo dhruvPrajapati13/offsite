@@ -126,26 +126,6 @@ export interface Holiday {
   weekday: number;
 }
 
-export interface MyToday {
-  date: string;
-  status: StaffStatus | null;
-  holiday: string | null;
-  punchIn: string | null;
-  punchOut: string | null;
-  overtimeHours: number;
-  project: Ref | null;
-  roster: { project: Ref | null; shift: ShiftRef | null } | null;
-  canPunchIn: boolean;
-  canPunchOut: boolean;
-  projects: Ref[];
-}
-
-export interface MyMonth {
-  month: string;
-  days: { date: string; weekday: number; status: StaffStatus | null; holiday: string | null; punchIn: string | null; punchOut: string | null; project: Ref | null }[];
-  totals: { present: number; halfDay: number; paidLeave: number; unpaidLeave: number; absent: number };
-}
-
 const base = (companyId: string) => `/companies/${companyId}/team`;
 const key = (companyId: string, ...rest: unknown[]) => ["team", companyId, ...rest];
 
@@ -210,22 +190,10 @@ export function useTeamSettings() {
   return useQuery({ queryKey: key(companyId, "settings"), queryFn: () => api<{ weekOffDays: number[] }>(`${base(companyId)}/settings`) });
 }
 
-export function useMyToday() {
+/** Ongoing projects the member can open, for the project pickers on Today and Roster. */
+export function useTeamProjects() {
   const companyId = useCompanyId();
-  return useQuery({ queryKey: key(companyId, "me", "today"), queryFn: () => api<MyToday>(`${base(companyId)}/me/today`) });
-}
-
-export function useMyMonth(month: string) {
-  const companyId = useCompanyId();
-  return useQuery({ queryKey: key(companyId, "me", "month", month), queryFn: () => api<MyMonth>(`${base(companyId)}/me/attendance?month=${month}`) });
-}
-
-export function useMyLeave() {
-  const companyId = useCompanyId();
-  return useQuery({
-    queryKey: key(companyId, "me", "leave"),
-    queryFn: () => api<{ year: number; balances: LeaveBalance[]; requests: LeaveRequest[] }>(`${base(companyId)}/me/leave`),
-  });
+  return useQuery({ queryKey: key(companyId, "projects"), queryFn: () => api<Ref[]>(`${base(companyId)}/projects`) });
 }
 
 /** Refreshes every Team Schedule query (and approvals, which leave feeds). */

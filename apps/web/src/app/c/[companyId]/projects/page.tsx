@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Building2, CheckCircle2, ClipboardList, Download, Pin, PinOff, Plus, Search, ThumbsUp } from "lucide-react";
+import { Building2, CheckCircle2, Download, Pin, PinOff, Plus, Search, ThumbsUp } from "lucide-react";
 import {
   PROJECT_CATEGORIES,
   PROJECT_CATEGORY_LABELS,
@@ -98,9 +98,8 @@ function Projects() {
         }
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <Kpi label="Approvals pending" value={summary.data?.pendingApprovals} icon={<ThumbsUp className="h-4 w-4" />} hint="Drawing versions waiting for your review" />
-        <Kpi label="My open to-dos" value={summary.data?.pendingTodos} icon={<ClipboardList className="h-4 w-4" />} hint="Open to-dos assigned to you across projects" />
         <Kpi label="Active projects" value={summary.data?.activeProjects} icon={<Building2 className="h-4 w-4" />} />
         <Kpi
           label="On hold / completed"
@@ -176,7 +175,6 @@ function Projects() {
                   <th className="px-4 py-2.5 font-medium">Status</th>
                   <th className="px-4 py-2.5 font-medium">Progress</th>
                   <th className="px-4 py-2.5 font-medium text-right">In / Out</th>
-                  <th className="px-4 py-2.5 font-medium text-center">To-dos</th>
                   <th className="px-4 py-2.5 font-medium">Schedule</th>
                   <th className="w-20 px-2 py-2.5" />
                 </tr>
@@ -215,11 +213,6 @@ function Projects() {
                       <span className="text-emerald-700">{formatINRShort(p.moneyIn)}</span>
                       <span className="text-muted"> / </span>
                       <span className="text-text">{formatINRShort(p.moneyOut)}</span>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={cn("num inline-block min-w-7 rounded-md px-1.5 py-0.5 text-xs font-medium", p.openTodos ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-muted")}>
-                        {p.openTodos}
-                      </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
                       {p.startDate || p.endDate ? `${formatDate(p.startDate)} – ${formatDate(p.endDate)}` : "—"}

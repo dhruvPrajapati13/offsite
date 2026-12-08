@@ -12,6 +12,7 @@ import { TRANSACTION_INCLUDE, TransactionsService, type TransactionBody } from '
 import { transactionsWorkbook } from './export.js';
 
 const uuid = { schema: z.uuid() };
+export const openBillsQuerySchema = z.object({ partyId: z.uuid(), excludePaymentId: z.uuid().optional(), projectId: z.uuid().optional() });
 type Query = z.output<typeof transactionListQuerySchema>;
 
 /** Salary and salary-advance entries are posted by Payroll and change only there. */
@@ -118,6 +119,18 @@ export class TransactionsController {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="transactions-${safe}.xlsx"`,
     });
+  }
+
+  /** Purchase bills of a party with a balance due, for a payment out to settle. */
+  @Get('open-bills')
+  @RequirePermission('finance', 'create')
+  async openBills(
+    @CurrentMember() member: MemberContext,
+    @Param('projectId', uuid) projectId: string,
+    @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>,
+  ) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return this.transactions.openBills({ companyId: member.companyId, projectId }, q.partyId, q.excludePaymentId);
   }
 
   @Get(':transactionId')

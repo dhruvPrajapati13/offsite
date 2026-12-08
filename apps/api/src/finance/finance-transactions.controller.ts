@@ -8,7 +8,7 @@ import { CurrentMember, hasPermission, RequirePermission, type MemberContext } f
 import { getAccessibleProject } from '../common/project-access.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
-import { transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
+import { openBillsQuerySchema, transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
 import { transactionsWorkbook } from '../transactions/export.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { FinanceService } from './finance.service.js';
@@ -73,6 +73,14 @@ export class FinanceTransactionsController {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: 'attachment; filename="transactions.xlsx"',
     });
+  }
+
+  /** Purchase bills of a party with a balance due (on one project, or any the member can open), for a payment out. */
+  @Get('open-bills')
+  @RequirePermission('finance', 'create')
+  async openBills(@CurrentMember() member: MemberContext, @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>) {
+    const scope = this.finance.transactionScope(member);
+    return this.transactions.openBills(q.projectId ? { AND: [scope, { projectId: q.projectId }] } : scope, q.partyId, q.excludePaymentId);
   }
 
   @Get(':transactionId')

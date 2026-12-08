@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SYSTEM_TRANSACTION_TYPES, type PartyType, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -32,6 +32,44 @@ export interface TransactionItem {
 
 export type ApprovalState = "approved" | "pending" | "rejected";
 
+export interface BillPayment {
+  /** Settled by approved payments. */
+  settled: number;
+  balanceDue: number;
+  status: BillPaymentStatus;
+  /** Every payment set against the bill, pending ones included. */
+  payments: { id: string; date: string; reference: string | null; paymentMode: string | null; approvalStatus: ApprovalState; amount: number }[];
+}
+
+/** A purchase bill of a party with something left to settle (pending payments count as settled here). */
+export interface OpenBill {
+  id: string;
+  date: string;
+  reference: string | null;
+  project: { id: string; name: string } | null;
+  isMaterial: boolean;
+  approvalStatus: ApprovalState;
+  total: number;
+  settled: number;
+  balanceDue: number;
+}
+
+/** Open bills of a party, for a payment out to settle. In company Finance, projectId narrows to one project. */
+export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?: string; excludePaymentId?: string } = {}) {
+  const companyId = useCompanyId();
+  const params = new URLSearchParams({ partyId });
+  if (opts.excludePaymentId) params.set("excludePaymentId", opts.excludePaymentId);
+  if (opts.projectId && !("projectId" in scope)) params.set("projectId", opts.projectId);
+  return useQuery({
+    queryKey: ["transactions", companyId, scopeKey(scope), "open-bills", partyId, opts.projectId ?? "", opts.excludePaymentId ?? ""],
+    queryFn: () => api<OpenBill[]>(`${txBase(companyId, scope)}/open-bills?${params}`),
+    enabled: !!partyId,
+  });
+}
+
+/** Badge tone for a bill's payment status. */
+export const BILL_STATUS_TONE: Record<BillPaymentStatus, "green" | "amber" | "red"> = { paid: "green", partly_paid: "amber", unpaid: "red" };
+
 export interface Transaction {
   id: string;
   type: TransactionKind;
@@ -53,6 +91,10 @@ export interface Transaction {
   isMaterial?: boolean;
   extras?: { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number } | null;
   items: TransactionItem[];
+  /** Purchase bills: what is paid against it and what is still due. */
+  billPayment: BillPayment | null;
+  /** Payment out: the bills it settles. */
+  settles: { billId: string; reference: string | null; date: string; billTotal: number; amount: number }[];
   createdById: string | null;
   createdByName: string | null;
   createdAt: string;

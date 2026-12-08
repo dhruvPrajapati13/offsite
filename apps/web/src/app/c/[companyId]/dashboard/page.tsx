@@ -162,12 +162,11 @@ function Kpis({ kpis: k, companyId }: { kpis: CompanyDashboard["kpis"]; companyI
           )}
         </Card>
       )}
-      <div className={cn("grid gap-4 sm:grid-cols-2", !hasMoney && "lg:grid-cols-4")}>
+      <div className={cn("grid gap-4 sm:grid-cols-2", !hasMoney && "lg:grid-cols-3")}>
         <Tile label="Pending approvals" href={`${base}/approvals`} value={String(k.pendingApprovals)} hint="Waiting for you" accent={k.pendingApprovals > 0} />
-        <Tile label="My open to-dos" href={`${base}/me`} value={String(k.myOpenTodos)} hint="Assigned to you" />
         <Tile label="Active projects" href={`${base}/projects`} value={String(k.activeProjects)} hint="Ongoing" />
         {staff ? (
-          <Tile label="Staff present today" href={`${base}/team-schedule`} value={staff} hint="Half days count half" />
+          <Tile label="Staff present today" href={`${base}/team-schedule`} value={staff} hint="Half days count half" className={cn(hasMoney && "sm:col-span-2")} />
         ) : (
           !hasMoney &&
           k.payrollDue && <Tile label="Payroll due" href={`${base}/payroll`} value={formatINRShort(k.payrollDue.amount)} hint="Not yet paid" />
@@ -194,7 +193,7 @@ function Op({ children }: { children: ReactNode }) {
   );
 }
 
-function Tile({ label, value, hint, href, accent }: { label: string; value: string; hint?: string; href?: string; accent?: boolean }) {
+function Tile({ label, value, hint, href, accent, className }: { label: string; value: string; hint?: string; href?: string; accent?: boolean; className?: string }) {
   const body = (
     <>
       <p className="flex items-center justify-between gap-2 text-[13px] text-muted">
@@ -208,7 +207,7 @@ function Tile({ label, value, hint, href, accent }: { label: string; value: stri
       {hint && <p className="mt-2 text-xs text-muted">{hint}</p>}
     </>
   );
-  const cls = "group block rounded-xl border border-line bg-white p-5 shadow-sm";
+  const cls = cn("group block rounded-xl border border-line bg-white p-5 shadow-sm", className);
   return href ? (
     <Link href={href} className={cn(cls, "transition-colors hover:border-line-strong")}>
       {body}
@@ -395,8 +394,7 @@ function ProjectsTable({ rows, companyId, showMoney, loading }: { rows: CompanyD
                 <th className="px-3 py-2.5 font-medium">Progress</th>
                 {showMoney && <th className="px-3 py-2.5 text-right font-medium">Cost to date / budget</th>}
                 {showMoney && <th className="hidden px-3 py-2.5 text-right font-medium md:table-cell">In / Out</th>}
-                <th className="px-3 py-2.5 text-right font-medium">Delayed tasks</th>
-                <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">Open to-dos</th>
+                <th className="px-5 py-2.5 text-right font-medium">Delayed tasks</th>
               </tr>
             </thead>
             <tbody>
@@ -429,7 +427,7 @@ function ProjectsTable({ rows, companyId, showMoney, loading }: { rows: CompanyD
                       <span className="text-muted"> / {formatINRShort(p.moneyOut)}</span>
                     </td>
                   )}
-                  <td className="px-3 py-3 text-right">
+                  <td className="px-5 py-3 text-right">
                     {p.delayedTasks ? (
                       <span className="inline-flex items-center gap-1 text-red-700">
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> <span className="num">{p.delayedTasks}</span>
@@ -441,7 +439,6 @@ function ProjectsTable({ rows, companyId, showMoney, loading }: { rows: CompanyD
                       </span>
                     )}
                   </td>
-                  <td className="num hidden px-5 py-3 text-right sm:table-cell">{p.openTodos}</td>
                 </tr>
               ))}
             </tbody>
@@ -456,7 +453,6 @@ const ACTIVITY_ICONS: Record<ActivityItem["kind"], ReactNode> = {
   transaction: <Wallet className="h-3.5 w-3.5" />,
   approval: <Stamp className="h-3.5 w-3.5" />,
   progress: <ListChecks className="h-3.5 w-3.5" />,
-  todo_done: <CheckCircle2 className="h-3.5 w-3.5" />,
   drawing: <PencilRuler className="h-3.5 w-3.5" />,
 };
 

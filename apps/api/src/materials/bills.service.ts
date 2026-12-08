@@ -169,6 +169,8 @@ export class MaterialBillsService {
           gstRate: 0,
           items: [],
           accountId: body.accountId,
+          // The amount paid now settles this bill (anything above its total stays as an advance).
+          settlements: [{ billId: t.id, amount: Math.min(body.paidAmount, totals.total) }],
           attachmentIds: [],
         };
         await this.transactions.create(member, projectId, payment, { tx });
@@ -254,6 +256,8 @@ export class MaterialBillsService {
         const auto = await tx.materialEntry.findMany({ where: { billId: t.id, deletedAt: null }, select: { id: true } });
         for (const e of auto) await this.entries.remove(member, projectId, e.id, { fromBill: true, tx });
         await tx.paymentRequest.updateMany({ where: { billId: t.id }, data: { billId: null } });
+        // Payments made against the bill stay, as advances to the party.
+        await tx.billSettlement.deleteMany({ where: { billId: t.id } });
       } else {
         await tx.materialEntry.updateMany({ where: { transactionId: t.id, deletedAt: null }, data: { deletedAt: new Date() } });
       }

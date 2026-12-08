@@ -179,12 +179,18 @@ export class PaymentRequestsController implements OnModuleInit {
       amount: Number(req.amount),
       gstRate: 0,
       items: [],
+      settlements: [],
       attachmentIds: [],
     };
     await this.prisma.$transaction(async (t) => {
       // Guard against paying twice when two people click at once.
       const claimed = await t.paymentRequest.updateMany({ where: { id: requestId, status: 'approved' }, data: { status: 'paid', paidAt: new Date() } });
       if (!claimed.count) throw new BadRequestException('This request is already paid');
+      // A request raised from a purchase bill settles that bill, up to what is still due on it.
+      if (req.billId && tx.type === 'payment_out') {
+        const due = await this.transactions.billDue(t, req.billId);
+        if (due > 0) tx.settlements = [{ billId: req.billId, amount: Math.min(due, Number(req.amount)) }];
+      }
       const transactionId = await this.transactions.create(member, req.projectId, tx, { preApproved: true, tx: t });
       await t.paymentRequest.update({ where: { id: requestId }, data: { transactionId } });
     });

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { Card, ErrorState, Spinner } from "@/components/ui/misc";
-import { localIso, mondayOf, shiftIso, teamPath, useInvalidateTeam, useMyToday, useRoster, useShifts, type Roster } from "./api";
+import { localIso, mondayOf, shiftIso, teamPath, useInvalidateTeam, useTeamProjects, useRoster, useShifts, type Roster } from "./api";
 
 const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" });
 
@@ -148,7 +148,7 @@ export function RosterBoard() {
 function CellDialog({ target, weekDays, onClose }: { target: CellTarget | null; weekDays: Roster["days"]; onClose: () => void }) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateTeam();
-  const projects = useMyToday().data?.projects ?? [];
+  const projects = useTeamProjects().data ?? [];
   const shifts = useShifts().data ?? [];
   const [projectId, setProjectId] = useState("");
   const [shiftId, setShiftId] = useState("");

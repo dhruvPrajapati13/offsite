@@ -1,5 +1,5 @@
 /** Progress, task and to-do reports (project "view"). */
-import { daysBetween, PRIORITY_LABELS, round2 } from '@offsite/shared';
+import { daysBetween, round2 } from '@offsite/shared';
 import { iso, type ReportContext, type ReportDef } from '../registry.js';
 
 const PROJECT = [{ module: 'project' as const, action: 'view' as const }];
@@ -225,51 +225,4 @@ const taskDelay: ReportDef = {
   },
 };
 
-const todoReport: ReportDef = {
-  key: 'todo-report',
-  group: 'progress',
-  title: 'To-do report',
-  description: 'To-dos raised in the period with assignee, priority, due date and status.',
-  filters: ['dateRange', 'project'],
-  defaultRange: 'month',
-  needs: PROJECT,
-  async run(ctx) {
-    const todos = await ctx.prisma.todo.findMany({
-      where: { projectId: { in: ctx.projectIds }, deletedAt: null, createdAt: { gte: ctx.dateWhere.gte, lt: new Date(ctx.dateWhere.lte.getTime() + 86_400_000) } },
-      include: { project: { select: { name: true } } },
-      orderBy: { createdAt: 'asc' },
-      take: 10000,
-    });
-    const [assignees, users] = await Promise.all([memberNames(ctx, todos.map((t) => t.assigneeId)), userNames(ctx, todos.map((t) => t.createdById))]);
-    const todayIso = iso(today())!;
-    return {
-      columns: [
-        { key: 'created', label: 'Raised', type: 'date' },
-        { key: 'project', label: 'Project', type: 'text' },
-        { key: 'title', label: 'To-do', type: 'text' },
-        { key: 'priority', label: 'Priority', type: 'text' },
-        { key: 'assignee', label: 'Assigned to', type: 'text' },
-        { key: 'raisedBy', label: 'Raised by', type: 'text' },
-        { key: 'due', label: 'Due', type: 'date' },
-        { key: 'status', label: 'Status', type: 'text' },
-        { key: 'completed', label: 'Done on', type: 'date' },
-      ],
-      rows: todos.map((t) => {
-        const due = iso(t.dueDate);
-        return {
-          created: iso(t.createdAt),
-          project: t.project.name,
-          title: t.title,
-          priority: PRIORITY_LABELS[t.priority],
-          assignee: t.assigneeId ? assignees.get(t.assigneeId) ?? null : null,
-          raisedBy: t.createdById ? users.get(t.createdById) ?? null : null,
-          due,
-          status: t.status === 'done' ? 'Done' : due && due < todayIso ? 'Overdue' : 'Open',
-          completed: iso(t.completedAt),
-        };
-      }),
-    };
-  },
-};
-
-export const PROGRESS_REPORTS: ReportDef[] = [dailyProgress, taskReport, measurementBook, taskDelay, todoReport];
+export const PROGRESS_REPORTS: ReportDef[] = [dailyProgress, taskReport, measurementBook, taskDelay];

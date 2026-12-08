@@ -135,7 +135,7 @@ export default function PayrollRunPage() {
                       toast.error((e as Error).message);
                     }
                   }}
-                  payslipHref={r.status === "approved" || r.status === "paid" || canEdit ? `/c/${companyId}/me/payslips/${i.id}` : null}
+                  payslipHref={r.status === "approved" || r.status === "paid" || canEdit ? `/c/${companyId}/payroll/runs/${runId}/payslip/${i.id}` : null}
                 />
               ))}
             </tbody>

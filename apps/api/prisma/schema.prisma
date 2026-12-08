@@ -113,7 +113,6 @@ model CompanyMember {
   department      Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   projectMembers  ProjectMember[]
   pins            ProjectPin[]
-  assignedTodos   Todo[]            @relation("TodoAssignee")
   assignedTasks   Task[]            @relation("TaskAssignee")
   branch          Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
   salaryTemplate  SalaryTemplate?   @relation(fields: [salaryTemplateId], references: [id], onDelete: SetNull)
@@ -247,7 +246,6 @@ model Project {
   folders           Folder[]
   parties           ProjectParty[]
   transactions      Transaction[]
-  todos             Todo[]
   tasks             Task[]
   workers           ProjectWorker[]
   attendance        Attendance[]
@@ -318,7 +316,7 @@ model FileObject {
   mimeType     String
   sizeBytes    Int
   purpose      String    @default("project_file") // project_file | company_logo | company_signature | company_stamp | attachment | drawing
-  // An attachment belongs to one record once that record is saved: todo, todo_comment, task_progress, transaction.
+  // An attachment belongs to one record once that record is saved: task_progress, transaction, payment request, etc.
   ownerType    String?
   ownerId      String?   @db.Uuid
   createdById  String?   @db.Uuid
@@ -446,6 +444,9 @@ model Transaction {
   party   Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
   account Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
   items   TransactionItem[]
+  /// Payment out: the purchase bills it settles. Purchase bill: the payments settling it.
+  settles   BillSettlement[] @relation("SettlementPayment")
+  settledBy BillSettlement[] @relation("SettlementBill")
 
   @@index([companyId, projectId, date])
   @@index([partyId])
@@ -472,54 +473,22 @@ model TransactionItem {
   @@index([materialId])
 }
 
-// ---------------- To-dos (M2) ----------------
-
-enum TodoStatus {
-  open
-  done
-}
-
-enum Priority {
-  low
-  medium
-  high
-}
-
-model Todo {
-  id            String     @id @default(uuid()) @db.Uuid
-  companyId     String     @db.Uuid
-  projectId     String     @db.Uuid
-  title         String
-  description   String?
-  assigneeId    String?    @db.Uuid
-  dueDate       DateTime?  @db.Date
-  priority      Priority   @default(medium)
-  status        TodoStatus @default(open)
-  completedAt   DateTime?
-  completedById String?    @db.Uuid
-  createdById   String?    @db.Uuid
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-  deletedAt     DateTime?
-
-  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assignee CompanyMember? @relation("TodoAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  comments TodoComment[]
-
-  @@index([companyId, projectId, status])
-  @@index([assigneeId, status])
-}
-
-model TodoComment {
+/**
+ * Part of a payment out set against a purchase bill of the same party ("settle outstanding bills").
+ * A bill's settled amount is the sum over its approved, not deleted payments; balance due = total - settled.
+ */
+model BillSettlement {
   id        String   @id @default(uuid()) @db.Uuid
-  todoId    String   @db.Uuid
-  authorId  String   @db.Uuid
-  body      String
+  paymentId String   @db.Uuid
+  billId    String   @db.Uuid
+  amount    Decimal  @db.Decimal(16, 2)
   createdAt DateTime @default(now())
 
-  todo Todo @relation(fields: [todoId], references: [id], onDelete: Cascade)
+  payment Transaction @relation("SettlementPayment", fields: [paymentId], references: [id], onDelete: Cascade)
+  bill    Transaction @relation("SettlementBill", fields: [billId], references: [id], onDelete: Cascade)
 
-  @@index([todoId])
+  @@unique([paymentId, billId])
+  @@index([billId])
 }
 
 // ---------------- Tasks (M2) ----------------

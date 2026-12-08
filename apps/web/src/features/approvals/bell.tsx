@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, CheckCheck, ClipboardList, IndianRupee, ListChecks, ThumbsDown, ThumbsUp, Wallet } from "lucide-react";
+import { Bell, CheckCheck, ListChecks, ThumbsDown, ThumbsUp, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { cn } from "@/lib/utils";
@@ -13,9 +13,7 @@ const ICONS: Record<string, typeof Bell> = {
   approval_needed: ThumbsUp,
   approval_approved: ThumbsUp,
   approval_rejected: ThumbsDown,
-  todo_assigned: ClipboardList,
   task_assigned: ListChecks,
-  payslip_ready: IndianRupee,
   payment_paid: Wallet,
 };
 

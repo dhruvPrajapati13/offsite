@@ -128,11 +128,20 @@ const transactionFields = {
   items: z.array(transactionItemSchema).max(200).default([]),
   /** Bank or cash account the money moved through (payments and expenses). */
   accountId: optionalId,
+  /** Payment out: the purchase bills of the party it settles, and how much of each. */
+  settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
   attachmentIds,
 };
 
 function checkTransaction(
-  t: { type: TransactionType; partyId: string | null; items: unknown[]; amount?: number | string | null; gstRate: number },
+  t: {
+    type: TransactionType;
+    partyId: string | null;
+    items: unknown[];
+    amount?: number | string | null;
+    gstRate: number;
+    settlements?: { billId: string; amount: number | string }[];
+  },
   ctx: z.RefinementCtx,
 ) {
   if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId) {
@@ -147,6 +156,26 @@ function checkTransaction(
   if (!GST_TYPES.includes(t.type) && t.gstRate !== 0) {
     ctx.addIssue({ code: 'custom', path: ['gstRate'], message: 'Payments carry no GST' });
   }
+  const settlements = t.settlements ?? [];
+  if (settlements.length) {
+    if (t.type !== 'payment_out') ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment out settles bills' });
+    else {
+      const settled = round2(settlements.reduce((s, x) => s + (Number(x.amount) || 0), 0));
+      if (settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the amount paid' });
+      if (new Set(settlements.map((x) => x.billId)).size !== settlements.length) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Each bill can be picked once' });
+    }
+  }
+}
+
+export const BILL_PAYMENT_STATUSES = ['unpaid', 'partly_paid', 'paid'] as const;
+export type BillPaymentStatus = (typeof BILL_PAYMENT_STATUSES)[number];
+export const BILL_PAYMENT_STATUS_LABELS: Record<BillPaymentStatus, string> = { unpaid: 'Unpaid', partly_paid: 'Partly paid', paid: 'Paid' };
+
+/** Paid once nothing is due; partly paid once something is settled. */
+export function billPaymentStatus(total: number, settled: number): BillPaymentStatus {
+  const due = round2(total - settled);
+  if (due <= 0) return 'paid';
+  return settled > 0 ? 'partly_paid' : 'unpaid';
 }
 
 /** A transaction on a project (the project comes from the URL). */
@@ -204,32 +233,6 @@ export const transactionListQuerySchema = z.object({
   partyId: z.uuid().optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
-});
-
-// ---------- To-dos ----------
-export const PRIORITIES = ['low', 'medium', 'high'] as const;
-export type Priority = (typeof PRIORITIES)[number];
-export const PRIORITY_LABELS: Record<Priority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
-
-export const todoSchema = z.object({
-  title: trimmed(200).min(2, 'Enter what needs doing'),
-  description: optionalText(2000),
-  assigneeId: optionalId,
-  dueDate: optionalDate,
-  priority: z.enum(PRIORITIES).default('medium'),
-  attachmentIds,
-});
-export type TodoInput = z.input<typeof todoSchema>;
-
-export const todoStatusSchema = z.object({ status: z.enum(['open', 'done']) });
-
-export const todoCommentSchema = z
-  .object({ body: z.string().trim().max(2000).default(''), attachmentIds })
-  .refine((c) => c.body.length > 0 || c.attachmentIds.length > 0, { message: 'Write a comment or attach a photo', path: ['body'] });
-
-export const todoListQuerySchema = z.object({
-  status: z.enum(['open', 'done']).optional(),
-  mine: z.enum(['1', '0']).optional(),
 });
 
 // ---------- Tasks ----------

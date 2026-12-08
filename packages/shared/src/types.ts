@@ -32,7 +32,6 @@ export interface ProjectListItem {
   /** null when the member can't view finance. */
   moneyIn: number | null;
   moneyOut: number | null;
-  openTodos: number;
   pinned: boolean;
   color: string;
   startDate: string | null;

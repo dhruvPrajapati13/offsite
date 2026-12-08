@@ -16,7 +16,6 @@ import { FilesController } from './files/files.controller.js';
 import { HealthController } from './health.controller.js';
 import { PartiesController } from './parties/parties.controller.js';
 import { TransactionsController } from './transactions/transactions.controller.js';
-import { TodosController } from './todos/todos.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
 import { AttendanceController } from './attendance/attendance.controller.js';
 import { DrawingsController } from './drawings/drawings.controller.js';
@@ -60,7 +59,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     FilesController,
     PartiesController,
     TransactionsController,
-    TodosController,
     TasksController,
     AttendanceController,
     DrawingsController,

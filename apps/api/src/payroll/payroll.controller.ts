@@ -33,7 +33,7 @@ const fmtDate = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short
 
 /**
  * Payroll: salary templates, salary setup, monthly runs (compute → review → approve → pay), salary advances,
- * payslips and labour contractor settlement. Module permission "payroll"; payslips and "my payslips" are
+ * payslips and labour contractor settlement. Module permission "payroll"; payslips are
  * open to the person they belong to.
  */
 @Controller('companies/:companyId/payroll')
@@ -366,25 +366,6 @@ export class PayrollController {
         logoUrl: company.logoFileId ? this.files.signedUrl(company.logoFileId) : null,
       },
     };
-  }
-
-  /** The signed-in person's payslips from approved and paid runs. */
-  @Get('me/payslips')
-  async myPayslips(@CurrentMember() member: MemberContext) {
-    const items = await this.prisma.payrollItem.findMany({
-      where: { memberId: member.id, run: { companyId: member.companyId, status: { in: ['approved', 'paid'] } } },
-      include: { run: { select: { month: true, status: true, paidAt: true } } },
-      orderBy: { run: { month: 'desc' } },
-    });
-    return items.map((i) => ({
-      id: i.id,
-      month: i.run.month,
-      monthLabel: payrollMonthLabel(i.run.month),
-      status: i.run.status,
-      paidAt: i.run.paidAt,
-      net: num(i.net)!,
-      gross: round2(Number(i.gross) + Number(i.overtimePay)),
-    }));
   }
 
   // ---------- Advances ----------

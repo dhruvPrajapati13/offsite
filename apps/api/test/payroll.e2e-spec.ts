@@ -205,18 +205,15 @@ describe('Payroll (e2e)', () => {
       const projects = (await as(owner.token).get(`${c}/projects`).expect(200)).body.items;
       expect(projects.find((p: { id: string }) => p.id === projectB).moneyOut).toBe(608.14);
 
-      const notes = (await as(people.site_engineer.token).get(`${c}/notifications`).expect(200)).body.items;
-      expect(notes[0].title).toBe('Your payslip for November 2025 is ready');
     });
 
-    it('shows each person their own payslip only', async () => {
-      const mine = (await as(people.site_engineer.token).get(`${c}/payroll/me/payslips`).expect(200)).body;
-      expect(mine).toEqual([expect.objectContaining({ month: MONTH, monthLabel: 'November 2025', net: 13693, status: 'paid' })]);
-      const slip = await as(people.site_engineer.token).get(`${c}/payroll/items/${mine[0].id}`).expect(200);
+    it('shows payslips to payroll viewers, and each person only their own', async () => {
+      const run = (await as(people.accountant.token).get(`${c}/payroll/runs/${runId}`).expect(200)).body;
+      const engineerItem = run.items.find((i: { memberId: string }) => i.memberId === people.site_engineer.memberId);
+      const slip = await as(people.accountant.token).get(`${c}/payroll/items/${engineerItem.id}`).expect(200);
       expect(slip.body).toMatchObject({ employee: { name: 'Ravi Site' }, company: { name: 'Payroll Builders' }, net: 13693 });
       expect(slip.body.earnings.at(-1)).toEqual({ name: 'Overtime', amount: 600 });
 
-      const run = (await as(people.accountant.token).get(`${c}/payroll/runs/${runId}`).expect(200)).body;
       const ownerItem = run.items.find((i: { memberId: string }) => i.memberId === owner.memberId);
       await as(people.site_engineer.token).get(`${c}/payroll/items/${ownerItem.id}`).expect(404);
       await as(people.accountant.token).get(`${c}/payroll/items/${ownerItem.id}`).expect(200);

@@ -123,12 +123,11 @@ export class DashboardService {
   /** Headline numbers for today, across the company (not narrowed by the filters). */
   private async kpis(member: MemberContext, projectIds: string[], can: { canFinance: boolean; canPayroll: boolean; canTeam: boolean }, today: string) {
     const projectWhere = { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) };
-    const [approvals, drawings, myOpenTodos, activeProjects] = await Promise.all([
+    const [approvals, drawings, activeProjects] = await Promise.all([
       this.approvals.pendingCount(member),
       hasPermission(member, 'project', 'approve')
         ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: projectWhere } } })
         : 0,
-      this.prisma.todo.count({ where: { companyId: member.companyId, assigneeId: member.id, status: 'open', deletedAt: null, project: projectWhere } }),
       this.prisma.project.count({ where: { ...projectWhere, status: 'ongoing' } }),
     ]);
 
@@ -175,7 +174,6 @@ export class DashboardService {
 
     return {
       pendingApprovals: approvals + drawings,
-      myOpenTodos,
       activeProjects,
       cashAndBank,
       receivables,
@@ -215,7 +213,7 @@ export class DashboardService {
     });
     const ids = projects.map((p) => p.id);
     if (!ids.length) return [];
-    const [money, tasks, todos] = await Promise.all([
+    const [money, tasks] = await Promise.all([
       canFinance
         ? this.prisma.transaction.groupBy({ by: ['projectId', 'type'], where: { projectId: { in: ids }, ...POSTED }, _sum: { total: true } })
         : [],
@@ -223,7 +221,6 @@ export class DashboardService {
         where: { projectId: { in: ids }, deletedAt: null },
         select: { id: true, projectId: true, parentId: true, endDate: true, doneQty: true, plannedQty: true },
       }),
-      this.prisma.todo.groupBy({ by: ['projectId'], where: { projectId: { in: ids }, status: 'open', deletedAt: null }, _count: { _all: true } }),
     ]);
     const parents = new Set(tasks.map((t) => t.parentId).filter(Boolean));
     const todayDate = dayDate(today);
@@ -232,7 +229,6 @@ export class DashboardService {
       if (parents.has(t.id)) continue;
       if (t.endDate < todayDate && Number(t.doneQty) < Number(t.plannedQty)) delayed.set(t.projectId, (delayed.get(t.projectId) ?? 0) + 1);
     }
-    const todoCount = new Map(todos.map((t) => [t.projectId, t._count._all]));
     return projects.map((p) => {
       const rows = money.filter((m) => m.projectId === p.id);
       const sum = (types: readonly string[]) => round2(rows.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
@@ -250,7 +246,6 @@ export class DashboardService {
         moneyIn: canFinance ? sum(MONEY_IN_TYPES) : null,
         moneyOut: canFinance ? sum(MONEY_OUT_TYPES) : null,
         delayedTasks: delayed.get(p.id) ?? 0,
-        openTodos: todoCount.get(p.id) ?? 0,
       };
     });
   }
@@ -371,7 +366,7 @@ export class DashboardService {
       ...(can.canPayroll ? (['payroll_run'] as const) : []),
     ];
 
-    const [txs, approvals, progress, todos, drawings] = await Promise.all([
+    const [txs, approvals, progress, drawings] = await Promise.all([
       txWhere
         ? this.prisma.transaction.findMany({
             where: txWhere,
@@ -397,12 +392,6 @@ export class DashboardService {
         take,
         include: { task: { select: { name: true, unit: true, projectId: true, project: { select: { name: true } } } } },
       }),
-      this.prisma.todo.findMany({
-        where: { projectId: onProjects, deletedAt: null, status: 'done', completedAt: { not: null } },
-        orderBy: { completedAt: 'desc' },
-        take,
-        include: { project: { select: { name: true } } },
-      }),
       this.prisma.drawingVersion.findMany({
         where: { drawing: { projectId: onProjects, deletedAt: null } },
         orderBy: { createdAt: 'desc' },
@@ -411,7 +400,7 @@ export class DashboardService {
       }),
     ]);
 
-    const userIds = [...txs.map((t) => t.createdById), ...progress.map((p) => p.createdById), ...todos.map((t) => t.completedById), ...drawings.map((d) => d.createdById)];
+    const userIds = [...txs.map((t) => t.createdById), ...progress.map((p) => p.createdById), ...drawings.map((d) => d.createdById)];
     const [users, members, projects] = await Promise.all([
       this.prisma.user.findMany({ where: { id: { in: userIds.filter(Boolean) as string[] } }, select: { id: true, name: true } }),
       this.prisma.companyMember.findMany({ where: { id: { in: approvals.flatMap((a) => a.actions.map((x) => x.memberId)) } }, select: { id: true, user: { select: { name: true } } } }),
@@ -452,16 +441,6 @@ export class DashboardService {
         projectName: p.task.project.name,
         at: p.createdAt.toISOString(),
         link: `${base}/p/${p.task.projectId}/task`,
-      })),
-      ...todos.map((t) => ({
-        id: `td-${t.id}`,
-        kind: 'todo_done' as const,
-        title: `To-do done: ${t.title}`,
-        detail: null,
-        actor: t.completedById ? user.get(t.completedById) ?? null : null,
-        projectName: t.project.name,
-        at: t.completedAt!.toISOString(),
-        link: `${base}/p/${t.projectId}/todo?open=${t.id}`,
       })),
       ...drawings.map((d) => ({
         id: `dw-${d.id}`,
@@ -576,7 +555,7 @@ export class DashboardService {
     }
     delayedTasks.sort((a, b) => b.delayDays - a.delayDays);
 
-    const [progress, labourRows, workers, staff, todos, photos] = await Promise.all([
+    const [progress, labourRows, workers, staff, photos] = await Promise.all([
       this.progressSeries(project, leaves, today),
       this.prisma.attendance.findMany({
         where: { projectId: project.id, date: { gte: dayDate(addDaysIso(today, -29)), lte: todayDate }, status: { in: ['present', 'half_day'] } },
@@ -590,18 +569,12 @@ export class DashboardService {
             orderBy: { punchIn: 'asc' },
           })
         : null,
-      this.prisma.todo.findMany({
-        where: { projectId: project.id, deletedAt: null, status: 'open' },
-        orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
-        take: 6,
-        include: { assignee: { select: { user: { select: { name: true } } } } },
-      }),
       this.prisma.fileObject.findMany({
         where: {
           projectId: project.id,
           deletedAt: null,
           mimeType: { startsWith: 'image/' },
-          OR: [{ purpose: 'project_file' }, { purpose: 'attachment', ownerType: { in: ['task_progress', 'todo', 'todo_comment'] } }],
+          OR: [{ purpose: 'project_file' }, { purpose: 'attachment', ownerType: 'task_progress' }],
         },
         orderBy: { createdAt: 'desc' },
         take: 8,
@@ -611,7 +584,7 @@ export class DashboardService {
     const labourDays = daysInRange(addDaysIso(today, -29), today);
     const perDay = new Map<string, number>();
     for (const r of labourRows) perDay.set(isoDay(r.date), (perDay.get(isoDay(r.date)) ?? 0) + (r.status === 'half_day' ? 0.5 : 1));
-    const sourceLabel: Record<string, string> = { task_progress: 'Task progress', todo: 'To-do', todo_comment: 'To-do comment' };
+    const sourceLabel: Record<string, string> = { task_progress: 'Task progress' };
 
     return {
       progress,
@@ -621,14 +594,6 @@ export class DashboardService {
       staffToday: staff
         ? staff.map((s) => ({ memberId: s.memberId, name: s.member.user.name, status: s.status, punchIn: s.punchIn?.toISOString() ?? null }))
         : null,
-      todos: todos.map((t) => ({
-        id: t.id,
-        title: t.title,
-        dueDate: t.dueDate ? isoDay(t.dueDate) : null,
-        overdue: !!t.dueDate && t.dueDate < todayDate,
-        assignee: t.assignee?.user.name ?? null,
-        priority: t.priority,
-      })),
       photos: photos.map((f) => {
         const dto = this.files.toDto(f);
         return { id: f.id, name: dto.name, url: dto.url, source: f.ownerType ? sourceLabel[f.ownerType] ?? 'Attachment' : 'Files', createdAt: f.createdAt.toISOString() };

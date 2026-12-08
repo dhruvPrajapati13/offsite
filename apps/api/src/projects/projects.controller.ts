@@ -38,7 +38,7 @@ const uuid = { schema: z.uuid() };
 const PALETTE = ['#4F46E5', '#0D9488', '#D97706', '#DB2777', '#2563EB', '#7C3AED', '#059669', '#DC2626'];
 
 type ProjectRow = Prisma.ProjectGetPayload<object>;
-type ProjectStats = Pick<ProjectListItem, 'moneyIn' | 'moneyOut' | 'openTodos'>;
+type ProjectStats = Pick<ProjectListItem, 'moneyIn' | 'moneyOut'>;
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
 const isoDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -70,30 +70,25 @@ export class ProjectsController {
     };
   }
 
-  /** Money in/out (payments in vs payments out + expenses) and open to-dos per project. */
+  /** Money in/out per project (payments in vs payments out + expenses). */
   private async stats(member: MemberContext, projectIds: string[]) {
     const showMoney = hasPermission(member, 'finance', 'view');
-    const [money, todos] = await Promise.all([
+    const money =
       showMoney && projectIds.length
-        ? this.prisma.transaction.groupBy({
+        ? await this.prisma.transaction.groupBy({
             by: ['projectId', 'type'],
             where: { projectId: { in: projectIds }, ...POSTED, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
             _sum: { total: true },
           })
-        : [],
-      projectIds.length
-        ? this.prisma.todo.groupBy({ by: ['projectId'], where: { projectId: { in: projectIds }, deletedAt: null, status: 'open' }, _count: { _all: true } })
-        : [],
-    ]);
+        : [];
     const map = new Map<string, ProjectStats>();
-    for (const id of projectIds) map.set(id, { moneyIn: showMoney ? 0 : null, moneyOut: showMoney ? 0 : null, openTodos: 0 });
+    for (const id of projectIds) map.set(id, { moneyIn: showMoney ? 0 : null, moneyOut: showMoney ? 0 : null });
     for (const m of money) {
       const s = map.get(m.projectId!)!;
       const total = Number(m._sum.total ?? 0);
       if (m.type === 'payment_in') s.moneyIn = (s.moneyIn ?? 0) + total;
       else s.moneyOut = (s.moneyOut ?? 0) + total;
     }
-    for (const t of todos) map.get(t.projectId)!.openTodos = t._count._all;
     return map;
   }
 
@@ -144,19 +139,17 @@ export class ProjectsController {
   @RequirePermission('project', 'view')
   async summary(@CurrentMember() member: MemberContext) {
     const base = { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) };
-    const [active, onHold, completed, pendingTodos, pendingDrawings] = await Promise.all([
+    const [active, onHold, completed, pendingDrawings] = await Promise.all([
       this.prisma.project.count({ where: { ...base, status: 'ongoing' } }),
       this.prisma.project.count({ where: { ...base, status: 'on_hold' } }),
       this.prisma.project.count({ where: { ...base, status: 'completed' } }),
-      // Open to-dos assigned to the signed-in member.
-      this.prisma.todo.count({ where: { companyId: member.companyId, assigneeId: member.id, status: 'open', deletedAt: null, project: base } }),
       // Drawing versions waiting for review, for members who can approve.
       hasPermission(member, 'project', 'approve')
         ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: base } } })
         : 0,
     ]);
     // Finance approvals arrive in Milestone 3; drawing reviews count as approvals now.
-    return { pendingApprovals: pendingDrawings, pendingTodos, activeProjects: active, onHoldProjects: onHold, completedProjects: completed };
+    return { pendingApprovals: pendingDrawings, activeProjects: active, onHoldProjects: onHold, completedProjects: completed };
   }
 
   @Get('export')

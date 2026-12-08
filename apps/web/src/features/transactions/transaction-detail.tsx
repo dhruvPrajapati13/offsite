@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Trash2 } from "lucide-react";
-import { PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
+import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { BILL_PAYMENT_STATUS_LABELS, PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
@@ -14,7 +15,9 @@ import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
-import { isSystemType, TYPE_TONE, txBase, useInvalidateMoney, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { BILL_STATUS_TONE, isSystemType, TYPE_TONE, txBase, useInvalidateMoney, useTransaction, type TransactionDetail, type TxScope } from "./api";
+
+const modeLabel = (m: string | null) => (m ? PAYMENT_MODE_LABELS[m as keyof typeof PAYMENT_MODE_LABELS] ?? m : null);
 
 /** Read-only view of one transaction with its approval, and Edit and Delete actions. */
 export function TransactionDetailDrawer({
@@ -22,11 +25,17 @@ export function TransactionDetailDrawer({
   transactionId,
   onClose,
   onEdit,
+  onPayOut,
+  onOpen,
 }: {
   scope: TxScope;
   transactionId: string | null;
   onClose: () => void;
   onEdit: (t: TransactionDetail) => void;
+  /** "+ Payment out" on a bill with a balance due. */
+  onPayOut?: (bill: TransactionDetail) => void;
+  /** Opens another transaction (a payment of the bill, or a bill the payment settled). */
+  onOpen?: (id: string) => void;
 }) {
   const companyId = useCompanyId();
   const query = useTransaction(scope, transactionId);
@@ -76,13 +85,8 @@ export function TransactionDetailDrawer({
         description={t ? `${formatDate(t.date)}${t.reference ? ` · ${t.reference}` : ""}` : undefined}
         width="max-w-2xl"
         footer={
-          t && (showEdit || showDelete || (material && t.type === "purchase" && canRequest)) ? (
+          t && (showEdit || showDelete) ? (
             <>
-              {material && t.type === "purchase" && canRequest && t.party && (
-                <Button variant="secondary" onClick={() => setRequesting(true)}>
-                  Create payment request
-                </Button>
-              )}
               {showDelete && (
                 <Button variant="outline-danger" onClick={() => setConfirm(true)}>
                   <Trash2 className="h-4 w-4" /> Delete
@@ -106,6 +110,7 @@ export function TransactionDetailDrawer({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="flex flex-wrap items-center gap-2">
                 <Badge tone={TYPE_TONE[t.type]}>{title}</Badge>
+                {t.billPayment && <Badge tone={BILL_STATUS_TONE[t.billPayment.status]}>{BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}</Badge>}
                 <ApprovalBadge status={t.approvalStatus} />
               </span>
               <p className="num text-2xl font-semibold">{formatINR(t.total, true)}</p>
@@ -194,7 +199,78 @@ export function TransactionDetailDrawer({
                 <dt>Total</dt>
                 <dd className="num">{formatINR(t.total, true)}</dd>
               </div>
+              {t.billPayment && (
+                <>
+                  <Total label="Settled amount">{formatINR(t.billPayment.settled, true)}</Total>
+                  <div className={cn("-mx-2 mt-1 flex justify-between rounded-md px-2 py-1.5 font-semibold", t.billPayment.balanceDue > 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800")}>
+                    <dt>Balance due</dt>
+                    <dd className="num">{formatINR(t.billPayment.balanceDue, true)}</dd>
+                  </div>
+                </>
+              )}
             </dl>
+
+            {t.billPayment && t.billPayment.balanceDue > 0 && t.party && t.approvalStatus !== "rejected" && canRequest && (
+              <div className="ml-auto flex max-w-xs flex-col gap-2">
+                {onPayOut && (
+                  <Button onClick={() => onPayOut(t)}>
+                    <Plus className="h-4 w-4" /> Payment out
+                  </Button>
+                )}
+                {canRequest && t.project && (
+                  <Button variant="secondary" onClick={() => setRequesting(true)}>
+                    <Plus className="h-4 w-4" /> Payment request
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {t.billPayment && t.billPayment.payments.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-medium text-muted">Payments (hisab)</h3>
+                <ul className="divide-y divide-line rounded-lg border border-line">
+                  {t.billPayment.payments.map((p) => (
+                    <LinkRow key={p.id} onClick={onOpen ? () => onOpen(p.id) : undefined}>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          Payment out{p.reference ? <span className="text-muted">#{p.reference}</span> : null}
+                          {p.approvalStatus !== "approved" && <ApprovalBadge status={p.approvalStatus} />}
+                        </span>
+                        <span className="block text-xs text-muted">
+                          {formatDate(p.date)}
+                          {modeLabel(p.paymentMode) ? ` · ${modeLabel(p.paymentMode)}` : ""}
+                        </span>
+                      </span>
+                      <span className="num font-medium">{formatINR(p.amount, true)}</span>
+                    </LinkRow>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {t.type === "payment_out" && t.settles.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-medium text-muted">Bills settled</h3>
+                <ul className="divide-y divide-line rounded-lg border border-line">
+                  {t.settles.map((b) => (
+                    <LinkRow key={b.billId} onClick={onOpen ? () => onOpen(b.billId) : undefined}>
+                      <span className="min-w-0 flex-1">
+                        Purchase bill{b.reference ? <span className="text-muted"> #{b.reference}</span> : null}
+                        <span className="block text-xs text-muted">
+                          {formatDate(b.date)} · Bill {formatINR(b.billTotal, true)}
+                        </span>
+                      </span>
+                      <span className="num font-medium">{formatINR(b.amount, true)}</span>
+                    </LinkRow>
+                  ))}
+                </ul>
+                {t.total > t.settles.reduce((s, b) => s + b.amount, 0) + 0.005 && (
+                  <p className="mt-1.5 text-xs text-muted">
+                    {formatINR(t.total - t.settles.reduce((s, b) => s + b.amount, 0), true)} kept as an advance to the party.
+                  </p>
+                )}
+              </div>
+            )}
 
             {t.notes && (
               <div>
@@ -217,7 +293,7 @@ export function TransactionDetailDrawer({
         <PaymentRequestFormDrawer
           open={requesting}
           onClose={() => setRequesting(false)}
-          prefill={{ billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.total, purpose: `Payment for material bill${t.reference ? ` ${t.reference}` : ""}` }}
+          prefill={{ billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.billPayment?.balanceDue ?? t.total, purpose: `Payment for material bill${t.reference ? ` ${t.reference}` : ""}` }}
         />
       )}
       <ConfirmDialog
@@ -249,5 +325,17 @@ function Total({ label, children }: { label: string; children: React.ReactNode }
       <dt>{label}</dt>
       <dd className="num text-text">{children}</dd>
     </div>
+  );
+}
+
+function LinkRow({ onClick, children }: { onClick?: () => void; children: React.ReactNode }) {
+  if (!onClick) return <li className="flex items-center gap-3 px-3 py-2.5">{children}</li>;
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface/70">
+        {children}
+        <ChevronRight className="h-4 w-4 text-muted" aria-hidden />
+      </button>
+    </li>
   );
 }

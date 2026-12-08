@@ -80,7 +80,7 @@ export function LeaveBoard() {
             <ErrorState error={requests.error} onRetry={() => requests.refetch()} />
           ) : !requests.data?.length ? (
             <EmptyState icon={<CalendarOff className="h-5 w-5" />} title={status === "pending" ? "No leave waiting" : "No leave requests"}>
-              People apply for leave from My work.
+              Leave requests made earlier show here.
             </EmptyState>
           ) : (
             <table className="w-full text-sm">

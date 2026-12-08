@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
-import { formatTime, localIso, shiftIso, teamPath, useDailySheet, useInvalidateTeam, useMyToday, type DailyRow } from "./api";
+import { formatTime, localIso, shiftIso, teamPath, useDailySheet, useInvalidateTeam, useTeamProjects, type DailyRow } from "./api";
 import { StatusChip } from "./status";
 
 interface Edit {
@@ -45,7 +45,7 @@ export function TodaySheet() {
   const [crew, setCrew] = useState<"in" | "out" | null>(null);
   const [pendingDate, setPendingDate] = useState<string | null>(null);
   const sheet = useDailySheet(date);
-  const projects = useMyToday().data?.projects ?? [];
+  const projects = useTeamProjects().data ?? [];
 
   const data = sheet.data;
   const calendarStatus: StaffStatus | null = data?.holiday ? "holiday" : data?.weekOff ? "week_off" : null;

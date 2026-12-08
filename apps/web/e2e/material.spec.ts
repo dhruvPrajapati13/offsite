@@ -141,6 +141,25 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await expect(page.getByText("Material purchase added")).toBeVisible();
   await expect(page.getByRole("cell", { name: "₹1,58,120.00" })).toBeVisible();
 
+  // Pay the bill: it shows Unpaid with its balance due, "+ Payment out" in cash settles it, and it reads Paid.
+  await page.getByRole("row", { name: /Material purchase.*Unpaid/ }).click();
+  const billView = page.getByRole("dialog", { name: "Material purchase" });
+  await expect(billView.getByText("Unpaid")).toBeVisible();
+  await expect(billView.getByText("Balance due")).toBeVisible();
+  await billView.getByRole("button", { name: "Payment out" }).click();
+  const payout = page.getByRole("dialog", { name: "New payment out" });
+  await expect(payout.getByLabel(/Amount/)).toHaveValue("158120");
+  await expect(payout.getByText("₹1,58,120.00 settles bills")).toBeVisible();
+  await payout.getByRole("radio", { name: "Cash" }).check();
+  await shot(page, "mat-06b-payment-out");
+  await payout.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Payment out saved")).toBeVisible();
+  const paidView = page.getByRole("dialog", { name: "Material purchase" });
+  await expect(paidView.getByText("Paid", { exact: true })).toBeVisible();
+  await expect(paidView.getByText("Payments (hisab)")).toBeVisible();
+  await shot(page, "mat-06c-bill-paid");
+  await page.keyboard.press("Escape");
+
   await expect(async () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: /Material return/ })).toBeVisible({ timeout: 2000 });

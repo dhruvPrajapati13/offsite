@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
-import { ALL_TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
@@ -16,6 +16,7 @@ import { ApprovalBadge } from "@/features/approvals/components";
 import { useProjectOptions } from "@/features/finance/api";
 import {
   amountTone,
+  BILL_STATUS_TONE,
   transactionQuery,
   txBase,
   TYPE_TONE,
@@ -32,7 +33,7 @@ import { MaterialReturnDrawer } from "@/features/materials/return-form";
 import { UnbilledItemsDrawer } from "@/features/materials/unbilled-drawer";
 import type { UnbilledItem } from "@/features/materials/api";
 import { TransactionDetailDrawer } from "./transaction-detail";
-import { TransactionFormDrawer } from "./transaction-form";
+import { TransactionFormDrawer, type PaymentPrefill } from "./transaction-form";
 
 const EMPTY: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "" };
 
@@ -48,6 +49,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY);
   const [newType, setNewType] = useState<TransactionType | null>(null);
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
+  // "+ Payment out" from a bill: the form opens prefilled, and the bill opens again once it's saved.
+  const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string }) | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
   const projectId = "projectId" in scope ? scope.projectId : null;
@@ -205,7 +208,16 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                     )}
                     <td className="max-w-56 truncate px-4 py-2.5">{t.party?.name ?? <span className="text-muted">{t.notes ?? "—"}</span>}</td>
                     <td className="hidden px-4 py-2.5 text-muted md:table-cell">{t.reference ?? "—"}</td>
-                    <td className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(t.type))}>{formatINR(t.total, true)}</td>
+                    <td className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(t.type))}>
+                      {formatINR(t.total, true)}
+                      {t.billPayment && t.approvalStatus !== "rejected" ? (
+                        <Badge tone={BILL_STATUS_TONE[t.billPayment.status]} className="mt-1 block w-fit ml-auto">
+                          {BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}
+                        </Badge>
+                      ) : t.paymentMode ? (
+                        <span className="mt-1 block text-xs font-normal text-muted">{PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] ?? t.paymentMode}</span>
+                      ) : null}
+                    </td>
                     <td className="hidden px-2 py-2.5 text-xs text-muted sm:table-cell">
                       {t.attachmentCount > 0 && (
                         <span className="inline-flex items-center gap-0.5" title={`${t.attachmentCount} attachment(s)`}>
@@ -229,6 +241,18 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         onEdit={(t) => {
           setOpenId(null);
           setEditing(t);
+        }}
+        onOpen={setOpenId}
+        onPayOut={(bill) => {
+          setOpenId(null);
+          setPayOut({
+            billId: bill.id,
+            partyId: bill.party!.id,
+            projectId: bill.project?.id,
+            amount: bill.billPayment?.balanceDue ?? bill.total,
+            billIds: [bill.id],
+            notes: `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}${bill.reference ? ` ${bill.reference}` : ""}`,
+          });
         }}
       />
       {projectId && (
@@ -264,6 +288,15 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
           setEditing(null);
         }}
       />
+      {payOut && (
+        <TransactionFormDrawer
+          scope={scope}
+          type="payment_out"
+          prefill={payOut}
+          onClose={() => setPayOut(null)}
+          onSaved={() => setOpenId(payOut.billId)}
+        />
+      )}
     </div>
   );
 }
