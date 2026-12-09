@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
-import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
@@ -214,8 +214,12 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                         <Badge tone={BILL_STATUS_TONE[t.billPayment.status]} className="mt-1 block w-fit ml-auto">
                           {BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}
                         </Badge>
-                      ) : t.paymentMode ? (
-                        <span className="mt-1 block text-xs font-normal text-muted">{PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] ?? t.paymentMode}</span>
+                      ) : t.paymentMode || t.staffPaymentType ? (
+                        <span className="mt-1 block text-xs font-normal text-muted">
+                          {[t.paymentMode && (PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] ?? t.paymentMode), t.staffPaymentType && STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
                       ) : null}
                     </td>
                     <td className="hidden px-2 py-2.5 text-xs text-muted sm:table-cell">

@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -79,6 +79,8 @@ export interface Transaction {
   account: { id: string; name: string } | null;
   costCodeId: string | null;
   paymentMode: string | null;
+  /** Payment in/out with a staff or worker party. */
+  staffPaymentType: StaffPaymentType | null;
   reference: string | null;
   notes: string | null;
   subtotal: number;

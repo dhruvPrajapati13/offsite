@@ -13,7 +13,7 @@ import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useMasters } from "@/features/settings/api";
 import { useAccountOptions } from "@/features/finance/api";
-import { projectBase, todayIso, useInvalidateMaterials, type MaterialView, type UnbilledItem } from "./api";
+import { projectBase, todayIso, useInvalidateMaterials, useUnbilledItems, type MaterialView, type UnbilledItem } from "./api";
 import { Labelled, OptionalField, toNum, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 import { PartySelect } from "./party-select";
@@ -69,6 +69,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<FileDto[]>([]);
   const [picking, setPicking] = useState<"library" | "received" | null>(null);
+  const unbilled = useUnbilledItems(projectId, partyId || null);
   const [saving, setSaving] = useState(false);
 
   const base = computeMaterialBill({ lines, charges: charges ?? 0, discount, deduction: deduction ?? 0 });
@@ -117,7 +118,9 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
     }
   }
 
-  const received = lines.filter((l) => l.received).length;
+  // Received (GRN) items of the party not yet billed, and not already on this bill.
+  const picked = new Set(lines.map((l) => l.received?.lineId).filter(Boolean));
+  const receivable = (unbilled.data ?? []).filter((i) => !picked.has(i.lineId)).length;
 
   return (
     <Drawer
@@ -151,26 +154,15 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
           <button
             type="button"
             className="text-[13px] font-medium text-brand-600 hover:underline disabled:text-muted disabled:no-underline"
-            disabled={!partyId}
+            disabled={!partyId || !receivable}
             onClick={() => setPicking("received")}
           >
-            Select received items ({received})
-          </button>
-          <button type="button" className="text-[13px] font-medium text-brand-600 hover:underline" onClick={() => setPicking("library")}>
-            + Add material
+            Select received items ({receivable})
           </button>
         </div>
         {err.get("lines") && <p className="text-xs text-red-600">{err.get("lines")}</p>}
 
-        {!lines.length ? (
-          <button
-            type="button"
-            onClick={() => setPicking(partyId ? "received" : "library")}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-50 py-4 text-sm font-medium text-brand-700 hover:bg-brand-100"
-          >
-            <PackagePlus className="h-4 w-4" /> Add materials
-          </button>
-        ) : (
+        {lines.length > 0 && (
           <div className="space-y-2">
             {lines.map((l, i) => (
               <div key={`${l.material.id}-${l.received?.lineId ?? i}`} className="rounded-lg border border-line p-3">
@@ -216,6 +208,13 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
             ))}
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => setPicking("library")}
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-50 py-4 text-sm font-medium text-brand-700 hover:bg-brand-100"
+        >
+          <PackagePlus className="h-4 w-4" /> Add materials
+        </button>
 
         <div className="space-y-3 rounded-lg bg-surface/60 p-4 text-sm">
           <Row label="Sub total" value={formatINR(base.subtotal, true)} />

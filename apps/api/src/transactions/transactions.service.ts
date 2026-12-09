@@ -6,7 +6,9 @@ import {
   GST_TYPES,
   ITEMISED_TYPES,
   MATERIAL_TRANSACTION_TYPES,
+  STAFF_PARTY_TYPES,
   TRANSACTION_TYPE_LABELS,
+  type PartyType,
 } from '@offsite/shared';
 import type { z } from 'zod';
 import type { transactionSchema } from '@offsite/shared';
@@ -95,6 +97,7 @@ export class TransactionsService implements OnModuleInit {
           discount: num(i.discount)!,
           receivedLineId: i.receivedLineId,
         })),
+      staffPaymentType: t.staffPaymentType,
       /** Purchase bill: what is paid against it (approved payments) and what is still due. */
       billPayment: t.type === 'purchase' ? this.billPayment(t) : null,
       /** Payment out: the bills it settles. */
@@ -220,7 +223,7 @@ export class TransactionsService implements OnModuleInit {
    *   (a paid payment request, a payroll run, a labour contractor settlement).
    */
   async create(member: MemberContext, projectId: string | null, body: TransactionBody, opts: { preApproved?: boolean; tx?: Prisma.TransactionClient } = {}) {
-    await this.assertRefs(member, body);
+    body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
     const totals = computeTransactionTotals(body);
     const write = async (tx: Prisma.TransactionClient) => {
       const t = await tx.transaction.create({
@@ -245,7 +248,7 @@ export class TransactionsService implements OnModuleInit {
 
   async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null }, body: TransactionBody) {
     if (existing.type !== body.type) throw new BadRequestException('The type of a transaction can’t be changed');
-    await this.assertRefs(member, body);
+    body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
     const totals = computeTransactionTotals(body);
     const transactionId = existing.id;
     const projectId = existing.projectId;
@@ -345,6 +348,7 @@ export class TransactionsService implements OnModuleInit {
       partyId: body.partyId,
       costCodeId: body.costCodeId,
       accountId: body.accountId,
+      staffPaymentType: body.staffPaymentType,
       paymentMode: body.paymentMode,
       reference: body.reference,
       notes: body.notes,
@@ -361,17 +365,24 @@ export class TransactionsService implements OnModuleInit {
     return body.items.map((i, idx) => ({ description: i.description, quantity: i.quantity, unit: i.unit, rate: i.rate, amount: totals.items[idx].amount, sort: idx }));
   }
 
-  private async assertRefs(member: MemberContext, body: TransactionBody) {
+  /** Checks the party, cost code and account; returns the party's type. */
+  private async assertRefs(member: MemberContext, body: TransactionBody): Promise<PartyType | null> {
     const bad = badField;
-    if (body.partyId && !(await this.prisma.party.count({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null } }))) {
-      throw bad('partyId', 'Pick a valid party');
-    }
+    const party = body.partyId ? await this.prisma.party.findFirst({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null }, select: { type: true } }) : null;
+    if (body.partyId && !party) throw bad('partyId', 'Pick a valid party');
     if (body.costCodeId && !(await this.prisma.costCode.count({ where: { id: body.costCodeId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('costCodeId', 'Pick a valid cost code');
     }
     if (body.accountId && !(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('accountId', 'Pick a valid account');
     }
+    return party?.type ?? null;
   }
 }
 
+
+/** Payments in and out with a staff or worker party are petty cash (the default) or salary; nothing else carries the type. */
+function staffPaymentType(body: TransactionBody, partyType: PartyType | null) {
+  if ((body.type !== 'payment_out' && body.type !== 'payment_in') || !partyType || !STAFF_PARTY_TYPES.includes(partyType)) return null;
+  return body.staffPaymentType ?? 'petty_cash';
+}

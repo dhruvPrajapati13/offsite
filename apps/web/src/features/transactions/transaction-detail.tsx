@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
-import { BILL_PAYMENT_STATUS_LABELS, PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
+import { BILL_PAYMENT_STATUS_LABELS, PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
@@ -139,6 +139,7 @@ export function TransactionDetailDrawer({
               <Item label="Date">{formatDate(t.date)}</Item>
               <Item label="Reference">{t.reference ?? "—"}</Item>
               <Item label="Payment mode">{t.paymentMode ? PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : "—"}</Item>
+              {t.staffPaymentType && <Item label="Payment type">{STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]}</Item>}
               <Item label="Cost code">{costCode ? `${costCode.code} · ${costCode.name}` : "—"}</Item>
               <Item label="Added by">
                 {t.createdByName ?? "—"} <span className="text-muted">· {formatDate(t.createdAt)}</span>

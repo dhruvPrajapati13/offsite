@@ -127,6 +127,18 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
 
   // Tower A Transactions: bill the received items, then return 10 bags.
   await page.goto(`/c/${companyId}/p/${towerA}/transaction`);
+  // A new material purchase counts the party's received items waiting to be billed.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: /Material purchase/ })).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await page.getByRole("menuitem", { name: /Material purchase/ }).click();
+  const fresh = page.getByRole("dialog", { name: "Material purchase" });
+  await expect(fresh.getByRole("button", { name: "Select received items (0)" })).toBeDisabled();
+  await fresh.getByLabel("Party").selectOption({ label: "Shree Ganesh Hardware" });
+  await expect(fresh.getByRole("button", { name: "Select received items (1)" })).toBeEnabled();
+  await expect(fresh.getByRole("button", { name: "+ Add material" })).toHaveCount(0);
+  await fresh.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: /Unbilled material items/ }).click();
   await page.getByRole("button", { name: /Shree Ganesh Hardware/ }).click();
   await page.getByRole("checkbox", { name: /Select all/ }).check();
@@ -150,6 +162,11 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   const payout = page.getByRole("dialog", { name: "New payment out" });
   await expect(payout.getByLabel(/Amount/)).toHaveValue("158120");
   await expect(payout.getByText("₹1,58,120.00 settles bills")).toBeVisible();
+  // A part payment shows the bill's due cut down.
+  await payout.getByLabel(/Amount/).fill("100000");
+  await expect(payout.getByText("₹58,120.00")).toBeVisible();
+  await expect(payout.getByText("due after this payment")).toBeVisible();
+  await payout.getByLabel(/Amount/).fill("158120");
   await payout.getByRole("radio", { name: "Cash" }).check();
   await shot(page, "mat-06b-payment-out");
   await payout.getByRole("button", { name: "Save" }).click();
@@ -159,6 +176,27 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await expect(paidView.getByText("Payments (hisab)")).toBeVisible();
   await shot(page, "mat-06c-bill-paid");
   await page.keyboard.press("Escape");
+
+  // Petty cash to a staff member: picking a Staff party shows Petty cash / Salary, and no bills to settle.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: /Payment out/ })).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await page.getByRole("menuitem", { name: /Payment out/ }).click();
+  const staffPay = page.getByRole("dialog", { name: "New payment out" });
+  await staffPay.getByRole("button", { name: "New party" }).click();
+  const newParty = page.getByRole("dialog", { name: "New party" });
+  await newParty.getByLabel("Type").selectOption("staff");
+  await newParty.getByLabel("Name").fill("Sumit");
+  await newParty.getByRole("button", { name: "Add party" }).click();
+  await expect(staffPay.getByRole("radio", { name: "Petty cash" })).toBeChecked();
+  await expect(staffPay.getByRole("radio", { name: "Salary" })).toBeVisible();
+  await expect(staffPay.getByText("Settle bills")).toHaveCount(0);
+  await staffPay.getByLabel(/Amount/).fill("500");
+  await shot(page, "mat-06d-petty-cash");
+  await staffPay.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Payment out saved")).toBeVisible();
+  await expect(page.getByText("Cash · Petty cash")).toBeVisible();
 
   await expect(async () => {
     await page.getByRole("button", { name: "Add", exact: true }).click();

@@ -34,14 +34,21 @@ export const amount = (min: number, max: number, label = 'a number') =>
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // ---------- Parties ----------
-export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor'] as const;
+export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor', 'staff', 'worker'] as const;
 export type PartyType = (typeof PARTY_TYPES)[number];
 export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   client: 'Client',
   vendor: 'Vendor',
   subcontractor: 'Subcontractor',
   labour_contractor: 'Labour contractor',
+  staff: 'Staff',
+  worker: 'Worker',
 };
+/** Parties paid petty cash or salary: a payment in or out with them says which. */
+export const STAFF_PARTY_TYPES: readonly PartyType[] = ['staff', 'worker'];
+export const STAFF_PAYMENT_TYPES = ['petty_cash', 'salary'] as const;
+export type StaffPaymentType = (typeof STAFF_PAYMENT_TYPES)[number];
+export const STAFF_PAYMENT_TYPE_LABELS: Record<StaffPaymentType, string> = { petty_cash: 'Petty cash', salary: 'Salary' };
 
 export const partySchema = z.object({
   type: z.enum(PARTY_TYPES, 'Pick a party type'),
@@ -128,6 +135,8 @@ const transactionFields = {
   items: z.array(transactionItemSchema).max(200).default([]),
   /** Bank or cash account the money moved through (payments and expenses). */
   accountId: optionalId,
+  /** Payment in/out with a staff or worker party: petty cash or salary (petty cash when not given). */
+  staffPaymentType: z.union([z.enum(STAFF_PAYMENT_TYPES), z.literal(''), z.null()]).optional().transform((v) => v || null),
   /** Payment out: the purchase bills of the party it settles, and how much of each. */
   settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
   attachmentIds,

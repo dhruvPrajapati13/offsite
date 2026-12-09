@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -14,6 +14,9 @@ import {
   PARTY_TYPE_LABELS,
   PAYMENT_MODES,
   PAYMENT_MODE_LABELS,
+  STAFF_PARTY_TYPES,
+  STAFF_PAYMENT_TYPES,
+  STAFF_PAYMENT_TYPE_LABELS,
   TRANSACTION_TYPE_LABELS,
   companyTransactionSchema,
   type CompanyTransactionInput,
@@ -41,7 +44,7 @@ const PREFERRED_PARTIES: Record<TransactionType, PartyType[]> = {
   payment_in: ["client"],
   sales_invoice: ["client"],
   purchase: ["vendor", "subcontractor"],
-  payment_out: ["vendor", "subcontractor", "labour_contractor"],
+  payment_out: ["vendor", "subcontractor", "labour_contractor", "staff", "worker"],
   expense: ["vendor", "subcontractor", "labour_contractor"],
 };
 const COST_CODE_TYPES: TransactionType[] = ["expense", "purchase", "payment_out"];
@@ -75,6 +78,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
       partyId: prefill?.partyId ?? "",
       costCodeId: "",
       paymentMode: type === "payment_out" ? "cash" : "",
+      staffPaymentType: "petty_cash",
       reference: "",
       notes: prefill?.notes ?? "",
       amount: prefill ? String(prefill.amount) : "",
@@ -91,6 +95,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
     partyId: t.party?.id ?? "",
     costCodeId: t.costCodeId ?? "",
     paymentMode: (t.paymentMode ?? "") as CompanyTransactionInput["paymentMode"],
+    staffPaymentType: t.staffPaymentType ?? "petty_cash",
     reference: t.reference ?? "",
     notes: t.notes ?? "",
     amount: ITEMISED_TYPES.includes(t.type as TransactionType) ? "" : String(t.subtotal),
@@ -140,9 +145,9 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
   const items = useFieldArray({ control: form.control, name: "items" });
-  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode] = useWatch({
+  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType] = useWatch({
     control: form.control,
-    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode"],
+    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode", "staffPaymentType"],
   });
   const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
   const openBills = useOpenBills(scope, type === "payment_out" ? partyId ?? "" : "", { projectId: settleProject, excludePaymentId: transaction?.id });
@@ -163,12 +168,21 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const preferred = PREFERRED_PARTIES[type];
   const partyList = parties.data ?? [];
   const firstParties = partyList.filter((p) => preferred.includes(p.type));
+  // A party made with "New party" is picked before its option exists; once the list has it, show it as picked.
+  const partyCount = partyList.length;
+  useEffect(() => {
+    const id = form.getValues("partyId");
+    if (id) form.setValue("partyId", id);
+  }, [partyCount, form]);
+  // Staff and workers are paid petty cash or salary; they have no bills to settle.
+  const party = partyList.find((p) => p.id === partyId);
+  const staffParty = !!party && STAFF_PARTY_TYPES.includes(party.type) && (type === "payment_out" || type === "payment_in");
   const otherParties = partyList.filter((p) => !preferred.includes(p.type));
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const base = txBase(companyId, scope);
-      const settlements = type === "payment_out" ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
+      const settlements = type === "payment_out" && !staffParty ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
       const body = { ...values, date: form.getValues("date"), settlements, attachmentIds: files.map((f) => f.id) };
       const saved = await api<TransactionDetail>(editing ? `${base}/${transaction!.id}` : base, {
         method: editing ? "PATCH" : "POST",
@@ -293,6 +307,30 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
                   </Select>
                 )}
               </Field>
+            )}
+            {staffParty && (
+              <fieldset className="col-span-2">
+                <legend className="mb-1.5 text-[13px] font-medium">Payment type</legend>
+                <div className="flex flex-wrap gap-2">
+                  {STAFF_PAYMENT_TYPES.map((k) => (
+                    <label
+                      key={k}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 ring-inset",
+                        staffPaymentType === k ? "bg-brand-50 text-brand-700 ring-brand-300" : "ring-line hover:bg-surface",
+                      )}
+                    >
+                      <input type="radio" value={k} className="accent-brand-600" {...r("staffPaymentType")} />
+                      {STAFF_PAYMENT_TYPE_LABELS[k]}
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {staffPaymentType === "salary"
+                    ? type === "payment_in" ? "Salary paid earlier, returned." : "Paid as salary."
+                    : type === "payment_in" ? "Unspent petty cash returned by them." : "Given for site expenses; it stays with them as petty cash."}
+                </p>
+              </fieldset>
             )}
             {type === "payment_out" && (
               <fieldset className="col-span-2">
@@ -423,7 +461,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
             </div>
           </section>
 
-          {type === "payment_out" && !!partyId && (
+          {type === "payment_out" && !!partyId && !staffParty && (
             <SettleBills
               loading={openBills.isLoading}
               allocation={allocation}
@@ -536,9 +574,19 @@ function SettleBills({
                     </span>
                   </span>
                   <span className="text-right text-sm">
-                    <span className="num block">{formatINR(bill.balanceDue, true)}</span>
-                    <span className="block text-xs text-muted">due</span>
-                    {checked && <span className="num block text-xs font-medium text-brand-700">{formatINR(amount, true)} settled</span>}
+                    {checked && amount > 0 ? (
+                      <>
+                        <span className="num block text-xs text-muted line-through">{formatINR(bill.balanceDue, true)}</span>
+                        <span className="num block font-medium">{formatINR(Math.round((bill.balanceDue - amount) * 100) / 100, true)}</span>
+                        <span className="block text-xs text-muted">due after this payment</span>
+                        <span className="num block text-xs font-medium text-brand-700">{formatINR(amount, true)} settled</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="num block">{formatINR(bill.balanceDue, true)}</span>
+                        <span className="block text-xs text-muted">due</span>
+                      </>
+                    )}
                   </span>
                 </label>
               </li>

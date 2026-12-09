@@ -215,4 +215,24 @@ describe('Company Finance (e2e)', () => {
       await as(other.token).get(`/companies/${other.companyId}/finance/payment-requests/${requestId}`).expect(404);
     });
   });
+
+  describe('staff and worker parties', () => {
+    it('pays staff petty cash or salary and shows both balances on the ledger', async () => {
+      const company = `/companies/${owner.companyId}`;
+      const staff = (await as(owner.token).post(`${company}/parties`).send({ type: 'staff', name: 'Sumit' }).expect(201)).body.id;
+      const tx = `${company}/projects/${projectId}/transactions`;
+      const pay = (body: object) => as(owner.token).post(tx).send({ date: today(), partyId: staff, paymentMode: 'cash', ...body });
+      // No type given: petty cash.
+      expect((await pay({ type: 'payment_out', amount: 500 }).expect(201)).body.staffPaymentType).toBe('petty_cash');
+      await pay({ type: 'payment_out', amount: 500, staffPaymentType: 'petty_cash' }).expect(201);
+      await pay({ type: 'payment_out', amount: 8000, staffPaymentType: 'salary' }).expect(201);
+      await pay({ type: 'payment_in', amount: 200, staffPaymentType: 'petty_cash' }).expect(201);
+      const ledger = (await as(owner.token).get(`${c}/parties/${staff}/ledger`).expect(200)).body;
+      expect(ledger.staff).toEqual({ pettyCash: 800, salary: 8000 });
+      expect(ledger.entries.map((e: { staffPaymentType: string }) => e.staffPaymentType)).toEqual(['petty_cash', 'petty_cash', 'salary', 'petty_cash']);
+      // Other parties carry no payment type.
+      expect((await as(owner.token).post(tx).send({ type: 'payment_out', date: today(), partyId: vendorId, amount: 1, staffPaymentType: 'salary' }).expect(201)).body.staffPaymentType).toBeNull();
+      expect((await as(owner.token).get(`${c}/parties/${vendorId}/ledger`).expect(200)).body.staff).toBeNull();
+    });
+  });
 });

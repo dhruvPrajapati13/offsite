@@ -179,6 +179,7 @@ export class PaymentRequestsController implements OnModuleInit {
       amount: Number(req.amount),
       gstRate: 0,
       items: [],
+      staffPaymentType: null,
       settlements: [],
       attachmentIds: [],
     };

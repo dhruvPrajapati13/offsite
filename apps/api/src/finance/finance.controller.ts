@@ -1,6 +1,6 @@
 import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
 import { z } from 'zod';
-import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, round2, type TransactionKind } from '@offsite/shared';
+import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, round2, STAFF_PARTY_TYPES, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
@@ -130,6 +130,18 @@ export class FinanceController {
         balance: running,
       };
     });
-    return { party: { id: party.id, name: party.name, type: party.type }, entries, balance: running };
+    // Staff and workers: what is with them as petty cash, and paid as salary (payments out less money returned).
+    let staff: { pettyCash: number; salary: number } | null = null;
+    if ((STAFF_PARTY_TYPES as readonly string[]).includes(party.type)) {
+      const sum = (kind: 'petty_cash' | 'salary') =>
+        round2(rows.filter((t) => t.staffPaymentType === kind).reduce((s, t) => s + (t.type === 'payment_out' ? 1 : t.type === 'payment_in' ? -1 : 0) * Number(t.total), 0));
+      staff = { pettyCash: sum('petty_cash'), salary: sum('salary') };
+    }
+    return {
+      party: { id: party.id, name: party.name, type: party.type },
+      entries: entries.map((e, i) => ({ ...e, staffPaymentType: rows[i].staffPaymentType })),
+      balance: running,
+      staff,
+    };
   }
 }

@@ -170,6 +170,7 @@ export class MaterialBillsService {
           items: [],
           accountId: body.accountId,
           // The amount paid now settles this bill (anything above its total stays as an advance).
+          staffPaymentType: null,
           settlements: [{ billId: t.id, amount: Math.min(body.paidAmount, totals.total) }],
           attachmentIds: [],
         };

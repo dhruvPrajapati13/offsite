@@ -356,6 +356,16 @@ enum PartyType {
   vendor
   subcontractor
   labour_contractor
+  staff // own staff paid petty cash or salary from a project (not a company member)
+  worker
+}
+
+/**
+ * What money paid to (or returned by) a staff or worker party is for.
+ */
+enum StaffPaymentType {
+  petty_cash
+  salary
 }
 
 /**
@@ -415,38 +425,40 @@ enum TransactionType {
  * GST split equally into CGST and SGST, total = subtotal + cgst + sgst.
  */
 model Transaction {
-  id             String          @id @default(uuid()) @db.Uuid
-  companyId      String          @db.Uuid
-  projectId      String?         @db.Uuid // null: company-level (office) entry
-  type           TransactionType
-  date           DateTime        @db.Date
-  partyId        String?         @db.Uuid
-  costCodeId     String?         @db.Uuid
-  paymentMode    String?
-  reference      String?
-  notes          String?
-  subtotal       Decimal         @db.Decimal(16, 2)
-  gstRate        Decimal         @default(0) @db.Decimal(5, 2)
-  cgst           Decimal         @default(0) @db.Decimal(16, 2)
-  sgst           Decimal         @default(0) @db.Decimal(16, 2)
-  total          Decimal         @db.Decimal(16, 2)
-  accountId      String?         @db.Uuid // bank/cash account money moved through (payments, expenses)
+  id               String            @id @default(uuid()) @db.Uuid
+  companyId        String            @db.Uuid
+  projectId        String?           @db.Uuid // null: company-level (office) entry
+  type             TransactionType
+  date             DateTime          @db.Date
+  partyId          String?           @db.Uuid
+  costCodeId       String?           @db.Uuid
+  paymentMode      String?
+  reference        String?
+  notes            String?
+  subtotal         Decimal           @db.Decimal(16, 2)
+  gstRate          Decimal           @default(0) @db.Decimal(5, 2)
+  cgst             Decimal           @default(0) @db.Decimal(16, 2)
+  sgst             Decimal           @default(0) @db.Decimal(16, 2)
+  total            Decimal           @db.Decimal(16, 2)
+  accountId        String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
+  /// Payment in/out with a staff or worker party: petty cash or salary.
+  staffPaymentType StaffPaymentType?
   /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
-  extras         Json?
+  extras           Json?
   /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
-  approvalStatus ApprovalStatus  @default(approved)
-  createdById    String?         @db.Uuid
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  deletedAt      DateTime?
+  approvalStatus   ApprovalStatus    @default(approved)
+  createdById      String?           @db.Uuid
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  deletedAt        DateTime?
 
-  project Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  party   Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
-  account Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  items   TransactionItem[]
+  project   Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party     Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  items     TransactionItem[]
   /// Payment out: the purchase bills it settles. Purchase bill: the payments settling it.
-  settles   BillSettlement[] @relation("SettlementPayment")
-  settledBy BillSettlement[] @relation("SettlementBill")
+  settles   BillSettlement[]  @relation("SettlementPayment")
+  settledBy BillSettlement[]  @relation("SettlementBill")
 
   @@index([companyId, projectId, date])
   @@index([partyId])
