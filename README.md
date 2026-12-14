@@ -25,15 +25,14 @@ Not done yet: BOQ, and go-live preparation (hosting, backups, monitoring, email)
 
 | Section | What it does |
 | --- | --- |
-| **Dashboard** | Company KPIs (approvals, to-dos, active projects, cash and bank, receivables, payables, net cash, staff present, payroll due), active projects with cost vs budget and delays, cash in vs out, spending by type, receivables vs payables, salary cost by staff type, 30-day attendance, activity feed. Filters: period, project, branch. |
-| **My work** | For every user: punch in/out, own attendance calendar, leave balances and applications, own payslips. |
+| **Dashboard** | Company KPIs (approvals, active projects, cash and bank, receivables, payables, net cash, staff present, payroll due), active projects with cost vs budget and delays, cash in vs out, spending by type, receivables vs payables, salary cost by staff type, 30-day attendance, activity feed. Filters: period, project, branch. |
 | **Approvals** | Inbox of what's waiting for you, what you've raised, and (for Settings editors) everything; approve or reject with a comment. |
-| **Reports** | 32 reports in seven groups (sales, payments, progress & tasks, purchase & expense, party balances, materials & inventory, team & payroll). Each opens on screen, downloads as Excel, or prints / saves as PDF. |
-| **Projects** | Project list with progress, money in/out, open to-dos, pin, filters and Excel export. Inside each project: **Overview** (financial and operational dashboards), **Design** (drawing versions, approve/reject, pinned comments), **BOQ** (under construction), **Party**, **Transactions** (payments, purchase bills, expenses and sales invoices with CGST + SGST), **To Do**, **Tasks** (groups, quantities, progress with photos, dependencies, delays, timeline), **Attendance** (named labour under contractors, wages, overtime), **Material** (stock by category with estimate, received and current stock; material requests with approval; receive at site (GRN) against approved requests; used and wastage entries tagged to tasks; transfers to other projects; material history), **Files**, **Settings**. The Transactions tab adds material purchase bills (from unbilled received items or direct), material returns and payment requests against a bill. |
+| **Reports** | 31 reports in seven groups (sales, payments, progress & tasks, purchase & expense, party balances, materials & inventory, team & payroll). Each opens on screen, downloads as Excel, or prints / saves as PDF. |
+| **Projects** | Project list with progress, money in/out, pin, filters and Excel export. Inside each project: **Overview** (financial and operational dashboards), **Design** (drawing versions, approve/reject, pinned comments), **BOQ** (under construction), **Party**, **Transactions** (payments, purchase bills, expenses and sales invoices with CGST + SGST), **Tasks** (groups, quantities, progress with photos, dependencies, delays, timeline), **Attendance** (named labour under contractors, wages, overtime), **Material** (stock by category with estimate, received and current stock; material requests with approval; receive at site (GRN) against approved requests; used and wastage entries tagged to tasks; transfers to other projects; material history), **Files**, **Settings**. The Transactions tab adds material purchase bills (from unbilled received items or direct), material returns and payment requests against a bill. |
 | **Library** | The company's material library: categories and materials with unit, HSN and specifications, used by every project. |
 | **Team Schedule** | Daily staff attendance sheet, weekly roster (project + shift per person per day), leave requests and balances, monthly register (muster roll export), staff directory, setup (shifts, leave types, holidays, week-offs). |
 | **Finance** | Overview, all transactions across projects and the office, payment requests (raise → approve → mark paid), party balances and ledgers, bank and cash accounts with statements and transfers. |
-| **Payroll** | Monthly payroll runs worked out from attendance, salary setup per person, salary advances, labour contractor bills, salary templates. Paying a run posts salary entries to Finance; staff get printable payslips. |
+| **Payroll** | Monthly payroll runs worked out from attendance, salary setup per person, salary advances, labour contractor bills, salary templates. Paying a run posts salary entries to Finance; payslips open from the run and print as PDF. |
 | **Settings** | Company profile and documents, team and access, roles and permissions, cost codes and units, multi-level approval rules. |
 
 Notifications are in-app (the bell in the top bar). There is no email yet.
@@ -75,7 +74,7 @@ API docs (OpenAPI): http://localhost:4000/docs
 ### Demo data and logins
 
 `pnpm db:seed` creates **Sample Builders Pvt Ltd** with 8 projects. **Green Valley Residency** is fully filled in
-(parties, transactions, tasks, to-dos, labour attendance, drawings) and **Skyline Commercial Tower** partly. The seed
+(parties, transactions, tasks, labour attendance, drawings) and **Skyline Commercial Tower** partly. The seed
 also adds staff profiles, shifts, a roster, two months of staff attendance, leave, holidays, bank and cash accounts,
 payment requests, salary setup, an advance and a paid payroll run for last month. Running it again only adds what's
 missing.
@@ -120,10 +119,10 @@ pnpm test:browser   # Playwright, against running dev servers or the built apps
 | Suite | Covers |
 | --- | --- |
 | `foundation` | sign-up and sign-in, refresh-token rotation and reuse, company isolation (another company's data is a 404), roles and permissions, project access, the last-admin rule, validation errors, Excel export, signed file links |
-| `site` | GST maths, party balances and ledgers, who sees which transactions, to-dos with comments and photos, task roll-up, delays and dependency loops, labour wages and the one-project-per-day rule, drawing review and pins |
+| `site` | GST maths, party balances and ledgers, who sees which transactions, task roll-up, delays and dependency loops, labour wages and the one-project-per-day rule, drawing review and pins |
 | `approvals` | rule matching, level-by-level approval, rejection, admin override, "allow skip", notifications |
 | `finance` | account balances and transfers, office entries, pending entries excluded from totals, payment request → approval → payment |
-| `team` | punch in/out, holidays and week-offs, roster, bulk marking, leave approval, balances and overlaps |
+| `team` | holidays and week-offs, roster, bulk marking and crew punch, leave types and balances, no self-service routes |
 | `payroll` | pay from attendance (monthly and daily staff), PF/ESI rules, TDS and adjustments, approval and payment split by project, advance recovery, payslip access, labour contractor bills |
 | `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, cost by cost code |
 | `reports` | catalogue by role, sales/GST, cost codes, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
@@ -142,8 +141,8 @@ E2E_DB_SUFFIX=payroll npx vitest run --config ./vitest.config.e2e.ts test/payrol
 | Test | Flow |
 | --- | --- |
 | `smoke` | sign up, create projects, upload a file, invite a Site Engineer who must change their password and sees only their project |
-| `site` | add a vendor, a purchase bill with 18% GST, a to-do, a task with progress, a worker's attendance with overtime; upload and approve a drawing |
-| `company` | set an approval rule, approve a payment request and pay it from a bank account, punch in/out, get leave approved, run and pay payroll |
+| `site` | add a vendor, a purchase bill with 18% GST, a task with progress, a worker's attendance with overtime; upload and approve a drawing |
+| `company` | set an approval rule, approve a payment request and pay it from a bank account, check self-service leave is gone, run and pay payroll and open a payslip |
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |
 
 ## How it works
@@ -190,8 +189,8 @@ These are newer major versions than many tutorials assume. Next.js 16 calls midd
   request.
 - Each module registers what happens when its document is approved or rejected (`ApprovalsService.register`).
 - New companies get a "Leave applications" rule approved by HR, plus Casual, Sick and Loss of pay leave types.
-- Notifications are in-app only (the bell polls every minute): approvals needed and decided, to-do and task
-  assignments, payments made and payslips ready.
+- Notifications are in-app only (the bell polls every minute): approvals needed and decided, task
+  assignments and payments made.
 
 ### Files
 
@@ -211,7 +210,7 @@ their ids.
 
 ### Audit
 
-Changes to companies, members, roles, masters, projects, files, parties, transactions, to-dos, tasks, workers,
+Changes to companies, members, roles, masters, projects, files, parties, transactions, tasks, workers,
 attendance, drawings and approvals are written to `AuditLog`.
 
 ## Business rules
@@ -238,7 +237,9 @@ The rules both apps share live in `packages/shared/src`, so the form previews an
 - **Labour attendance:** a worker can be marked on only one project per day; the day's wage (full, half or none,
   plus overtime hours × rate) is stored with the entry.
 - **Staff day status** (`team.ts`, `dayStatus`): an attendance entry wins; otherwise a holiday, then a weekly off day;
-  otherwise the day is unmarked. Punch-in is a plain button with no GPS or photo.
+  otherwise the day is unmarked. Supervisors punch a crew in or out from Team Schedule › Today (no GPS or photo).
+- **Leave:** there is no self-service: nobody applies for leave in the app. Leave types and balances stay, requests
+  made before self-service was removed can still be decided, and approving one marks its working days as leave.
 - **Pay** (`payroll.ts`):
   - Monthly staff earn salary × payable days ÷ days in the month. Payable days are present days, half days (counted
     as ½), paid leave, week-offs and holidays. Unmarked past working days and unpaid leave are unpaid.
@@ -256,7 +257,7 @@ apps/api/
   src/common/            auth guard, request context, validation, errors, audit, money helpers
   src/core.module.ts     shared services: files, attachments, approvals, notifications, transaction posting
   src/<module>/          auth, companies, members, roles, masters, projects, files, parties, transactions,
-                         todos, tasks, attendance, drawings, approvals, finance, team, payroll, dashboard, reports
+                         tasks, attendance, drawings, approvals, finance, team, payroll, dashboard, reports
   test/                  end-to-end suites and helpers
 apps/web/
   src/app/               routes: (auth)/login|signup, c/[companyId]/<section>, c/[companyId]/p/[projectId]/<tab>

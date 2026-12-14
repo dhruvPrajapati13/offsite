@@ -480,6 +480,17 @@ export class TeamController {
     await this.prisma.holiday.delete({ where: { id: holidayId } });
   }
 
+  /** Ongoing projects the member can open: the project pickers on Today and Roster (no Projects permission needed). */
+  @Get('projects')
+  @RequirePermission('teamSchedule', 'view')
+  async projects(@CurrentMember() member: MemberContext) {
+    return this.prisma.project.findMany({
+      where: { companyId: member.companyId, deletedAt: null, status: 'ongoing', ...projectAccessWhere(member) },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
   @Get('settings')
   async settings(@CurrentMember() member: MemberContext) {
     const c = await this.prisma.company.findUniqueOrThrow({ where: { id: member.companyId }, select: { weekOffDays: true } });

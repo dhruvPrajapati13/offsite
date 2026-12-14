@@ -7,7 +7,6 @@ import {
   Library,
   Settings,
   Stamp,
-  UserRound,
   Wallet,
 } from "lucide-react";
 import { can, type MeCompany, type ModuleKey } from "@offsite/shared";
@@ -27,7 +26,6 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
   {
     items: [
       { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "dashboard" },
-      { label: "My work", href: "me", icon: UserRound, module: null },
       { label: "Approvals", href: "approvals", icon: Stamp, module: null, badge: "approvals" },
       { label: "Reports", href: "reports", icon: FileBarChart2, module: "reports" },
     ],

@@ -166,8 +166,6 @@ export const crewPunchSchema = z.object({
   projectId: optionalId,
 });
 
-export const punchInSchema = z.object({ projectId: optionalId });
-
 export const teamMonthQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Pick a month') });
 
 export const leaveTypeSchema = z.object({
@@ -178,20 +176,6 @@ export const leaveTypeSchema = z.object({
   carryForward: z.boolean().default(false),
 });
 export type LeaveTypeInput = z.input<typeof leaveTypeSchema>;
-
-export const leaveApplySchema = z
-  .object({
-    leaveTypeId: z.uuid('Pick a leave type'),
-    fromDate: isoDate,
-    toDate: isoDate,
-    halfDay: z.boolean().default(false),
-    reason: optionalText(500),
-    attachmentIds: z.array(z.uuid()).max(5).default([]),
-  })
-  .refine((l) => l.toDate >= l.fromDate, { message: '“To” must be on or after “From”', path: ['toDate'] })
-  .refine((l) => !l.halfDay || l.fromDate === l.toDate, { message: 'A half day is for a single date', path: ['halfDay'] })
-  .refine((l) => daysInRange(l.fromDate, l.toDate).length <= 60, { message: 'Up to 60 days at a time', path: ['toDate'] });
-export type LeaveApplyInput = z.input<typeof leaveApplySchema>;
 
 export const leaveListQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected']).optional(),

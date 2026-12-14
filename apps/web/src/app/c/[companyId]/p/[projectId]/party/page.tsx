@@ -16,11 +16,13 @@ import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/compone
 import { useInvalidateParties, useParties, usePartyLedger, useProjectParties, type Party, type ProjectParty } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
-const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral"> = {
+const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral" | "green"> = {
   client: "blue",
   vendor: "amber",
   subcontractor: "brand",
   labour_contractor: "neutral",
+  staff: "green",
+  worker: "green",
 };
 
 export default function PartyTab() {

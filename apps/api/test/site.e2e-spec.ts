@@ -149,40 +149,6 @@ describe('Milestone 2 project work (e2e)', () => {
     });
   });
 
-  describe('to-dos', () => {
-    it('assigns, comments with a photo, and completes a to-do', async () => {
-      const upload = await as(owner.token).post(`${p}/attachments`).attach('file', PNG, 'crack.png').expect(201);
-      const todo = await as(owner.token)
-        .post(`${p}/todos`)
-        .send({ title: 'Fix crack in column C4', assigneeId: engineer.memberId, dueDate: shift(today(), -1), priority: 'high', attachmentIds: [upload.body.id] })
-        .expect(201);
-      expect(todo.body).toMatchObject({ overdue: true, assignee: { id: engineer.memberId }, priority: 'high' });
-      expect(todo.body.attachments).toHaveLength(1);
-
-      // The same upload can't be attached twice.
-      await as(owner.token).post(`${p}/todos`).send({ title: 'Reuse', attachmentIds: [upload.body.id] }).expect(400);
-
-      const withComment = await as(engineer.token).post(`${p}/todos/${todo.body.id}/comments`).send({ body: 'On it' }).expect(201);
-      expect(withComment.body.comments[0]).toMatchObject({ body: 'On it', isMine: true });
-      await as(engineer.token).post(`${p}/todos/${todo.body.id}/comments`).send({ body: '' }).expect(400);
-
-      const mine = await as(engineer.token).get(`${p}/todos?mine=1`).expect(200);
-      expect(mine.body).toHaveLength(1);
-      const summary = await as(engineer.token).get(`/companies/${owner.companyId}/projects/summary`).expect(200);
-      expect(summary.body.pendingTodos).toBe(1);
-
-      await as(engineer.token).patch(`${p}/todos/${todo.body.id}/status`).send({ status: 'done' }).expect(200);
-      const done = await as(owner.token).get(`${p}/todos/${todo.body.id}`).expect(200);
-      expect(done.body).toMatchObject({ status: 'done', completedByName: 'Site Person', overdue: false });
-    });
-
-    it('rejects an assignee who is not on the project', async () => {
-      const other = `/companies/${owner.companyId}/projects/${otherProjectId}`;
-      const res = await as(owner.token).post(`${other}/todos`).send({ title: 'Check shuttering', assigneeId: engineer.memberId }).expect(400);
-      expect(res.body.errors[0].path).toBe('assigneeId');
-    });
-  });
-
   describe('assignees', () => {
     it('lists the project team plus admins, but not members of other projects', async () => {
       const other = await as(owner.token).get(`/companies/${owner.companyId}/projects/${otherProjectId}/assignees`).expect(200);

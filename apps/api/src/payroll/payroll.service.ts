@@ -267,11 +267,6 @@ export class PayrollService implements OnModuleInit {
       }
       await tx.payrollRun.update({ where: { id: runId }, data: { status: 'paid', paidAt: new Date(), accountId: p.accountId } });
     });
-    await this.notifications.notify(
-      member.companyId,
-      run.items.map((i) => i.memberId),
-      { type: 'payslip_ready', title: `Your payslip for ${label} is ready`, link: `/c/${member.companyId}/me` },
-    );
   }
 
   async findRun(companyId: string, runId: string) {

@@ -44,7 +44,7 @@ export function useProjectSummary() {
   return useQuery({
     queryKey: ["projects", companyId, "summary"],
     queryFn: () =>
-      api<{ pendingApprovals: number; pendingTodos: number; activeProjects: number; onHoldProjects: number; completedProjects: number }>(
+      api<{ pendingApprovals: number; activeProjects: number; onHoldProjects: number; completedProjects: number }>(
         `/companies/${companyId}/projects/summary`,
       ),
   });

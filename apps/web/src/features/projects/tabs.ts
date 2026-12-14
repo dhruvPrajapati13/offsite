@@ -4,7 +4,6 @@ export const PROJECT_TABS = [
   { slug: "boq", label: "BOQ" },
   { slug: "party", label: "Party" },
   { slug: "transaction", label: "Transactions" },
-  { slug: "todo", label: "To Do" },
   { slug: "task", label: "Tasks" },
   { slug: "attendance", label: "Attendance" },
   { slug: "material", label: "Material" },

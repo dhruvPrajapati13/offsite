@@ -1,10 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import {
+  billPaymentStatus,
   computeTransactionTotals,
+  round2,
   GST_TYPES,
   ITEMISED_TYPES,
   MATERIAL_TRANSACTION_TYPES,
+  STAFF_PARTY_TYPES,
   TRANSACTION_TYPE_LABELS,
+  type PartyType,
 } from '@offsite/shared';
 import type { z } from 'zod';
 import type { transactionSchema } from '@offsite/shared';
@@ -19,15 +23,22 @@ import { formatInr } from '../common/money.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export type TransactionBody = z.output<typeof transactionSchema>;
-export type TransactionRow = Prisma.TransactionGetPayload<{
-  include: { party: { select: { id: true; name: true; type: true } }; items: true; account: { select: { id: true; name: true } }; project: { select: { id: true; name: true } } };
-}>;
 export const TRANSACTION_INCLUDE = {
   party: { select: { id: true, name: true, type: true } },
   items: true,
   account: { select: { id: true, name: true } },
   project: { select: { id: true, name: true } },
-} as const;
+  /** Payment out: the bills it settles. */
+  settles: { select: { billId: true, amount: true, bill: { select: { reference: true, date: true, total: true, deletedAt: true } } } },
+  /** Purchase bill: the payments settling it. */
+  settledBy: {
+    select: { amount: true, payment: { select: { id: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
+  },
+} satisfies Prisma.TransactionInclude;
+export type TransactionRow = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
+type Tx = Prisma.TransactionClient;
+type Settlement = { billId: string; amount: number };
+const badField = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
 
 /**
  * Writes transactions for both the project Transactions tab and company Finance (projectId null = office entry).
@@ -86,10 +97,114 @@ export class TransactionsService implements OnModuleInit {
           discount: num(i.discount)!,
           receivedLineId: i.receivedLineId,
         })),
+      staffPaymentType: t.staffPaymentType,
+      /** Purchase bill: what is paid against it (approved payments) and what is still due. */
+      billPayment: t.type === 'purchase' ? this.billPayment(t) : null,
+      /** Payment out: the bills it settles. */
+      settles: t.type === 'payment_out'
+        ? t.settles
+            .filter((x) => !x.bill.deletedAt)
+            .map((x) => ({ billId: x.billId, reference: x.bill.reference, date: isoDate(x.bill.date), billTotal: num(x.bill.total)!, amount: num(x.amount)! }))
+        : [],
       createdById: t.createdById,
       createdByName: t.createdById ? names.get(t.createdById) ?? null : null,
       createdAt: t.createdAt,
     };
+  }
+
+  private billPayment(t: TransactionRow) {
+    const live = t.settledBy.filter((x) => !x.payment.deletedAt);
+    const settled = round2(live.filter((x) => x.payment.approvalStatus === 'approved').reduce((s, x) => s + num(x.amount)!, 0));
+    const total = num(t.total)!;
+    return {
+      settled,
+      balanceDue: Math.max(0, round2(total - settled)),
+      status: billPaymentStatus(total, settled),
+      payments: live
+        .map((x) => ({
+          id: x.payment.id,
+          date: isoDate(x.payment.date),
+          reference: x.payment.reference,
+          paymentMode: x.payment.paymentMode,
+          approvalStatus: x.payment.approvalStatus,
+          amount: num(x.amount)!,
+        }))
+        .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')),
+    };
+  }
+
+  /**
+   * Purchase bills of a party with something left to settle, oldest first. "settled" here counts pending payments
+   * too, so the same amount isn't promised twice; a payment being edited is left out.
+   */
+  async openBills(where: Prisma.TransactionWhereInput, partyId: string, excludePaymentId?: string) {
+    const bills = await this.prisma.transaction.findMany({
+      where: { AND: [where, { partyId, type: 'purchase', deletedAt: null, approvalStatus: { not: 'rejected' } }] },
+      select: { id: true, date: true, reference: true, total: true, approvalStatus: true, project: { select: { id: true, name: true } }, items: { select: { materialId: true } } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    });
+    const reserved = await this.reserved(this.prisma, bills.map((b) => b.id), excludePaymentId);
+    return bills
+      .map((b) => {
+        const total = num(b.total)!;
+        const settled = reserved.get(b.id) ?? 0;
+        return {
+          id: b.id,
+          date: isoDate(b.date),
+          reference: b.reference,
+          project: b.project,
+          isMaterial: b.items.some((i) => i.materialId),
+          approvalStatus: b.approvalStatus,
+          total,
+          settled,
+          balanceDue: Math.max(0, round2(total - settled)),
+        };
+      })
+      .filter((b) => b.balanceDue > 0);
+  }
+
+  /** Per bill: the amount settled by payments that aren't deleted or rejected. */
+  private async reserved(tx: Tx, billIds: string[], excludePaymentId?: string) {
+    if (!billIds.length) return new Map<string, number>();
+    const rows = await tx.billSettlement.groupBy({
+      by: ['billId'],
+      where: {
+        billId: { in: billIds },
+        payment: { deletedAt: null, approvalStatus: { not: 'rejected' } },
+        ...(excludePaymentId ? { paymentId: { not: excludePaymentId } } : {}),
+      },
+      _sum: { amount: true },
+    });
+    return new Map(rows.map((r) => [r.billId, round2(Number(r._sum.amount ?? 0))]));
+  }
+
+  /** What a bill still has to be settled, for a new payment. */
+  async billDue(tx: Tx, billId: string) {
+    const bill = await tx.transaction.findUnique({ where: { id: billId }, select: { total: true, deletedAt: true, approvalStatus: true } });
+    if (!bill || bill.deletedAt || bill.approvalStatus === 'rejected') return 0;
+    const settled = (await this.reserved(tx, [billId])).get(billId) ?? 0;
+    return Math.max(0, round2(num(bill.total)! - settled));
+  }
+
+  /** Replaces the bills a payment out settles, after checking each is a live bill of the party with enough left. */
+  private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
+    await tx.billSettlement.deleteMany({ where: { paymentId: payment.id } });
+    if (!settlements.length) return;
+    const bills = await tx.transaction.findMany({
+      where: { id: { in: settlements.map((x) => x.billId) }, companyId: member.companyId, type: 'purchase', deletedAt: null },
+      select: { id: true, partyId: true, projectId: true, total: true, approvalStatus: true },
+    });
+    const byId = new Map(bills.map((b) => [b.id, b]));
+    const reserved = await this.reserved(tx, bills.map((b) => b.id), payment.id);
+    settlements.forEach((x, i) => {
+      const b = byId.get(x.billId);
+      if (!b || b.approvalStatus === 'rejected' || b.partyId !== payment.partyId || (payment.projectId && b.projectId !== payment.projectId)) {
+        throw badField(`settlements.${i}.billId`, 'Pick an open purchase bill of this party');
+      }
+      const due = round2(num(b.total)! - (reserved.get(b.id) ?? 0));
+      if (round2(x.amount) > due) throw badField(`settlements.${i}.amount`, `Only ${formatInr(Math.max(0, due))} is left to settle on this bill`);
+    });
+    await tx.billSettlement.createMany({ data: settlements.map((x) => ({ paymentId: payment.id, billId: x.billId, amount: x.amount })) });
   }
 
   async detail(where: Prisma.TransactionWhereInput) {
@@ -108,7 +223,7 @@ export class TransactionsService implements OnModuleInit {
    *   (a paid payment request, a payroll run, a labour contractor settlement).
    */
   async create(member: MemberContext, projectId: string | null, body: TransactionBody, opts: { preApproved?: boolean; tx?: Prisma.TransactionClient } = {}) {
-    await this.assertRefs(member, body);
+    body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
     const totals = computeTransactionTotals(body);
     const write = async (tx: Prisma.TransactionClient) => {
       const t = await tx.transaction.create({
@@ -121,6 +236,7 @@ export class TransactionsService implements OnModuleInit {
         },
       });
       await this.linkParty(tx, projectId, body.partyId);
+      if (body.type === 'payment_out') await this.writeSettlements(tx, member, { id: t.id, projectId, partyId: body.partyId }, body.settlements);
       await this.attachments.claim(body.attachmentIds, { companyId: member.companyId, projectId, userId: member.userId }, { type: 'transaction', id: t.id }, tx);
       if (!opts.preApproved) await this.submit(tx, member, t.id, projectId, body, totals.total);
       return t.id;
@@ -132,7 +248,7 @@ export class TransactionsService implements OnModuleInit {
 
   async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null }, body: TransactionBody) {
     if (existing.type !== body.type) throw new BadRequestException('The type of a transaction can’t be changed');
-    await this.assertRefs(member, body);
+    body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
     const totals = computeTransactionTotals(body);
     const transactionId = existing.id;
     const projectId = existing.projectId;
@@ -140,6 +256,7 @@ export class TransactionsService implements OnModuleInit {
       await tx.transactionItem.deleteMany({ where: { transactionId } });
       await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), items: { create: this.items(body, totals) } } });
       await this.linkParty(tx, projectId, body.partyId);
+      await this.writeSettlements(tx, member, { id: transactionId, projectId, partyId: body.partyId }, body.type === 'payment_out' ? body.settlements : []);
       // attachmentIds is the full list to keep: drop the others, claim the new ones.
       const current = await tx.fileObject.findMany({ where: { ownerType: 'transaction', ownerId: transactionId, deletedAt: null }, select: { id: true } });
       const keep = new Set(body.attachmentIds);
@@ -162,6 +279,8 @@ export class TransactionsService implements OnModuleInit {
     await this.prisma.$transaction(async (tx) => {
       await tx.transaction.update({ where: { id: transactionId }, data: { deletedAt: new Date() } });
       await this.approvals.cancel('transaction', transactionId, tx);
+      // A deleted payment no longer settles bills; a deleted bill frees the payments set against it (they become advances).
+      await tx.billSettlement.deleteMany({ where: { OR: [{ paymentId: transactionId }, { billId: transactionId }] } });
       // A deleted labour bill frees the attendance days it covered, so they can be billed again.
       const settlements = await tx.labourSettlement.findMany({ where: { transactionId }, select: { id: true } });
       if (settlements.length) {
@@ -229,6 +348,7 @@ export class TransactionsService implements OnModuleInit {
       partyId: body.partyId,
       costCodeId: body.costCodeId,
       accountId: body.accountId,
+      staffPaymentType: body.staffPaymentType,
       paymentMode: body.paymentMode,
       reference: body.reference,
       notes: body.notes,
@@ -245,17 +365,24 @@ export class TransactionsService implements OnModuleInit {
     return body.items.map((i, idx) => ({ description: i.description, quantity: i.quantity, unit: i.unit, rate: i.rate, amount: totals.items[idx].amount, sort: idx }));
   }
 
-  private async assertRefs(member: MemberContext, body: TransactionBody) {
-    const bad = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
-    if (body.partyId && !(await this.prisma.party.count({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null } }))) {
-      throw bad('partyId', 'Pick a valid party');
-    }
+  /** Checks the party, cost code and account; returns the party's type. */
+  private async assertRefs(member: MemberContext, body: TransactionBody): Promise<PartyType | null> {
+    const bad = badField;
+    const party = body.partyId ? await this.prisma.party.findFirst({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null }, select: { type: true } }) : null;
+    if (body.partyId && !party) throw bad('partyId', 'Pick a valid party');
     if (body.costCodeId && !(await this.prisma.costCode.count({ where: { id: body.costCodeId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('costCodeId', 'Pick a valid cost code');
     }
     if (body.accountId && !(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('accountId', 'Pick a valid account');
     }
+    return party?.type ?? null;
   }
 }
 
+
+/** Payments in and out with a staff or worker party are petty cash (the default) or salary; nothing else carries the type. */
+function staffPaymentType(body: TransactionBody, partyType: PartyType | null) {
+  if ((body.type !== 'payment_out' && body.type !== 'payment_in') || !partyType || !STAFF_PARTY_TYPES.includes(partyType)) return null;
+  return body.staffPaymentType ?? 'petty_cash';
+}

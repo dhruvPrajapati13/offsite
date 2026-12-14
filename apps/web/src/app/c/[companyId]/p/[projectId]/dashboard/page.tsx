@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarRange, ChevronDown, ClipboardList, HardHat, ImageIcon, IndianRupee, MapPin, Users } from "lucide-react";
+import { AlertTriangle, CalendarRange, ChevronDown, HardHat, ImageIcon, IndianRupee, MapPin, Users } from "lucide-react";
 import { PROJECT_CATEGORY_LABELS, PROJECT_STAGE_LABELS, STAFF_STATUS_LABELS, shortMonthLabel, type ProjectDashboard, type StaffStatus } from "@offsite/shared";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -317,37 +317,13 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
         />
       </ChartCard>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <ClipboardList className="h-4 w-4 text-muted" /> Open to-dos
-            </h3>
-            <Link href={`${base}/todo`} className="text-xs font-medium text-brand-700 hover:underline">
-              All to-dos
-            </Link>
-          </div>
-          <ul className="mt-3 space-y-2.5">
-            {o.todos.map((td) => (
-              <li key={td.id}>
-                <Link href={`${base}/todo?open=${td.id}`} className="block rounded-md hover:bg-surface/70">
-                  <p className="truncate text-sm">{td.title}</p>
-                  <p className={cn("text-xs", td.overdue ? "text-red-700" : "text-muted")}>
-                    {[td.assignee, td.dueDate ? `${td.overdue ? "Overdue · " : "Due "}${formatDate(td.dueDate)}` : "No due date"].filter(Boolean).join(" · ")}
-                  </p>
-                </Link>
-              </li>
-            ))}
-            {!o.todos.length && <li className="text-sm text-muted">No open to-dos.</li>}
-          </ul>
-        </Card>
-
+      <div>
         <Card className="p-5">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <ImageIcon className="h-4 w-4 text-muted" /> Recent photos
           </h3>
           {o.photos.length ? (
-            <ul className="mt-3 grid grid-cols-4 gap-2">
+            <ul className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
               {o.photos.map((ph) => (
                 <li key={ph.id}>
                   <a href={ph.url} target="_blank" rel="noreferrer" title={`${ph.name} · ${ph.source} · ${formatDate(ph.createdAt)}`}>
@@ -357,7 +333,7 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
               ))}
             </ul>
           ) : (
-            <p className="mt-3 text-sm text-muted">Photos from progress entries, to-dos and Files appear here.</p>
+            <p className="mt-3 text-sm text-muted">Photos from progress entries and Files appear here.</p>
           )}
         </Card>
       </div>

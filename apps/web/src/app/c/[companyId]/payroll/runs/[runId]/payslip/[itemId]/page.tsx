@@ -19,7 +19,7 @@ const PRINT_CSS = `
 }`;
 
 export default function PayslipPage() {
-  const { companyId, itemId } = useParams<{ companyId: string; itemId: string }>();
+  const { companyId, runId, itemId } = useParams<{ companyId: string; runId: string; itemId: string }>();
   const slip = usePayslip(itemId);
 
   if (slip.isLoading) return <Spinner label="Loading payslip" />;
@@ -41,8 +41,8 @@ export default function PayslipPage() {
     <div className="mx-auto max-w-3xl">
       <style>{PRINT_CSS}</style>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <Link href={`/c/${companyId}/me`} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text">
-          <ArrowLeft className="h-3.5 w-3.5" /> My work
+        <Link href={`/c/${companyId}/payroll/runs/${runId}`} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to payroll run
         </Link>
         <Button variant="secondary" onClick={() => window.print()}>
           <Printer className="h-4 w-4" /> Print or save as PDF

@@ -1,5 +1,5 @@
 /**
- * Milestone 2 demo data: parties, transactions, tasks, to-dos, labour attendance and drawings
+ * Milestone 2 demo data: parties, transactions, tasks, labour attendance and drawings
  * on the first two demo projects. Runs once per company (skipped if it already has parties).
  */
 import { randomUUID } from 'node:crypto';
@@ -182,31 +182,6 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
   const w = leaves.reduce((s, t) => s + dur(t), 0);
   const done = leaves.reduce((s, t) => s + dur(t) * Math.min(1, Number(t.doneQty) / Number(t.plannedQty)), 0);
   await prisma.project.update({ where: { id: gvr.id }, data: { progress: Math.round((done / w) * 10000) / 100 } });
-
-  // ---------- To-dos ----------
-  const todos = [
-    { projectId: gvr.id, title: 'Get cube test results for footing concrete', assigneeId: site.id, dueDate: day(-2), priority: 'high' as const },
-    { projectId: gvr.id, title: 'Order 12 mm TMT for first floor slab', assigneeId: pm.id, dueDate: day(3), priority: 'high' as const },
-    { projectId: gvr.id, title: 'Fix waterproofing at lift pit', description: 'Seepage seen after last night’s rain. Check the membrane joints.', assigneeId: site.id, dueDate: day(5), priority: 'medium' as const },
-    { projectId: gvr.id, title: 'Share revised column schedule with contractor', assigneeId: pm.id, priority: 'low' as const, done: true },
-    { projectId: sct.id, title: 'Soil test report from consultant', assigneeId: site.id, dueDate: day(7), priority: 'medium' as const },
-  ];
-  for (const t of todos) {
-    const { done: isDone, ...data } = t;
-    const todo = await prisma.todo.create({
-      data: {
-        companyId,
-        ...data,
-        status: isDone ? 'done' : 'open',
-        completedAt: isDone ? day(-1) : null,
-        completedById: isDone ? pm.userId : null,
-        createdById: pm.userId,
-      },
-    });
-    if (t.priority === 'high' && t.assigneeId === site.id) {
-      await prisma.todoComment.create({ data: { todoId: todo.id, authorId: site.userId, body: 'Samples sent to the lab on Monday; report expected tomorrow.' } });
-    }
-  }
 
   // ---------- Workers and attendance (Green Valley, last 10 days) ----------
   const crew: { name: string; trade: string; wage: number; ot: number; partyId: string }[] = [

@@ -9,7 +9,7 @@ import { CurrentMember, hasPermission, RequirePermission, type MemberContext } f
 import { getAccessibleProject } from '../common/project-access.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import { NotificationsService } from '../approvals/notifications.service.js';
-import { assertAssignable } from '../todos/todos.controller.js';
+import { assertAssignable } from '../common/assignable.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 const uuid = { schema: z.uuid() };

@@ -28,7 +28,6 @@ export function shortMonthLabel(month: string) {
 export interface DashboardKpis {
   /** Approvals waiting for me plus drawing versions to review (for approvers). */
   pendingApprovals: number;
-  myOpenTodos: number;
   activeProjects: number;
   /** Finance viewers only. */
   cashAndBank: number | null;
@@ -57,12 +56,11 @@ export interface DashboardProjectRow {
   moneyIn: number | null;
   moneyOut: number | null;
   delayedTasks: number;
-  openTodos: number;
 }
 
 export interface ActivityItem {
   id: string;
-  kind: 'transaction' | 'approval' | 'progress' | 'todo_done' | 'drawing';
+  kind: 'transaction' | 'approval' | 'progress' | 'drawing';
   title: string;
   detail: string | null;
   actor: string | null;
@@ -120,7 +118,6 @@ export interface ProjectDashboard {
     labour: { days: string[]; present: number[]; workers: number };
     /** Team Schedule viewers only. */
     staffToday: { memberId: string; name: string; status: string; punchIn: string | null }[] | null;
-    todos: { id: string; title: string; dueDate: string | null; overdue: boolean; assignee: string | null; priority: string }[];
     photos: { id: string; name: string; url: string; source: string; createdAt: string }[];
   };
 }

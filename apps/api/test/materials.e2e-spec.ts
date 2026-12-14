@@ -316,6 +316,46 @@ describe('Material section (e2e)', () => {
       await as(owner.token).post(`${c}/finance/payment-requests`).send({ amount: 10, purpose: 'Wrong party', projectId: towerA, partyId: other, billId }).expect(400);
     });
 
+    it('payments out settle the bill: unpaid → partly paid → paid, with its hisab', async () => {
+      const bill = async () => (await as(owner.token).get(`${p}/transactions/${billId}`).expect(200)).body;
+      expect((await bill()).billPayment).toMatchObject({ settled: 0, balanceDue: 158120, status: 'unpaid', payments: [] });
+      const open = await as(owner.token).get(`${p}/transactions/open-bills?partyId=${vendorId}`).expect(200);
+      expect(open.body).toEqual([expect.objectContaining({ id: billId, total: 158120, balanceDue: 158120, isMaterial: true })]);
+
+      const pay = (amount: number, settle: number) =>
+        as(owner.token)
+          .post(`${p}/transactions`)
+          .send({ type: 'payment_out', date: today(), partyId: vendorId, amount, paymentMode: 'cash', settlements: [{ billId, amount: settle }] });
+      const first = await pay(50000, 50000).expect(201);
+      expect(first.body.settles).toEqual([expect.objectContaining({ billId, amount: 50000, billTotal: 158120 })]);
+      expect((await bill()).billPayment).toMatchObject({ settled: 50000, balanceDue: 108120, status: 'partly_paid', payments: [expect.objectContaining({ id: first.body.id, amount: 50000, paymentMode: 'cash' })] });
+
+      // Can't settle more than is due, or more than the payment.
+      expect((await pay(200000, 200000).expect(400)).body.errors[0].message).toMatch(/left to settle/);
+      expect((await pay(100, 200).expect(400)).body.errors[0].path).toBe('settlements');
+
+      const rest = await pay(110000, 108120).expect(201);
+      expect((await bill()).billPayment).toMatchObject({ settled: 158120, balanceDue: 0, status: 'paid' });
+      const row = (await as(owner.token).get(`${p}/transactions?type=purchase`).expect(200)).body.items.find((t: { id: string }) => t.id === billId);
+      expect(row.billPayment.status).toBe('paid');
+      expect((await as(owner.token).get(`${p}/transactions/open-bills?partyId=${vendorId}`).expect(200)).body).toEqual([]);
+
+      // Deleting a payment puts its amount back on the bill.
+      await as(owner.token).del(`${p}/transactions/${first.body.id}`).expect(204);
+      expect((await bill()).billPayment).toMatchObject({ settled: 108120, balanceDue: 50000, status: 'partly_paid' });
+      await as(owner.token).del(`${p}/transactions/${rest.body.id}`).expect(204);
+    });
+
+    it('a material bill with a paid amount settles itself', async () => {
+      const accountId = (await as(owner.token).post(`${c}/finance/accounts`).send({ name: 'Site cash', type: 'cash' }).expect(201)).body.id;
+      const bill = await as(owner.token)
+        .post(`${p}/material-bills`)
+        .send({ date: today(), partyId: vendorId, lines: [{ materialId: opc, quantity: 2, rate: 500 }], paidAmount: 400, paymentMode: 'cash', accountId })
+        .expect(201);
+      expect(bill.body.billPayment).toMatchObject({ settled: 400, balanceDue: 600, status: 'partly_paid' });
+      await as(owner.token).del(`${p}/material-bills/${bill.body.id}`).expect(204);
+    });
+
     it('deleting a bill frees its received lines', async () => {
       const bill2 = await as(owner.token)
         .post(`${p}/material-bills`)

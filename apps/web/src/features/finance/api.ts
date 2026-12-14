@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AccountType, PartyType, PaymentRequestStatus, TransactionKind } from "@offsite/shared";
+import type { AccountType, PartyType, PaymentRequestStatus, StaffPaymentType, TransactionKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -94,7 +94,10 @@ export interface CompanyLedger {
     debit: number;
     credit: number;
     balance: number;
+    staffPaymentType: StaffPaymentType | null;
   }[];
+  /** Staff and worker parties: petty cash with them, and salary paid (payments out less money returned). */
+  staff: { pettyCash: number; salary: number } | null;
 }
 
 export interface PaymentRequestRow {

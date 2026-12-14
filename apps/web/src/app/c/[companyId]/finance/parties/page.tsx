@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus, Search, Users } from "lucide-react";
-import { PARTY_TYPES, PARTY_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type PartyType } from "@offsite/shared";
+import { PARTY_TYPES, PARTY_TYPE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type PartyType } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -15,11 +15,13 @@ import { PartyFormDrawer } from "@/features/parties/party-form";
 import type { Party } from "@/features/parties/api";
 import { useCompanyLedger, useCompanyParties, type CompanyParty } from "@/features/finance/api";
 
-const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral"> = {
+const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral" | "green"> = {
   client: "blue",
   vendor: "amber",
   subcontractor: "brand",
   labour_contractor: "neutral",
+  staff: "green",
+  worker: "green",
 };
 
 export default function FinancePartiesPage() {
@@ -176,6 +178,18 @@ function LedgerDrawer({ party, onClose }: { party: CompanyParty | null; onClose:
             <span className="text-muted">Balance</span>
             <Balance value={data.balance} type={data.party.type} />
           </div>
+          {data.staff && (
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-lg border border-line px-4 py-3">
+                <p className="text-xs text-muted">Petty cash balance</p>
+                <p className="num mt-1 text-lg font-semibold">{formatINR(data.staff.pettyCash, true)}</p>
+              </div>
+              <div className="rounded-lg border border-line px-4 py-3">
+                <p className="text-xs text-muted">Salary balance</p>
+                <p className="num mt-1 text-lg font-semibold">{formatINR(data.staff.salary, true)}</p>
+              </div>
+            </div>
+          )}
           {!data.entries.length ? (
             <EmptyState title="No transactions yet" />
           ) : (
@@ -197,6 +211,7 @@ function LedgerDrawer({ party, onClose }: { party: CompanyParty | null; onClose:
                       <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
                       <td className="px-3 py-2">
                         {TRANSACTION_TYPE_LABELS[e.type]}
+                        {e.staffPaymentType && <span className="text-muted"> · {STAFF_PAYMENT_TYPE_LABELS[e.staffPaymentType]}</span>}
                         {e.reference && <span className="text-muted"> · {e.reference}</span>}
                       </td>
                       <td className="hidden max-w-40 truncate px-3 py-2 text-muted sm:table-cell">{e.project?.name ?? "Company (office)"}</td>
