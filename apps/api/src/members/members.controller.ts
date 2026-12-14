@@ -19,6 +19,7 @@ import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { AuthService } from '../auth/auth.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { linkPartiesToMember } from '../common/staff-link.js';
 
 const uuid = { schema: z.uuid() };
 
@@ -122,6 +123,8 @@ export class MembersController {
         ? await tx.companyMember.update({ where: { id: existing.id }, data })
         : await tx.companyMember.create({ data: { ...data, companyId, userId: user.id } });
       await this.setProjects(tx, m.id, body.projectIds);
+      // Staff and worker parties with this mobile number become this person's petty cash.
+      await linkPartiesToMember(tx, companyId, m.id, user.phone ?? body.phone);
       return { memberId: m.id, name: user.name, email: user.email };
     });
     await this.audit.log({ companyId, userId: member.userId, entity: 'member', entityId: result.memberId, action: 'invite', changes: { email: body.email, roleId: body.roleId } });
@@ -147,6 +150,12 @@ export class MembersController {
         data: { roleId: body.roleId, allProjects: body.allProjects },
       });
       if (body.projectIds) await this.setProjects(tx, memberId, body.projectIds);
+      if (body.phone !== undefined) {
+        const phone = body.phone || null;
+        await tx.user.update({ where: { id: target.userId }, data: { phone } });
+        // Staff and worker parties with this number become theirs (their petty cash).
+        await linkPartiesToMember(tx, member.companyId, memberId, phone);
+      }
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'member', entityId: memberId, action: 'update', changes: body });
     return { ok: true };

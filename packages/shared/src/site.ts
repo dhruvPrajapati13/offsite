@@ -60,8 +60,50 @@ export const partySchema = z.object({
     .optional()
     .transform((v) => v || null),
   address: optionalText(500),
+  /**
+   * Balance brought forward, same sign as the computed balance: positive = they owe the company
+   * (for suppliers, staff and workers: advance paid), negative = the company owes them.
+   */
+  openingBalance: z
+    .union([z.number(), z.string(), z.null()])
+    .optional()
+    .transform((v, ctx) => {
+      const n = v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ? 0 : Number(String(v).replace(/,/g, ''));
+      if (Number.isNaN(n) || Math.abs(n) > 1e12) {
+        ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
+        return z.NEVER;
+      }
+      return round2(n);
+    }),
 });
 export type PartyInput = z.input<typeof partySchema>;
+
+/** Where a party stands, from its balance (positive = they owe the company). */
+export const PARTY_STATUSES = ['advance_paid', 'to_pay', 'to_receive', 'advance_received', 'settled'] as const;
+export type PartyStatus = (typeof PARTY_STATUSES)[number];
+export const PARTY_STATUS_LABELS: Record<PartyStatus, string> = {
+  advance_paid: 'Advance paid',
+  to_pay: 'To pay',
+  to_receive: 'To receive',
+  advance_received: 'Advance received',
+  settled: 'Settled',
+};
+
+/**
+ * Clients normally owe the company (to receive) and money they pay first is an advance received.
+ * Everyone else is normally owed (to pay) and money paid to them first is an advance paid.
+ */
+export function partyStatus(balance: number, type: PartyType): PartyStatus {
+  if (Math.abs(balance) < 0.005) return 'settled';
+  if (type === 'client') return balance > 0 ? 'to_receive' : 'advance_received';
+  return balance > 0 ? 'advance_paid' : 'to_pay';
+}
+
+/** The last 10 digits of a mobile number (drops +91, spaces and dashes), or null when there aren't 10. */
+export function normalizePhone(phone: string | null | undefined): string | null {
+  const digits = (phone ?? '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+}
 
 export const projectPartySchema = z.object({ partyId: z.uuid('Pick a party') });
 
@@ -98,6 +140,8 @@ export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
 export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice'];
 /** Types that must name a party. */
 export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice'];
+/** Types that can be paid out of the petty cash a staff or worker party holds. */
+export const PETTY_CASH_SPEND_TYPES: readonly TransactionType[] = ['expense', 'payment_out'];
 /** Types where GST applies. */
 export const GST_TYPES: readonly TransactionType[] = ['purchase', 'expense', 'sales_invoice'];
 
@@ -137,6 +181,8 @@ const transactionFields = {
   accountId: optionalId,
   /** Payment in/out with a staff or worker party: petty cash or salary (petty cash when not given). */
   staffPaymentType: z.union([z.enum(STAFF_PAYMENT_TYPES), z.literal(''), z.null()]).optional().transform((v) => v || null),
+  /** Expense or payment out paid from the petty cash of this staff/worker party (instead of a company account). */
+  chargedToPartyId: optionalId,
   /** Payment out: the purchase bills of the party it settles, and how much of each. */
   settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
   attachmentIds,
@@ -146,6 +192,7 @@ function checkTransaction(
   t: {
     type: TransactionType;
     partyId: string | null;
+    chargedToPartyId?: string | null;
     items: unknown[];
     amount?: number | string | null;
     gstRate: number;
@@ -155,6 +202,13 @@ function checkTransaction(
 ) {
   if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId) {
     ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'Pick a party' });
+  }
+  if (t.chargedToPartyId) {
+    if (!PETTY_CASH_SPEND_TYPES.includes(t.type)) {
+      ctx.addIssue({ code: 'custom', path: ['chargedToPartyId'], message: 'Only an expense or a payment out can be paid from petty cash' });
+    } else if (t.chargedToPartyId === t.partyId) {
+      ctx.addIssue({ code: 'custom', path: ['chargedToPartyId'], message: 'Pick someone other than the party being paid' });
+    }
   }
   if (ITEMISED_TYPES.includes(t.type)) {
     if (!t.items.length) ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add at least one item' });

@@ -14,6 +14,7 @@ import {
   PARTY_TYPE_LABELS,
   PAYMENT_MODES,
   PAYMENT_MODE_LABELS,
+  PETTY_CASH_SPEND_TYPES,
   STAFF_PARTY_TYPES,
   STAFF_PAYMENT_TYPES,
   STAFF_PAYMENT_TYPE_LABELS,
@@ -24,7 +25,7 @@ import {
   type TransactionType,
 } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId } from "@/lib/company";
+import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ import { useMasters } from "@/features/settings/api";
 import { useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useAccountOptions, useProjectOptions } from "@/features/finance/api";
+import { useAccountOptions, useMyPettyCash, useProjectOptions } from "@/features/finance/api";
 import { NEW_TITLES, txBase, useInvalidateMoney, useOpenBills, type OpenBill, type TransactionDetail, type TxScope } from "./api";
 
 /** Party types listed first in the picker for each transaction type. */
@@ -59,13 +60,18 @@ function todayIso() {
 
 const emptyItem = { description: "", quantity: "1", unit: "", rate: "" };
 
-/** A payment out started from a purchase bill: its party, the amount due and the bill to settle. */
+/**
+ * A new entry started from somewhere else: a payment out from a purchase bill (party, amount due, the bill to settle),
+ * or an entry from a party's ledger (the party, or for a site expense the staff member whose petty cash pays it).
+ */
 export interface PaymentPrefill {
-  partyId: string;
+  partyId?: string;
   projectId?: string;
-  amount: number;
-  billIds: string[];
+  amount?: number;
+  billIds?: string[];
   notes?: string;
+  /** Paid out of this staff/worker party's petty cash. */
+  chargedToPartyId?: string;
 }
 
 function defaults(type: TransactionType, t?: TransactionDetail, projectId?: string, prefill?: PaymentPrefill): CompanyTransactionInput {
@@ -79,9 +85,10 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
       costCodeId: "",
       paymentMode: type === "payment_out" ? "cash" : "",
       staffPaymentType: "petty_cash",
+      chargedToPartyId: prefill?.chargedToPartyId ?? "",
       reference: "",
       notes: prefill?.notes ?? "",
-      amount: prefill ? String(prefill.amount) : "",
+      amount: prefill?.amount != null ? String(prefill.amount) : "",
       gstRate: 0,
       items: ITEMISED_TYPES.includes(type) ? [emptyItem] : [],
       attachmentIds: [],
@@ -96,6 +103,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
     costCodeId: t.costCodeId ?? "",
     paymentMode: (t.paymentMode ?? "") as CompanyTransactionInput["paymentMode"],
     staffPaymentType: t.staffPaymentType ?? "petty_cash",
+    chargedToPartyId: t.chargedTo?.id ?? "",
     reference: t.reference ?? "",
     notes: t.notes ?? "",
     amount: ITEMISED_TYPES.includes(t.type as TransactionType) ? "" : String(t.subtotal),
@@ -145,9 +153,9 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
   const items = useFieldArray({ control: form.control, name: "items" });
-  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType] = useWatch({
+  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType, chargedToPartyId] = useWatch({
     control: form.control,
-    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode", "staffPaymentType"],
+    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode", "staffPaymentType", "chargedToPartyId"],
   });
   const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
   const openBills = useOpenBills(scope, type === "payment_out" ? partyId ?? "" : "", { projectId: settleProject, excludePaymentId: transaction?.id });
@@ -178,6 +186,30 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const party = partyList.find((p) => p.id === partyId);
   const staffParty = !!party && STAFF_PARTY_TYPES.includes(party.type) && (type === "payment_out" || type === "payment_in");
   const otherParties = partyList.filter((p) => !preferred.includes(p.type));
+
+  // Expenses and payments out can be paid out of the petty cash a staff member or worker holds.
+  // Finance viewers pick anyone's; others (e.g. a site supervisor) only their own, linked by mobile number.
+  const canViewFinance = usePermission("finance", "view");
+  const canSpendPetty = PETTY_CASH_SPEND_TYPES.includes(type);
+  const mine = useMyPettyCash(canSpendPetty && !canViewFinance);
+  const holders = useMemo(() => {
+    if (!canSpendPetty) return [];
+    const list = canViewFinance
+      ? (parties.data ?? []).filter((p) => STAFF_PARTY_TYPES.includes(p.type)).map((p) => ({ id: p.id, name: p.name }))
+      : (mine.data?.accounts ?? []).map((a) => ({ id: a.party.id, name: `${a.party.name} · ${formatINR(a.pettyCash)} with you` }));
+    // Keep the current holder listed when editing, even if it isn't offered any more.
+    if (transaction?.chargedTo && !list.some((h) => h.id === transaction.chargedTo!.id)) list.unshift({ id: transaction.chargedTo.id, name: transaction.chargedTo.name });
+    return list;
+  }, [canSpendPetty, canViewFinance, parties.data, mine.data, transaction]);
+  const paidFromPetty = !!chargedToPartyId;
+  // Someone who holds petty cash and can't see Finance is almost always spending it: start there.
+  const holderCount = holders.length;
+  useEffect(() => {
+    if (!editing && !prefill && !canViewFinance && holderCount > 0 && !form.getValues("chargedToPartyId")) {
+      form.setValue("chargedToPartyId", holders[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holderCount]);
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
@@ -294,7 +326,48 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
                 )}
               </Field>
             )}
-            {MODE_TYPES.includes(type) && (accounts.data?.length ?? 0) > 0 && (
+            {canSpendPetty && holders.length > 0 && (
+              <fieldset className="col-span-2">
+                <legend className="mb-1.5 text-[13px] font-medium">Paid by</legend>
+                <div className="flex flex-wrap gap-2">
+                  {(["company", "petty"] as const).map((k) => {
+                    const active = k === "petty" ? paidFromPetty : !paidFromPetty;
+                    return (
+                      <label
+                        key={k}
+                        className={cn(
+                          "flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 ring-inset",
+                          active ? "bg-brand-50 text-brand-700 ring-brand-300" : "ring-line hover:bg-surface",
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="paidBy"
+                          className="accent-brand-600"
+                          checked={active}
+                          onChange={() => form.setValue("chargedToPartyId", k === "petty" ? holders[0].id : "", { shouldDirty: true })}
+                        />
+                        {k === "petty" ? (canViewFinance ? "Someone’s petty cash" : "My petty cash") : "Company account"}
+                      </label>
+                    );
+                  })}
+                </div>
+                {paidFromPetty && (
+                  <div className="mt-2">
+                    <Select aria-label="Whose petty cash" {...r("chargedToPartyId")}>
+                      {holders.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <p className="mt-1 text-xs text-muted">Comes out of the petty cash they hold. No company bank or cash account moves; Admins are told.</p>
+                  </div>
+                )}
+                {errors.chargedToPartyId?.message && <p className="mt-1 text-xs text-red-600">{errors.chargedToPartyId.message}</p>}
+              </fieldset>
+            )}
+            {MODE_TYPES.includes(type) && !paidFromPetty && (accounts.data?.length ?? 0) > 0 && (
               <Field label={type === "payment_in" ? "Received in" : "Paid from"} error={errors.accountId?.message} hint="Bank or cash account">
                 {(p) => (
                   <Select {...p} {...r("accountId")}>

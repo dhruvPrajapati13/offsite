@@ -180,6 +180,7 @@ export class PaymentRequestsController implements OnModuleInit {
       gstRate: 0,
       items: [],
       staffPaymentType: null,
+      chargedToPartyId: null,
       settlements: [],
       attachmentIds: [],
     };

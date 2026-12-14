@@ -1,9 +1,10 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { PARTY_TYPES, PARTY_TYPE_LABELS, partySchema, type PartyInput, type PartyType } from "@offsite/shared";
+import { PARTY_TYPES, PARTY_TYPE_LABELS, partySchema, STAFF_PARTY_TYPES, type PartyInput, type PartyType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { handleFormError } from "@/lib/forms";
@@ -22,7 +23,7 @@ interface Props {
   onSaved?: (p: Party) => void;
 }
 
-/** Create or edit a party (client, vendor, subcontractor, labour contractor). Mounts fresh on each open. */
+/** Create or edit a party (client, supplier, contractor, staff or worker). Mounts fresh on each open. */
 export function PartyFormDrawer(props: Props) {
   return props.open ? <PartyForm {...props} /> : null;
 }
@@ -30,20 +31,38 @@ export function PartyFormDrawer(props: Props) {
 function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Props) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateParties();
+  const opening = Number(party?.openingBalance ?? 0);
+  // The opening balance is typed as an amount plus which way it runs; stored signed (positive = they owe the company).
+  const [side, setSide] = useState<"plus" | "minus">(opening < 0 ? "minus" : "plus");
   const form = useForm({
     resolver: zodResolver(partySchema),
     defaultValues: (party
-      ? { type: party.type, name: party.name, phone: party.phone ?? "", email: party.email ?? "", gstin: party.gstin ?? "", address: party.address ?? "" }
-      : { type: defaultType ?? "vendor", name: "", phone: "", email: "", gstin: "", address: "" }) satisfies PartyInput,
+      ? {
+          type: party.type,
+          name: party.name,
+          phone: party.phone ?? "",
+          email: party.email ?? "",
+          gstin: party.gstin ?? "",
+          address: party.address ?? "",
+          openingBalance: opening ? String(Math.abs(opening)) : "",
+        }
+      : { type: defaultType ?? "vendor", name: "", phone: "", email: "", gstin: "", address: "", openingBalance: "" }) satisfies PartyInput,
   });
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
+  const type = useWatch({ control: form.control, name: "type" }) as PartyType;
+  const staff = STAFF_PARTY_TYPES.includes(type);
+  const sides =
+    type === "client"
+      ? { plus: "They owe us (to receive)", minus: "Advance received from them" }
+      : { plus: staff ? "With them (advance / petty cash)" : "Advance paid to them", minus: "We owe them (to pay)" };
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
+      const amount = Math.abs(Number(values.openingBalance) || 0);
       const saved = await api<Party>(party ? `/companies/${companyId}/parties/${party.id}` : `/companies/${companyId}/parties`, {
         method: party ? "PATCH" : "POST",
-        body: values,
+        body: { ...values, openingBalance: side === "minus" ? -amount : amount },
       });
       await invalidate();
       toast.success(party ? "Party updated" : `${saved.name} added`);
@@ -59,7 +78,7 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Pro
       open={open}
       onClose={onClose}
       title={party ? "Edit party" : "New party"}
-      description="Clients, vendors, subcontractors and labour contractors are shared across projects."
+      description="Parties are shared across projects. Staff and workers with a team member’s mobile number are linked to that login."
       width="max-w-lg"
       footer={
         <>
@@ -94,7 +113,7 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Pro
         <Field label="Name" required error={errors.name?.message} className="col-span-2">
           {(p) => <Input {...p} placeholder="e.g. Shree Cement Traders" {...r("name")} />}
         </Field>
-        <Field label="Phone" error={errors.phone?.message}>
+        <Field label="Phone" error={errors.phone?.message} hint={staff ? "Same mobile as their login links them: they see their petty cash" : undefined}>
           {(p) => <Input {...p} type="tel" {...r("phone")} />}
         </Field>
         <Field label="Email" error={errors.email?.message}>
@@ -105,6 +124,17 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Pro
         </Field>
         <Field label="Address" error={errors.address?.message} className="col-span-2">
           {(p) => <Textarea {...p} rows={2} {...r("address")} />}
+        </Field>
+        <Field label="Opening balance (₹)" error={errors.openingBalance?.message} hint="Balance brought forward from before Offsite">
+          {(p) => <Input {...p} inputMode="decimal" placeholder="0" {...r("openingBalance")} />}
+        </Field>
+        <Field label="Which way">
+          {(p) => (
+            <Select {...p} value={side} onChange={(e) => setSide(e.target.value as "plus" | "minus")}>
+              <option value="plus">{sides.plus}</option>
+              <option value="minus">{sides.minus}</option>
+            </Select>
+          )}
         </Field>
         <button type="submit" hidden />
       </form>

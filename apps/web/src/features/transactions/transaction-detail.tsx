@@ -134,7 +134,11 @@ export function TransactionDetailDrawer({
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{t.project?.name ?? "Company (office)"}</Item>
-              <Item label="Account">{t.account?.name ?? "—"}</Item>
+              {t.chargedTo ? (
+                <Item label="Paid from">Petty cash of {t.chargedTo.name}</Item>
+              ) : (
+                <Item label="Account">{t.account?.name ?? "—"}</Item>
+              )}
               <Item label="Party">{t.party ? `${t.party.name} (${PARTY_TYPE_LABELS[t.party.type]})` : "—"}</Item>
               <Item label="Date">{formatDate(t.date)}</Item>
               <Item label="Reference">{t.reference ?? "—"}</Item>

@@ -13,6 +13,10 @@ export interface Party {
   email: string | null;
   gstin: string | null;
   address: string | null;
+  /** Balance brought forward (positive: they owe the company / advance paid). Decimal from the API. */
+  openingBalance?: number | string;
+  /** Staff and worker parties: the login they're linked to by mobile number. */
+  memberId?: string | null;
 }
 
 /** On a project: balance > 0 means the party owes the company, < 0 means the company owes them. null without finance view. */

@@ -122,6 +122,8 @@ model CompanyMember {
   payrollItems    PayrollItem[]
   salaryAdvances  SalaryAdvance[]
   notifications   Notification[]
+  /// Staff and worker parties linked to this login (matched by mobile number): their petty cash.
+  parties         Party[]
 
   @@unique([companyId, userId])
   @@index([companyId, status])
@@ -372,27 +374,35 @@ enum StaffPaymentType {
  * Someone the company does business with. Company-wide, linked to the projects it works on.
  */
 model Party {
-  id          String    @id @default(uuid()) @db.Uuid
-  companyId   String    @db.Uuid
-  type        PartyType
-  name        String
-  phone       String?
-  email       String?
-  gstin       String?
-  address     String?
-  createdById String?   @db.Uuid
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  type           PartyType
+  name           String
+  phone          String?
+  email          String?
+  gstin          String?
+  address        String?
+  /// Balance brought forward, same sign as the computed balance: positive = they owe the company (or advance paid), negative = the company owes them.
+  openingBalance Decimal   @default(0) @db.Decimal(16, 2)
+  /// Staff and worker parties: the company member (login) they are, matched by mobile number. Several parties may point at one member.
+  memberId       String?   @db.Uuid
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
 
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  projects          ProjectParty[]
-  transactions      Transaction[]
-  workers           Worker[]
-  paymentRequests   PaymentRequest[]
-  labourSettlements LabourSettlement[]
+  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  member              CompanyMember?     @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  projects            ProjectParty[]
+  transactions        Transaction[]      @relation("TransactionParty")
+  /// Expenses and payments this staff/worker party paid out of the petty cash they hold.
+  chargedTransactions Transaction[]      @relation("TransactionChargedTo")
+  workers             Worker[]
+  paymentRequests     PaymentRequest[]
+  labourSettlements   LabourSettlement[]
 
   @@index([companyId, type])
+  @@index([memberId])
 }
 
 model ProjectParty {
@@ -443,6 +453,8 @@ model Transaction {
   accountId        String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
   /// Payment in/out with a staff or worker party: petty cash or salary.
   staffPaymentType StaffPaymentType?
+  /// Expense or payment out paid from the petty cash a staff/worker party holds (no company account moves; their petty cash goes down).
+  chargedToPartyId String?           @db.Uuid
   /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
   extras           Json?
   /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
@@ -453,7 +465,8 @@ model Transaction {
   deletedAt        DateTime?
 
   project   Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  party     Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  party     Party?            @relation("TransactionParty", fields: [partyId], references: [id], onDelete: SetNull)
+  chargedTo Party?            @relation("TransactionChargedTo", fields: [chargedToPartyId], references: [id], onDelete: SetNull)
   account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
   /// Payment out: the purchase bills it settles. Purchase bill: the payments settling it.
@@ -462,6 +475,7 @@ model Transaction {
 
   @@index([companyId, projectId, date])
   @@index([partyId])
+  @@index([chargedToPartyId])
   @@index([accountId])
 }
 

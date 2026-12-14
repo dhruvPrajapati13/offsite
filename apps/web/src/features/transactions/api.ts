@@ -81,6 +81,8 @@ export interface Transaction {
   paymentMode: string | null;
   /** Payment in/out with a staff or worker party. */
   staffPaymentType: StaffPaymentType | null;
+  /** Expense or payment out paid from this staff/worker party's petty cash (no company account moved). */
+  chargedTo?: { id: string; name: string; type: PartyType } | null;
   reference: string | null;
   notes: string | null;
   subtotal: number;

@@ -218,7 +218,7 @@ function MemberDrawer({
       } else {
         await api(`/companies/${companyId}/members/${(target as MemberRow).id}`, {
           method: "PATCH",
-          body: { roleId: form.roleId, allProjects: form.allProjects, projectIds: form.projectIds },
+          body: { phone: form.phone.trim() || null, roleId: form.roleId, allProjects: form.allProjects, projectIds: form.projectIds },
         });
         onSaved();
         toast.success("Access updated");
@@ -264,6 +264,11 @@ function MemberDrawer({
               </Field>
             </div>
           </>
+        )}
+        {!isNew && (
+          <Field label="Mobile" error={errors.phone} hint="Staff and worker parties with the same mobile number are linked to this login, so they see their petty cash.">
+            {(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}
+          </Field>
         )}
         <Field label="Role" required error={errors.roleId} hint={role?.isAdmin ? "Admins can do everything, on every project." : undefined}>
           {(p) => (

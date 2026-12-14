@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { usePermission } from "@/lib/company";
+import { useMyPettyCash } from "@/features/finance/api";
 import { cn } from "@/lib/utils";
 import { Card, EmptyState, PageHeader } from "@/components/ui/misc";
 
@@ -15,6 +16,7 @@ const TABS = [
   { slug: "parties", label: "Parties", createOnly: false },
   { slug: "accounts", label: "Bank & cash", createOnly: false },
 ];
+const MY_PETTY_CASH = "my-petty-cash";
 
 export default function FinanceLayout({ children }: { children: React.ReactNode }) {
   const { companyId } = useParams<{ companyId: string }>();
@@ -22,8 +24,12 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
   const canView = usePermission("finance", "view");
   const canCreate = usePermission("finance", "create");
   const base = `/c/${companyId}/finance`;
+  // Anyone holding petty cash (a staff party linked to their login) sees their own, whatever their Finance access.
+  const mine = useMyPettyCash();
+  const holdsPettyCash = (mine.data?.accounts.length ?? 0) > 0;
+  const onMyPettyCash = pathname.startsWith(`${base}/${MY_PETTY_CASH}`);
 
-  if (!canView && !canCreate) {
+  if (!canView && !canCreate && !onMyPettyCash && !holdsPettyCash) {
     return (
       <Card>
         <EmptyState icon={<ShieldAlert className="h-5 w-5" />} title="You don't have access to this">
@@ -37,7 +43,10 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
     <div>
       <PageHeader title="Finance" description="Money across all projects and the office" />
       <nav className="-mt-1 mb-5 flex gap-1 overflow-x-auto border-b border-line" aria-label="Finance sections">
-        {TABS.filter((t) => canView || t.createOnly).map((t) => {
+        {[
+          ...TABS.filter((t) => canView || (canCreate && t.createOnly)),
+          ...(holdsPettyCash || onMyPettyCash ? [{ slug: MY_PETTY_CASH, label: "My petty cash", createOnly: true }] : []),
+        ].map((t) => {
           const href = t.slug ? `${base}/${t.slug}` : base;
           const active = t.slug ? pathname.startsWith(href) : pathname === base;
           return (

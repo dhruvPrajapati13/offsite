@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AccountType, PartyType, PaymentRequestStatus, StaffPaymentType, TransactionKind } from "@offsite/shared";
+import type { AccountType, BillPaymentStatus, PartyStatus, PartyType, PaymentRequestStatus, StaffPaymentType, TransactionKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -75,29 +75,77 @@ export interface CompanyParty {
   email: string | null;
   gstin: string | null;
   address: string | null;
+  openingBalance: number;
+  /** Staff and workers: the login linked by mobile number. */
+  member: { id: string; name: string } | null;
   projectCount: number;
   billed: number;
   paid: number;
+  /** Staff and workers: spent out of the petty cash they hold. */
+  spent: number;
+  /** Positive: they owe the company (or hold an advance); negative: the company owes them. */
   balance: number;
+  status: PartyStatus;
+}
+
+export type LedgerCategory = "received" | "paid" | "purchase" | "expense" | "sales" | "other";
+
+export interface LedgerEntry {
+  id: string;
+  date: string;
+  type: TransactionKind;
+  category: LedgerCategory;
+  /** "Who → whom" for payments, or what the entry is. */
+  title: string;
+  project: { id: string; name: string } | null;
+  reference: string | null;
+  notes: string | null;
+  total: number;
+  approvalStatus: "approved" | "pending" | "rejected";
+  staffPaymentType: StaffPaymentType | null;
+  billStatus: BillPaymentStatus | null;
+  paymentMode: string | null;
+  createdByName: string | null;
+}
+
+export interface StaffBalances {
+  pettyCash: number;
+  salary: number;
+  given: number;
+  returned: number;
+  spent: number;
 }
 
 export interface CompanyLedger {
-  party: { id: string; name: string; type: PartyType };
-  balance: number;
-  entries: {
+  party: {
     id: string;
-    date: string;
-    type: TransactionKind;
-    project: { id: string; name: string } | null;
-    reference: string | null;
-    total: number;
-    debit: number;
-    credit: number;
-    balance: number;
-    staffPaymentType: StaffPaymentType | null;
+    name: string;
+    type: PartyType;
+    phone: string | null;
+    email: string | null;
+    gstin: string | null;
+    address: string | null;
+    openingBalance: number;
+    member: { id: string; name: string } | null;
+  };
+  balance: number;
+  status: PartyStatus;
+  /** Staff and worker parties: petty cash with them (given − returned − spent) and salary paid. */
+  staff: StaffBalances | null;
+  tabs: { key: LedgerCategory; label: string; count: number; total: number }[];
+  /** Newest first. Pending entries are listed; balances count approved entries only. */
+  entries: LedgerEntry[];
+}
+
+export interface MyPettyCash {
+  accounts: {
+    party: CompanyLedger["party"];
+    pettyCash: number;
+    given: number;
+    returned: number;
+    spent: number;
+    entries: LedgerEntry[];
   }[];
-  /** Staff and worker parties: petty cash with them, and salary paid (payments out less money returned). */
-  staff: { pettyCash: number; salary: number } | null;
 }
 
 export interface PaymentRequestRow {
@@ -186,6 +234,12 @@ export function useCompanyLedger(partyId: string | null) {
     queryFn: () => api<CompanyLedger>(`${base(companyId)}/parties/${partyId}/ledger`),
     enabled: !!partyId,
   });
+}
+
+/** The signed-in member's own petty cash (staff/worker parties linked to them by mobile number). */
+export function useMyPettyCash(enabled = true) {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["parties", companyId, "my-petty-cash"], queryFn: () => api<MyPettyCash>(`${base(companyId)}/my-petty-cash`), enabled });
 }
 
 export function usePaymentRequests(filters: { status?: string; projectId?: string }) {

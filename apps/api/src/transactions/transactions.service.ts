@@ -16,15 +16,18 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
-import type { MemberContext } from '../common/request-context.js';
+import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
+import { NotificationsService } from '../approvals/notifications.service.js';
 import { formatInr } from '../common/money.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export type TransactionBody = z.output<typeof transactionSchema>;
 export const TRANSACTION_INCLUDE = {
   party: { select: { id: true, name: true, type: true } },
+  /** Paid out of this staff/worker party's petty cash. */
+  chargedTo: { select: { id: true, name: true, type: true } },
   items: true,
   account: { select: { id: true, name: true } },
   project: { select: { id: true, name: true } },
@@ -52,6 +55,7 @@ export class TransactionsService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly attachments: AttachmentsService,
     private readonly approvals: ApprovalsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {
@@ -98,6 +102,8 @@ export class TransactionsService implements OnModuleInit {
           receivedLineId: i.receivedLineId,
         })),
       staffPaymentType: t.staffPaymentType,
+      /** Paid out of this staff/worker party's petty cash (no company account moved). */
+      chargedTo: t.chargedTo,
       /** Purchase bill: what is paid against it (approved payments) and what is still due. */
       billPayment: t.type === 'purchase' ? this.billPayment(t) : null,
       /** Payment out: the bills it settles. */
@@ -243,6 +249,8 @@ export class TransactionsService implements OnModuleInit {
     };
     const id = opts.tx ? await write(opts.tx) : await this.prisma.$transaction(write);
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'transaction', entityId: id, action: 'create', changes: { ...body, ...totals } });
+    // Inside an outer transaction the row isn't visible yet: the caller's commit comes first.
+    if (!opts.tx) await this.notifyPettyCash(member, id);
     return id;
   }
 
@@ -336,6 +344,65 @@ export class TransactionsService implements OnModuleInit {
     await tx.transaction.update({ where: { id }, data: { approvalStatus: status } });
   }
 
+  /**
+   * Petty cash notifications, after the entry is saved:
+   * - money given to a staff/worker party linked to a login: that person is told;
+   * - money spent out of someone's petty cash: admins are told (and the holder, when someone else entered it).
+   * Never throws.
+   */
+  private async notifyPettyCash(member: MemberContext, id: string) {
+    try {
+      const t = await this.prisma.transaction.findUnique({
+        where: { id },
+        select: {
+          type: true,
+          total: true,
+          notes: true,
+          approvalStatus: true,
+          staffPaymentType: true,
+          project: { select: { name: true } },
+          party: { select: { name: true, memberId: true } },
+          chargedTo: { select: { name: true, memberId: true } },
+        },
+      });
+      if (!t) return;
+      const by = (await userNames(this.prisma, [member.userId])).get(member.userId) ?? 'Someone';
+      const where = t.project?.name ?? 'Office';
+      const pending = t.approvalStatus === 'pending' ? ' (awaiting approval)' : '';
+      const amount = formatInr(num(t.total)!);
+      const link = `/c/${member.companyId}/finance/my-petty-cash`;
+
+      if (t.type === 'payment_out' && t.staffPaymentType === 'petty_cash' && t.party?.memberId && t.party.memberId !== member.id) {
+        await this.notifications.notify(member.companyId, [t.party.memberId], {
+          type: 'petty_cash_given',
+          title: `${amount} petty cash given to you${pending}`,
+          body: `From ${by} · ${where}${t.notes ? ` · ${t.notes}` : ''}`,
+          link,
+        });
+      }
+      if (t.chargedTo) {
+        const what = t.type === 'payment_out' ? `paid ${t.party?.name ?? 'someone'}` : 'spent';
+        const admins = (await this.notifications.admins(member.companyId)).filter((m) => m !== member.id && m !== t.chargedTo!.memberId);
+        await this.notifications.notify(member.companyId, admins, {
+          type: 'petty_cash_spent',
+          title: `${t.chargedTo.name} ${what} ${amount} from petty cash${pending}`,
+          body: `${TRANSACTION_TYPE_LABELS[t.type]} · ${where}${t.notes ? ` · ${t.notes}` : ''}`,
+          link: `/c/${member.companyId}/finance/transactions?open=${id}`,
+        });
+        if (t.chargedTo.memberId && t.chargedTo.memberId !== member.id) {
+          await this.notifications.notify(member.companyId, [t.chargedTo.memberId], {
+            type: 'petty_cash_spent',
+            title: `${amount} charged to your petty cash${pending}`,
+            body: `${TRANSACTION_TYPE_LABELS[t.type]} entered by ${by} · ${where}`,
+            link,
+          });
+        }
+      }
+    } catch {
+      // A failed notification must not fail the save.
+    }
+  }
+
   private async linkParty(tx: Prisma.TransactionClient, projectId: string | null, partyId: string | null) {
     if (!projectId || !partyId) return;
     await tx.projectParty.upsert({ where: { projectId_partyId: { projectId, partyId } }, create: { projectId, partyId }, update: {} });
@@ -349,6 +416,9 @@ export class TransactionsService implements OnModuleInit {
       costCodeId: body.costCodeId,
       accountId: body.accountId,
       staffPaymentType: body.staffPaymentType,
+      chargedToPartyId: body.chargedToPartyId,
+      // Paid out of someone's petty cash: no company bank or cash account moves.
+      ...(body.chargedToPartyId ? { accountId: null } : {}),
       paymentMode: body.paymentMode,
       reference: body.reference,
       notes: body.notes,
@@ -375,6 +445,15 @@ export class TransactionsService implements OnModuleInit {
     }
     if (body.accountId && !(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('accountId', 'Pick a valid account');
+    }
+    if (body.chargedToPartyId) {
+      const holder = await this.prisma.party.findFirst({
+        where: { id: body.chargedToPartyId, companyId: member.companyId, deletedAt: null },
+        select: { type: true, memberId: true },
+      });
+      if (!holder || !STAFF_PARTY_TYPES.includes(holder.type)) throw bad('chargedToPartyId', 'Pick a staff member or worker who holds petty cash');
+      // Someone who can't see Finance may only spend their own petty cash.
+      if (!hasPermission(member, 'finance', 'view') && holder.memberId !== member.id) throw bad('chargedToPartyId', 'You can only spend your own petty cash');
     }
     return party?.type ?? null;
   }

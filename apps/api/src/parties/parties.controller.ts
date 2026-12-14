@@ -14,6 +14,7 @@ import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { partyMemberId } from '../common/staff-link.js';
 
 const uuid = { schema: z.uuid() };
 const listQuery = z.object({ type: z.enum(PARTY_TYPES).optional(), search: z.string().trim().max(100).optional() });
@@ -38,14 +39,15 @@ export class PartiesController {
         ...(q.search ? { name: { contains: q.search, mode: 'insensitive' } } : {}),
       },
       orderBy: { name: 'asc' },
-      select: { id: true, type: true, name: true, phone: true, email: true, gstin: true, address: true },
+      select: { id: true, type: true, name: true, phone: true, email: true, gstin: true, address: true, openingBalance: true, memberId: true },
     });
   }
 
   @Post('parties')
   @RequirePermission('finance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: partySchema }) body: z.output<typeof partySchema>) {
-    const party = await this.prisma.party.create({ data: { ...body, companyId: member.companyId, createdById: member.userId } });
+    const memberId = await partyMemberId(this.prisma, member.companyId, body);
+    const party = await this.prisma.party.create({ data: { ...body, memberId, companyId: member.companyId, createdById: member.userId } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: party.id, action: 'create', changes: body });
     return party;
   }
@@ -58,7 +60,8 @@ export class PartiesController {
     @Body({ schema: partySchema }) body: z.output<typeof partySchema>,
   ) {
     await this.findParty(member, partyId);
-    const party = await this.prisma.party.update({ where: { id: partyId }, data: body });
+    const memberId = await partyMemberId(this.prisma, member.companyId, body);
+    const party = await this.prisma.party.update({ where: { id: partyId }, data: { ...body, memberId } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: partyId, action: 'update', changes: body });
     return party;
   }
