@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { companyTransactionSchema, financeTransactionQuerySchema, SYSTEM_TRANSACTION_TYPES, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userNames } from '../common/names.js';
+import { nextPaymentNumber } from '../common/numbering.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { seenBy } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
 import { openBillsQuerySchema, transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
@@ -36,7 +38,7 @@ export class FinanceTransactionsController {
     return {
       AND: [
         this.finance.transactionScope(member),
-        transactionFilters(q),
+        transactionFilters(member, q),
         q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
         q.status ? { approvalStatus: q.status } : {},
         q.accountId ? { accountId: q.accountId } : {},
@@ -56,7 +58,7 @@ export class FinanceTransactionsController {
     ]);
     const canView = hasPermission(member, 'finance', 'view');
     return {
-      items: rows.map((r) => ({ ...this.transactions.toDto(r, names), attachmentCount: counts.get(r.id) ?? 0, waitingOn: approvals.get(r.id)?.waitingOn ?? null })),
+      items: rows.map((r) => ({ ...this.transactions.toDto(r, names), ...seenBy(member, r), attachmentCount: counts.get(r.id) ?? 0, waitingOn: approvals.get(r.id)?.waitingOn ?? null })),
       // Totals of the filtered entries (approved only), for finance viewers.
       summary: canView ? await transactionSummary(this.prisma, where) : null,
       ownOnly: !canView,
@@ -83,10 +85,17 @@ export class FinanceTransactionsController {
     return this.transactions.openBills(q.projectId ? { AND: [scope, { projectId: q.projectId }] } : scope, q.partyId, q.excludePaymentId);
   }
 
+  /** The number a new payment gets if it's left as suggested. */
+  @Get('next-number')
+  @RequirePermission('finance', 'create')
+  async nextNumber(@CurrentMember() member: MemberContext) {
+    return { number: await nextPaymentNumber(this.prisma, member.companyId) };
+  }
+
   @Get(':transactionId')
   @RequirePermission('finance', 'create')
   async detail(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
-    return this.transactions.detail({ AND: [this.finance.transactionScope(member), { id: transactionId }] });
+    return this.transactions.detail(member, { AND: [this.finance.transactionScope(member), { id: transactionId }] });
   }
 
   /** An office entry when projectId is empty, otherwise on a project the member can open. */
@@ -118,7 +127,10 @@ export class FinanceTransactionsController {
   }
 
   private async findEditable(member: MemberContext, transactionId: string) {
-    const existing = await this.prisma.transaction.findFirst({ where: { AND: [this.finance.transactionScope(member), { id: transactionId }] } });
+    const existing = await this.prisma.transaction.findFirst({
+      // Without finance "view", only what they entered themselves.
+      where: { AND: [this.finance.transactionScope(member), { id: transactionId }, hasPermission(member, 'finance', 'view') ? {} : { createdById: member.userId }] },
+    });
     if (!existing) throw new NotFoundException('Transaction not found');
     if (isSystem(existing.type as TransactionKind)) throw new BadRequestException('Salary entries are posted by Payroll; change them there');
     await this.transactions.assertNotMaterial(existing);

@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { handleFormError } from "@/lib/forms";
 import { Field, Input, Select } from "@/components/ui/form";
-import { useParties } from "@/features/parties/api";
+import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { useInvalidateAttendance, type Worker } from "./api";
 
@@ -100,7 +100,7 @@ export function WorkerForm({
             <div className="flex gap-2">
               <Select {...p} {...r("partyId")} value={partyId}>
                 <option value="">Direct (no contractor)</option>
-                {contractors.data?.map((c) => (
+                {pickable(contractors.data, partyId).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>

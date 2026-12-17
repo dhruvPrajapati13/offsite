@@ -159,8 +159,10 @@ export class MaterialBillsService {
       if (body.paidAmount > 0) {
         const payment: TransactionBody = {
           type: 'payment_out',
+          number: null,
           date: body.date,
           partyId: body.partyId,
+          otherParty: false,
           costCodeId: body.costCodeId,
           paymentMode: body.paymentMode,
           reference: body.reference,
@@ -180,7 +182,7 @@ export class MaterialBillsService {
       return t.id;
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_bill', entityId: id, action: 'create', changes: body });
-    return this.transactions.detail({ id });
+    return this.transactions.detail(member, { id });
   }
 
   async createReturn(member: MemberContext, projectId: string, body: ReturnBody) {
@@ -242,7 +244,7 @@ export class MaterialBillsService {
       return { t: t.id, e: e.id };
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_return', entityId: id.t, action: 'create', changes: body });
-    return this.transactions.detail({ id: id.t });
+    return this.transactions.detail(member, { id: id.t });
   }
 
   /** Deletes a material purchase bill or return. A bill's received items become unbilled again. */

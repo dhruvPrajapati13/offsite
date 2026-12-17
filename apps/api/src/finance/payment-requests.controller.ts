@@ -28,13 +28,13 @@ import { TransactionsService, type TransactionBody } from '../transactions/trans
 import type { Prisma } from '../generated/prisma/client.js';
 
 const uuid = { schema: z.uuid() };
-const INCLUDE = { project: { select: { id: true, name: true } }, party: { select: { id: true, name: true, type: true } } } as const;
+const INCLUDE = { project: { select: { id: true, name: true } }, party: { select: { id: true, name: true, type: true, role: { select: { name: true } } } } } as const;
 type Row = Prisma.PaymentRequestGetPayload<{ include: typeof INCLUDE }>;
 
 /**
  * The site asks the office for money: raised by anyone who can enter finance, approved through the
  * 'payment_request' rules, then paid by someone with finance "edit", which records a payment out (or an
- * expense when there's no party) from the chosen account.
+ * expense when there's no party, or it's "Others") from the chosen account.
  */
 @Controller('companies/:companyId/finance/payment-requests')
 export class PaymentRequestsController implements OnModuleInit {
@@ -79,6 +79,7 @@ export class PaymentRequestsController implements OnModuleInit {
       status: r.status,
       project: r.project,
       party: r.party,
+      otherParty: r.otherParty,
       costCode: r.costCodeId ? code.get(r.costCodeId) ?? null : null,
       neededBy: isoDate(r.neededBy),
       requestedById: r.requestedById,
@@ -169,8 +170,10 @@ export class PaymentRequestsController implements OnModuleInit {
     }
     const tx: TransactionBody = {
       type: req.partyId ? 'payment_out' : 'expense',
+      number: null,
       date: body.date,
       partyId: req.partyId,
+      otherParty: req.otherParty,
       costCodeId: req.costCodeId,
       accountId: body.accountId,
       paymentMode: body.paymentMode,

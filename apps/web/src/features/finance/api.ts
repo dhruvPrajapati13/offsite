@@ -70,13 +70,17 @@ export interface FinanceOverview {
 export interface CompanyParty {
   id: string;
   type: PartyType;
+  code: string | null;
+  active: boolean;
   name: string;
   phone: string | null;
   email: string | null;
   gstin: string | null;
   address: string | null;
   openingBalance: number;
-  /** Staff and workers: the login linked by mobile number. */
+  /** Staff parties: their role in the company. */
+  role: { id: string; name: string } | null;
+  /** Staff and workers: the login they're linked to. */
   member: { id: string; name: string } | null;
   projectCount: number;
   billed: number;
@@ -103,6 +107,9 @@ export interface LedgerEntry {
   total: number;
   approvalStatus: "approved" | "pending" | "rejected";
   staffPaymentType: StaffPaymentType | null;
+  /** Payments: the payment number. */
+  number: string | null;
+  /** Bills: what is settled. Spending from petty cash: what the cash they were given covers (unpaid: out of their pocket). */
   billStatus: BillPaymentStatus | null;
   paymentMode: string | null;
   createdByName: string | null;
@@ -121,6 +128,7 @@ export interface CompanyLedger {
     id: string;
     name: string;
     type: PartyType;
+    role: { id: string; name: string } | null;
     phone: string | null;
     email: string | null;
     gstin: string | null;
@@ -154,7 +162,9 @@ export interface PaymentRequestRow {
   purpose: string;
   status: PaymentRequestStatus;
   project: { id: string; name: string } | null;
-  party: { id: string; name: string; type: PartyType } | null;
+  party: { id: string; name: string; type: PartyType; role?: { name: string } | null } | null;
+  /** "Others": people not kept as parties. */
+  otherParty: boolean;
   costCode: { id: string; code: string; name: string } | null;
   neededBy: string | null;
   requestedById: string;
@@ -177,7 +187,7 @@ export function useProjectOptions(enabled = true) {
   return useQuery({
     queryKey: ["projects", companyId, "options"],
     queryFn: async () =>
-      (await api<{ items: { id: string; name: string }[] }>(`/companies/${companyId}/projects?pageSize=200`)).items.map((p) => ({ id: p.id, name: p.name })),
+      (await api<{ items: { id: string; name: string; city: string | null }[] }>(`/companies/${companyId}/projects?pageSize=200`)).items.map((p) => ({ id: p.id, name: p.name, city: p.city })),
     enabled,
     staleTime: 60_000,
   });

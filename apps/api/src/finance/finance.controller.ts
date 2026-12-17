@@ -1,9 +1,9 @@
 import { Controller, Get, NotFoundException, Param, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type TransactionKind } from '@offsite/shared';
+import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { POSTED } from '../common/money.js';
+import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
@@ -35,7 +35,7 @@ export class FinanceController {
       this.finance.movements(companyId),
       this.finance.partyTotals(companyId),
       this.prisma.transaction.findMany({
-        where: { companyId, ...POSTED, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
+        where: { companyId, ...POSTED, ...COMPANY_MONEY, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
         select: { date: true, type: true, total: true },
       }),
       this.prisma.paymentRequest.aggregate({ where: { companyId, deletedAt: null, status: 'pending' }, _count: { _all: true }, _sum: { amount: true } }),
@@ -151,7 +151,7 @@ export class FinanceController {
       this.prisma.party.findMany({
         where: { companyId, deletedAt: null },
         orderBy: { name: 'asc' },
-        include: { member: { select: { id: true, user: { select: { name: true } } } } },
+        include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } }, department: { select: { name: true } } },
       }),
       this.finance.partyTotals(companyId),
       this.prisma.projectParty.groupBy({ by: ['partyId'], where: { project: { companyId, deletedAt: null } }, _count: { _all: true } }),
@@ -162,6 +162,10 @@ export class FinanceController {
       return {
         id: p.id,
         type: p.type,
+        code: p.code,
+        active: p.active,
+        role: p.role,
+        department: p.department?.name ?? null,
         name: p.name,
         phone: p.phone,
         email: p.email,
@@ -183,7 +187,7 @@ export class FinanceController {
   private async buildLedger(member: MemberContext, partyId: string, opts: { own?: boolean } = {}) {
     const party = await this.prisma.party.findFirst({
       where: { id: partyId, companyId: member.companyId, deletedAt: null, ...(opts.own ? { memberId: member.id } : {}) },
-      include: { member: { select: { id: true, user: { select: { name: true } } } } },
+      include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } } },
     });
     if (!party) throw new NotFoundException('Party not found');
     const rows = await this.prisma.transaction.findMany({
@@ -222,8 +226,8 @@ export class FinanceController {
       const category = ledgerCategory(t.type as TransactionKind, spentByParty);
       const title = spentByParty
         ? t.type === 'payment_out'
-          ? `${party.name} → ${t.party?.name ?? '—'}`
-          : t.party ? `Site expense · ${t.party.name}` : 'Site expense'
+          ? `${party.name} → ${partyDisplayName(t) ?? '—'}`
+          : partyDisplayName(t) ? `Site expense · ${partyDisplayName(t)}` : 'Site expense'
         : t.type === 'payment_out'
           ? `${t.chargedTo ? t.chargedTo.name : by} → ${party.name}`
           : t.type === 'payment_in'
@@ -244,11 +248,24 @@ export class FinanceController {
         effect,
         approvalStatus: t.approvalStatus,
         staffPaymentType: t.staffPaymentType,
+        number: t.number,
         billStatus: t.billPayment?.status ?? null,
         paymentMode: t.paymentMode,
         createdByName: t.createdByName,
       };
     });
+
+    // What they spent, oldest first, is covered by the petty cash they were given. Anything past it came out of
+    // their own pocket and is still unpaid.
+    if (staffType) {
+      const spends: { billStatus: BillPaymentStatus | null; total: number }[] = entries.filter((e, i) => rows[i].chargedToPartyId === partyId && e.approvalStatus === 'approved');
+      let left = Math.max(0, round2(opening + staff.given - staff.returned));
+      for (const entry of spends.reverse()) {
+        const covered = Math.min(left, entry.total);
+        left = round2(left - covered);
+        entry.billStatus = billPaymentStatus(entry.total, covered);
+      }
+    }
 
     const tabs = LEDGER_CATEGORIES.map((key) => {
       const list = entries.filter((e) => e.category === key);
@@ -260,6 +277,7 @@ export class FinanceController {
         id: party.id,
         name: party.name,
         type: party.type,
+        role: party.role,
         phone: party.phone,
         email: party.email,
         gstin: party.gstin,

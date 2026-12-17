@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
-import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
@@ -17,6 +17,7 @@ import { useProjectOptions } from "@/features/finance/api";
 import {
   amountTone,
   BILL_STATUS_TONE,
+  shownType,
   transactionQuery,
   txBase,
   TYPE_TONE,
@@ -80,7 +81,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       {data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Stat label="Money in" value={data.summary.moneyIn} tone="text-emerald-700" />
-          <Stat label="Money out" value={data.summary.moneyOut} hint={company ? "Payments, expenses and salaries" : "Payments out + expenses"} />
+          <Stat label="Money out" value={data.summary.moneyOut} hint="Petty cash counts when given, not when spent" />
           <Stat label="Net" value={data.summary.net} tone={data.summary.net >= 0 ? "text-money-in" : "text-red-700"} />
           <Stat label="Purchases" value={data.summary.purchases} hint={`Input GST ${formatINRShort(data.summary.inputGst)}`} />
           <Stat
@@ -152,8 +153,13 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         </div>
       </div>
 
-      {data?.ownOnly && <p className="text-xs text-muted">You can see the entries you added.</p>}
-      {data?.summary && <p className="-mt-2 text-xs text-muted">Totals count approved entries only.</p>}
+      {data?.ownOnly && <p className="text-xs text-muted">You can see the entries you added and the money given to you.</p>}
+      {data?.summary && (
+        <p className="-mt-2 text-xs text-muted">
+          Totals count approved entries only.
+          {data.items.some((t) => t.myType) && " They are the company’s totals: money given to you shows as Payment in below, and counts there as Money out."}
+        </p>
+      )}
 
       <Card>
         {list.isLoading ? (
@@ -199,16 +205,26 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                     <td className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(t.date)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={TYPE_TONE[t.type]}>{t.isMaterial && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[t.type]}</Badge>
+                        <Badge tone={TYPE_TONE[shownType(t)]}>{t.isMaterial && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[shownType(t)]}</Badge>
                         <ApprovalBadge status={t.approvalStatus} waitingOn={t.waitingOn} />
                       </div>
                     </td>
                     {company && (
                       <td className="hidden max-w-48 truncate px-4 py-2.5 lg:table-cell">{t.project?.name ?? <span className="text-muted">Company (office)</span>}</td>
                     )}
-                    <td className="max-w-56 truncate px-4 py-2.5">{t.party?.name ?? <span className="text-muted">{t.notes ?? "—"}</span>}</td>
-                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">{t.reference ?? "—"}</td>
-                    <td className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(t.type))}>
+                    <td className="max-w-56 truncate px-4 py-2.5">
+                      {(t.myType ? t.createdByName ?? "Company (office)" : t.party?.name) ?? (
+                        <>
+                          {t.otherParty && OTHER_PARTY_LABEL}
+                          <span className="text-muted">{t.otherParty ? t.notes && ` · ${t.notes}` : t.notes ?? "—"}</span>
+                        </>
+                      )}
+                    </td>
+                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">
+                      {t.number ?? t.reference ?? "—"}
+                      {t.number && t.reference && <span className="block text-xs">{t.reference}</span>}
+                    </td>
+                    <td className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(shownType(t)))}>
                       {formatINR(t.total, true)}
                       {t.billPayment && t.approvalStatus !== "rejected" ? (
                         <Badge tone={BILL_STATUS_TONE[t.billPayment.status]} className="mt-1 block w-fit ml-auto">
@@ -252,7 +268,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
           setPayOut({
             billId: bill.id,
             partyId: bill.party!.id,
-            projectId: bill.project?.id,
+            projectId: bill.project?.id ?? null,
             amount: bill.billPayment?.balanceDue ?? bill.total,
             billIds: [bill.id],
             notes: `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}${bill.reference ? ` ${bill.reference}` : ""}`,

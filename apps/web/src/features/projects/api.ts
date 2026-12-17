@@ -55,6 +55,7 @@ export function useProject(projectId: string) {
   return useQuery({
     queryKey: ["projects", companyId, "detail", projectId],
     queryFn: () => api<ProjectDetail>(`/companies/${companyId}/projects/${projectId}`),
+    enabled: !!projectId,
   });
 }
 

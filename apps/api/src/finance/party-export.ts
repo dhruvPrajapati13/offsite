@@ -1,12 +1,16 @@
 import ExcelJS from 'exceljs';
-import { PARTY_STATUS_LABELS, PARTY_TYPE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type PartyStatus, type PartyType, type StaffPaymentType, type TransactionKind } from '@offsite/shared';
+import { BILL_PAYMENT_STATUS_LABELS, PARTY_STATUS_LABELS, partyTypeLabel, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type PartyStatus, type PartyType, type StaffPaymentType, type TransactionKind } from '@offsite/shared';
 
 const MONEY = '#,##,##0.00';
 const APPROVAL_LABELS: Record<string, string> = { approved: 'Approved', pending: 'Pending approval', rejected: 'Rejected' };
 
 interface PartyRow {
+  code: string | null;
+  active: boolean;
+  department: string | null;
   name: string;
   type: PartyType;
+  role: { name: string } | null;
   phone: string | null;
   gstin: string | null;
   member: { name: string } | null;
@@ -24,8 +28,10 @@ export async function partiesWorkbook(rows: PartyRow[]) {
   wb.creator = 'Offsite';
   const ws = wb.addWorksheet('Parties');
   ws.columns = [
+    { header: 'Party ID', key: 'code', width: 10 },
     { header: 'Party', key: 'name', width: 34 },
     { header: 'Type', key: 'type', width: 18 },
+    { header: 'Department', key: 'department', width: 18 },
     { header: 'Phone', key: 'phone', width: 16 },
     { header: 'GSTIN', key: 'gstin', width: 18 },
     { header: 'Linked login', key: 'member', width: 22 },
@@ -35,12 +41,15 @@ export async function partiesWorkbook(rows: PartyRow[]) {
     { header: 'Spent from petty cash (₹)', key: 'spent', width: 16, style: { numFmt: MONEY } },
     { header: 'Balance (₹)', key: 'balance', width: 16, style: { numFmt: MONEY } },
     { header: 'Status', key: 'status', width: 18 },
+    { header: 'Active', key: 'active', width: 10 },
   ];
   ws.getRow(1).font = { bold: true };
   for (const p of rows) {
     ws.addRow({
+      code: p.code,
       name: p.name,
-      type: PARTY_TYPE_LABELS[p.type],
+      type: partyTypeLabel(p),
+      department: p.department,
       phone: p.phone,
       gstin: p.gstin,
       member: p.member?.name ?? null,
@@ -50,6 +59,7 @@ export async function partiesWorkbook(rows: PartyRow[]) {
       spent: p.spent,
       balance: Math.abs(p.balance),
       status: PARTY_STATUS_LABELS[p.status],
+      active: p.active ? 'Yes' : 'No',
     });
   }
   ws.views = [{ state: 'frozen', ySplit: 1 }];
@@ -57,7 +67,7 @@ export async function partiesWorkbook(rows: PartyRow[]) {
 }
 
 interface Ledger {
-  party: { name: string; type: PartyType; openingBalance: number };
+  party: { name: string; type: PartyType; role: { name: string } | null; openingBalance: number };
   balance: number;
   status: PartyStatus;
   staff: { pettyCash: number; salary: number } | null;
@@ -71,6 +81,8 @@ interface Ledger {
     total: number;
     approvalStatus: string;
     staffPaymentType: StaffPaymentType | null;
+    number: string | null;
+    billStatus: BillPaymentStatus | null;
   }[];
 }
 
@@ -80,10 +92,10 @@ export async function ledgerWorkbook(l: Ledger) {
   wb.creator = 'Offsite';
   const ws = wb.addWorksheet('Ledger');
   ws.addRow([`${l.party.name} — ledger`]).font = { bold: true, size: 14 };
-  ws.addRow([`${PARTY_TYPE_LABELS[l.party.type]} · ${PARTY_STATUS_LABELS[l.status]} ₹${Math.abs(l.balance).toLocaleString('en-IN')} · Opening ₹${l.party.openingBalance.toLocaleString('en-IN')}`]);
+  ws.addRow([`${partyTypeLabel(l.party)} · ${PARTY_STATUS_LABELS[l.status]} ₹${Math.abs(l.balance).toLocaleString('en-IN')} · Opening ₹${l.party.openingBalance.toLocaleString('en-IN')}`]);
   if (l.staff) ws.addRow([`Petty cash balance ₹${l.staff.pettyCash.toLocaleString('en-IN')} · Salary balance ₹${l.staff.salary.toLocaleString('en-IN')}`]);
   ws.addRow([]);
-  const header = ws.addRow(['Date', 'Entry', 'Type', 'Project', 'Reference', 'Notes', 'Amount (₹)', 'Status']);
+  const header = ws.addRow(['Date', 'Entry', 'Type', 'Project', 'Reference', 'Notes', 'Amount (₹)', 'Status', 'Payment no.', 'Paid']);
   header.font = { bold: true };
   for (const e of l.entries) {
     ws.addRow([
@@ -95,6 +107,8 @@ export async function ledgerWorkbook(l: Ledger) {
       e.notes,
       e.total,
       APPROVAL_LABELS[e.approvalStatus] ?? e.approvalStatus,
+      e.number,
+      e.billStatus ? BILL_PAYMENT_STATUS_LABELS[e.billStatus] : null,
     ]);
   }
   ws.getColumn(1).width = 12;
@@ -107,5 +121,7 @@ export async function ledgerWorkbook(l: Ledger) {
   ws.getColumn(7).width = 14;
   ws.getColumn(7).numFmt = MONEY;
   ws.getColumn(8).width = 16;
+  ws.getColumn(9).width = 14;
+  ws.getColumn(10).width = 12;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -2,10 +2,12 @@ import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from
 import {
   billPaymentStatus,
   computeTransactionTotals,
+  partyDisplayName,
   round2,
   GST_TYPES,
   ITEMISED_TYPES,
   MATERIAL_TRANSACTION_TYPES,
+  NUMBERED_TYPES,
   STAFF_PARTY_TYPES,
   TRANSACTION_TYPE_LABELS,
   type PartyType,
@@ -16,16 +18,18 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
+import { claimPaymentNumber } from '../common/numbering.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { NotificationsService } from '../approvals/notifications.service.js';
 import { formatInr } from '../common/money.js';
+import { seenBy } from '../common/own-transactions.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export type TransactionBody = z.output<typeof transactionSchema>;
 export const TRANSACTION_INCLUDE = {
-  party: { select: { id: true, name: true, type: true } },
+  party: { select: { id: true, name: true, type: true, memberId: true, role: { select: { name: true } } } },
   /** Paid out of this staff/worker party's petty cash. */
   chargedTo: { select: { id: true, name: true, type: true } },
   items: true,
@@ -70,9 +74,13 @@ export class TransactionsService implements OnModuleInit {
     return {
       id: t.id,
       type: t.type,
+      /** Payments in and out: the payment number. */
+      number: t.number,
       date: isoDate(t.date),
       project: t.project,
       party: t.party,
+      /** "Others": people not kept as parties. */
+      otherParty: t.otherParty,
       account: t.account,
       costCodeId: t.costCodeId,
       paymentMode: t.paymentMode,
@@ -213,7 +221,7 @@ export class TransactionsService implements OnModuleInit {
     await tx.billSettlement.createMany({ data: settlements.map((x) => ({ paymentId: payment.id, billId: x.billId, amount: x.amount })) });
   }
 
-  async detail(where: Prisma.TransactionWhereInput) {
+  async detail(member: MemberContext, where: Prisma.TransactionWhereInput) {
     const t = await this.prisma.transaction.findFirst({ where, include: TRANSACTION_INCLUDE });
     if (!t) throw new NotFoundException('Transaction not found');
     const [names, files, approval] = await Promise.all([
@@ -221,7 +229,7 @@ export class TransactionsService implements OnModuleInit {
       this.attachments.listFor('transaction', [t.id]),
       this.approvals.latestFor('transaction', [t.id]),
     ]);
-    return { ...this.toDto(t, names), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null };
+    return { ...this.toDto(t, names), ...seenBy(member, t), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null };
   }
 
   /**
@@ -236,6 +244,7 @@ export class TransactionsService implements OnModuleInit {
         data: {
           companyId: member.companyId,
           projectId,
+          number: NUMBERED_TYPES.includes(body.type) ? await claimPaymentNumber(tx, member.companyId, body.number) : null,
           ...this.fields(body, totals),
           createdById: member.userId,
           items: { create: this.items(body, totals) },
@@ -254,7 +263,7 @@ export class TransactionsService implements OnModuleInit {
     return id;
   }
 
-  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null }, body: TransactionBody) {
+  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null; number: string | null }, body: TransactionBody) {
     if (existing.type !== body.type) throw new BadRequestException('The type of a transaction can’t be changed');
     body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
     const totals = computeTransactionTotals(body);
@@ -262,7 +271,10 @@ export class TransactionsService implements OnModuleInit {
     const projectId = existing.projectId;
     await this.prisma.$transaction(async (tx) => {
       await tx.transactionItem.deleteMany({ where: { transactionId } });
-      await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), items: { create: this.items(body, totals) } } });
+      // Left empty, the payment keeps the number it has.
+      const renumber = NUMBERED_TYPES.includes(body.type) && (!existing.number || (!!body.number && body.number !== existing.number));
+      const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId) } : {};
+      await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), ...number, items: { create: this.items(body, totals) } } });
       await this.linkParty(tx, projectId, body.partyId);
       await this.writeSettlements(tx, member, { id: transactionId, projectId, partyId: body.partyId }, body.type === 'payment_out' ? body.settlements : []);
       // attachmentIds is the full list to keep: drop the others, claim the new ones.
@@ -328,13 +340,14 @@ export class TransactionsService implements OnModuleInit {
 
   private async submit(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, body: TransactionBody, total: number) {
     const party = body.partyId ? await tx.party.findUnique({ where: { id: body.partyId }, select: { name: true } }) : null;
+    const name = partyDisplayName({ party, otherParty: body.otherParty });
     const status = await this.approvals.submit(
       {
         companyId: member.companyId,
         docType: 'transaction',
         docId: id,
         projectId,
-        title: `${TRANSACTION_TYPE_LABELS[body.type]} ${formatInr(total)}${party ? ` · ${party.name}` : ''}`,
+        title: `${TRANSACTION_TYPE_LABELS[body.type]} ${formatInr(total)}${name ? ` · ${name}` : ''}`,
         amount: total,
         link: projectId ? `/c/${member.companyId}/p/${projectId}/transaction?open=${id}` : `/c/${member.companyId}/finance/transactions?open=${id}`,
         requestedBy: member,
@@ -360,6 +373,7 @@ export class TransactionsService implements OnModuleInit {
           notes: true,
           approvalStatus: true,
           staffPaymentType: true,
+          otherParty: true,
           project: { select: { name: true } },
           party: { select: { name: true, memberId: true } },
           chargedTo: { select: { name: true, memberId: true } },
@@ -381,7 +395,7 @@ export class TransactionsService implements OnModuleInit {
         });
       }
       if (t.chargedTo) {
-        const what = t.type === 'payment_out' ? `paid ${t.party?.name ?? 'someone'}` : 'spent';
+        const what = t.type === 'payment_out' ? `paid ${partyDisplayName(t) ?? 'someone'}` : 'spent';
         const admins = (await this.notifications.admins(member.companyId)).filter((m) => m !== member.id && m !== t.chargedTo!.memberId);
         await this.notifications.notify(member.companyId, admins, {
           type: 'petty_cash_spent',
@@ -413,6 +427,7 @@ export class TransactionsService implements OnModuleInit {
       type: body.type,
       date: body.date,
       partyId: body.partyId,
+      otherParty: body.otherParty,
       costCodeId: body.costCodeId,
       accountId: body.accountId,
       staffPaymentType: body.staffPaymentType,

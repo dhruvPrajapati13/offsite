@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { normalizePhone, STAFF_PARTY_TYPES, type PartyType } from '@offsite/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -18,9 +19,15 @@ export async function memberIdForPhone(db: Db, companyId: string, phone: string 
   return members.find((m) => normalizePhone(m.user.phone) === wanted)?.id ?? null;
 }
 
-/** The member a party should be linked to: only staff and workers are linked. */
-export async function partyMemberId(db: Db, companyId: string, party: { type: PartyType; phone: string | null }) {
-  return STAFF_PARTY_TYPES.includes(party.type) ? memberIdForPhone(db, companyId, party.phone) : null;
+/** The member a party should be linked to (only staff and workers are): the one picked, or else by mobile number. */
+export async function partyMemberId(db: Db, companyId: string, party: { type: PartyType; phone: string | null; memberId: string | null }) {
+  if (!STAFF_PARTY_TYPES.includes(party.type)) return null;
+  if (!party.memberId) return memberIdForPhone(db, companyId, party.phone);
+  if (!(await db.companyMember.count({ where: { id: party.memberId, companyId, status: 'active' } }))) {
+    const message = 'Pick a current team member';
+    throw new BadRequestException({ message, errors: [{ path: 'memberId', message }] });
+  }
+  return party.memberId;
 }
 
 /** After a member joins (or comes back) with a mobile number: links the staff and worker parties with that number. */

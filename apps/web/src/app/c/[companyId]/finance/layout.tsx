@@ -10,11 +10,11 @@ import { Card, EmptyState, PageHeader } from "@/components/ui/misc";
 
 /** Sections, and whether members who can only enter money (finance "create", e.g. site engineers) see them. */
 const TABS = [
-  { slug: "", label: "Overview", createOnly: false },
-  { slug: "transactions", label: "Transactions", createOnly: true },
+  { slug: "parties", label: "Party", createOnly: false },
+  { slug: "transactions", label: "Transaction", createOnly: true },
   { slug: "payment-requests", label: "Payment requests", createOnly: true },
-  { slug: "parties", label: "Parties", createOnly: false },
-  { slug: "accounts", label: "Bank & cash", createOnly: false },
+  { slug: "accounts", label: "Accounts", createOnly: false },
+  { slug: "overview", label: "Overview", createOnly: false },
 ];
 const MY_PETTY_CASH = "my-petty-cash";
 
@@ -47,8 +47,8 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
           ...TABS.filter((t) => canView || (canCreate && t.createOnly)),
           ...(holdsPettyCash || onMyPettyCash ? [{ slug: MY_PETTY_CASH, label: "My petty cash", createOnly: true }] : []),
         ].map((t) => {
-          const href = t.slug ? `${base}/${t.slug}` : base;
-          const active = t.slug ? pathname.startsWith(href) : pathname === base;
+          const href = `${base}/${t.slug}`;
+          const active = pathname.startsWith(href);
           return (
             <Link
               key={t.slug}

@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { FilesService } from './files.service.js';
 
-export type AttachmentOwner = 'task_progress' | 'transaction' | 'payment_request' | 'leave_request' | 'material_request' | 'material_entry';
+export type AttachmentOwner = 'task_progress' | 'transaction' | 'payment_request' | 'leave_request' | 'material_request' | 'material_entry' | 'party_aadhaar' | 'party_pan';
 type Tx = Pick<PrismaService, 'fileObject'>;
 
 /**
@@ -37,6 +37,16 @@ export class AttachmentsService {
       data: { ownerType: owner.type, ownerId: owner.id },
     });
     if (res.count !== unique.length) throw new BadRequestException('An attachment is missing or already used; upload it again');
+  }
+
+  /** Makes a saved record's files exactly `ids`: drops the others and claims the new ones. */
+  async sync(ids: string[], ctx: { companyId: string; projectId: string | null; userId: string }, owner: { type: AttachmentOwner; id: string }, tx: Tx = this.prisma) {
+    const current = await tx.fileObject.findMany({ where: { ownerType: owner.type, ownerId: owner.id, deletedAt: null }, select: { id: true } });
+    const keep = new Set(ids);
+    const dropped = current.filter((f) => !keep.has(f.id)).map((f) => f.id);
+    if (dropped.length) await tx.fileObject.updateMany({ where: { id: { in: dropped } }, data: { deletedAt: new Date() } });
+    const known = new Set(current.map((f) => f.id));
+    await this.claim(ids.filter((id) => !known.has(id)), ctx, owner, tx);
   }
 
   /** Attachments grouped by owner id. */

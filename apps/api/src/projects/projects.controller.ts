@@ -28,7 +28,7 @@ import {
   type ProjectListItem,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { POSTED } from '../common/money.js';
+import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -77,7 +77,7 @@ export class ProjectsController {
       showMoney && projectIds.length
         ? await this.prisma.transaction.groupBy({
             by: ['projectId', 'type'],
-            where: { projectId: { in: projectIds }, ...POSTED, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
+            where: { projectId: { in: projectIds }, ...POSTED, ...COMPANY_MONEY, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
             _sum: { total: true },
           })
         : [];

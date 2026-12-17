@@ -34,16 +34,20 @@ export const amount = (min: number, max: number, label = 'a number') =>
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // ---------- Parties ----------
+/** Front and back of a card. */
+const identityFileIds = z.array(z.uuid()).max(2, 'Attach up to 2 files').default([]);
 export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor', 'staff', 'worker'] as const;
 export type PartyType = (typeof PARTY_TYPES)[number];
 export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   client: 'Client',
-  vendor: 'Vendor',
-  subcontractor: 'Subcontractor',
+  vendor: 'Material supplier',
+  subcontractor: 'Contractor',
   labour_contractor: 'Labour contractor',
   staff: 'Staff',
   worker: 'Worker',
 };
+/** What a party is, for display: a staff party with a company role (Site Engineer, HR, ...) shows the role. */
+export const partyTypeLabel = (p: { type: PartyType; role?: { name: string } | null }) => p.role?.name ?? PARTY_TYPE_LABELS[p.type];
 /** Parties paid petty cash or salary: a payment in or out with them says which. */
 export const STAFF_PARTY_TYPES: readonly PartyType[] = ['staff', 'worker'];
 export const STAFF_PAYMENT_TYPES = ['petty_cash', 'salary'] as const;
@@ -53,6 +57,28 @@ export const STAFF_PAYMENT_TYPE_LABELS: Record<StaffPaymentType, string> = { pet
 export const partySchema = z.object({
   type: z.enum(PARTY_TYPES, 'Pick a party type'),
   name: trimmed(150).min(2, 'Enter a name'),
+  /** Party ID. Empty: the next number in the company (or, when editing, the one it has). */
+  code: optionalText(20),
+  departmentId: optionalId,
+  joiningDate: optionalDate,
+  aadhaar: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((v, ctx) => {
+      const digits = (v ?? '').replace(/[\s-]/g, '');
+      if (digits && !/^\d{12}$/.test(digits)) {
+        ctx.addIssue({ code: 'custom', message: 'Aadhaar has 12 digits' });
+        return z.NEVER;
+      }
+      return digits || null;
+    }),
+  pan: z
+    .union([z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN looks like ABCDE1234F'), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => v || null),
+  /** Scans of the Aadhaar and PAN cards (uploaded first, like other attachments). */
+  aadhaarFileIds: identityFileIds,
+  panFileIds: identityFileIds,
   phone: optionalText(30),
   email: z.union([z.email('Enter a valid email'), z.literal(''), z.null()]).optional().transform((v) => v || null),
   gstin: z
@@ -60,6 +86,10 @@ export const partySchema = z.object({
     .optional()
     .transform((v) => v || null),
   address: optionalText(500),
+  /** Staff only: their role in the company (one of the roles in Settings). */
+  roleId: optionalId,
+  /** Staff and workers: the team member (login) they are. When empty, matched by mobile number. */
+  memberId: optionalId,
   /**
    * Balance brought forward, same sign as the computed balance: positive = they owe the company
    * (for suppliers, staff and workers: advance paid), negative = the company owes them.
@@ -105,6 +135,7 @@ export function normalizePhone(phone: string | null | undefined): string | null 
   return digits.length >= 10 ? digits.slice(-10) : null;
 }
 
+export const partyActiveSchema = z.object({ active: z.boolean() });
 export const projectPartySchema = z.object({ partyId: z.uuid('Pick a party') });
 
 // ---------- Transactions ----------
@@ -136,10 +167,23 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
 export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expense', 'salary', 'salary_advance'];
 /** Money that came into a bank/cash account. */
 export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
+/** Payments carry a payment number (PAY-1, PAY-2, ...). */
+export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out'];
+export const PAYMENT_NUMBER_PREFIX = 'PAY-';
 /** Bills carry line items; the others are a single amount. */
 export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice'];
 /** Types that must name a party. */
 export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice'];
+/** Types that can be with "Others": people not kept as parties, e.g. one-day workers. Bills always name a party. */
+export const OTHER_PARTY_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'expense'];
+export const OTHER_PARTY_LABEL = 'Others';
+/**
+ * How an entry counts as cost. A payment out to Others is an expense: no bill can ever follow it, so it would
+ * otherwise never be counted. Payments to a party are left as they are: their bills are the cost.
+ */
+export const costKind = <T extends string>(t: { type: T; otherParty: boolean }): T | 'expense' => (t.type === 'payment_out' && t.otherParty ? 'expense' : t.type);
+/** The party's name, "Others", or null when the entry has no party. */
+export const partyDisplayName = (t: { party?: { name: string } | null; otherParty?: boolean }) => t.party?.name ?? (t.otherParty ? OTHER_PARTY_LABEL : null);
 /** Types that can be paid out of the petty cash a staff or worker party holds. */
 export const PETTY_CASH_SPEND_TYPES: readonly TransactionType[] = ['expense', 'payment_out'];
 /** Types where GST applies. */
@@ -164,8 +208,12 @@ export const transactionItemSchema = z.object({
 
 const transactionFields = {
   type: z.enum(TRANSACTION_TYPES),
+  /** Payment number (payments in and out). Empty: the next one (or, when editing, the one it has). */
+  number: optionalText(30),
   date: requiredDate,
   partyId: optionalId,
+  /** "Others" instead of a party: no name, and no balance is kept. */
+  otherParty: z.boolean().default(false),
   costCodeId: optionalId,
   paymentMode: z.union([z.enum(PAYMENT_MODES), z.literal(''), z.null()]).optional().transform((v) => v || null),
   reference: optionalText(60),
@@ -192,6 +240,7 @@ function checkTransaction(
   t: {
     type: TransactionType;
     partyId: string | null;
+    otherParty: boolean;
     chargedToPartyId?: string | null;
     items: unknown[];
     amount?: number | string | null;
@@ -200,7 +249,11 @@ function checkTransaction(
   },
   ctx: z.RefinementCtx,
 ) {
-  if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId) {
+  if (t.otherParty && !OTHER_PARTY_TYPES.includes(t.type)) {
+    ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'A bill needs a named party, not Others' });
+  } else if (t.otherParty && t.partyId) {
+    ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'Pick a party or Others, not both' });
+  } else if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId && !t.otherParty) {
     ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'Pick a party' });
   }
   if (t.chargedToPartyId) {

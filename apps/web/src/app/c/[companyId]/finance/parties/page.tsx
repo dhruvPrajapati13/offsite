@@ -1,21 +1,23 @@
 "use client";
 
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Download, Link2, Pencil, Plus, Search, Users } from "lucide-react";
+import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Download, Link2, Pencil, Plus, Search, UserRound, Users } from "lucide-react";
 import {
   BILL_PAYMENT_STATUS_LABELS,
   PARTY_STATUSES,
   PARTY_STATUS_LABELS,
   PARTY_TYPES,
   PARTY_TYPE_LABELS,
+  partyTypeLabel,
   STAFF_PARTY_TYPES,
   STAFF_PAYMENT_TYPE_LABELS,
   type PartyStatus,
   type PartyType,
   type TransactionType,
 } from "@offsite/shared";
-import { downloadFile } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -24,7 +26,7 @@ import { Input, Select } from "@/components/ui/form";
 import { Avatar, Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 import { PartyFormDrawer } from "@/features/parties/party-form";
-import type { Party } from "@/features/parties/api";
+import { useInvalidateParties, type Party } from "@/features/parties/api";
 import { useCompanyLedger, useCompanyParties, type CompanyParty, type LedgerCategory, type LedgerEntry } from "@/features/finance/api";
 import { TransactionDetailDrawer } from "@/features/transactions/transaction-detail";
 import { TransactionFormDrawer, type PaymentPrefill } from "@/features/transactions/transaction-form";
@@ -77,20 +79,28 @@ function Parties() {
   const canCreate = usePermission("finance", "create");
   const canEdit = usePermission("finance", "edit");
   const q = useCompanyParties();
-  const [type, setType] = useState<PartyType | "">("");
+  /** A party type, or "role:<id>" for staff with that role. */
+  const [type, setType] = useState("");
   const [status, setStatus] = useState<PartyStatus | "">("");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<{ party?: Party } | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The open party is in the address (?party_id=…), so its ledger can be linked to and Back returns to the list.
+  const router = useRouter();
+  const pathname = usePathname();
+  const selectedId = useSearchParams().get("party_id");
+  const setSelectedId = (id: string | null) => router.push(id ? `${pathname}?party_id=${id}` : pathname, { scroll: false });
+  const [activity, setActivity] = useState<"active" | "inactive" | "all">("active");
+  const invalidate = useInvalidateParties();
   const [exporting, setExporting] = useState(false);
 
   const all = useMemo(() => q.data ?? [], [q.data]);
+  const roles = useMemo(() => [...new Map(all.flatMap((p) => (p.role ? [[p.role.id, p.role] as const] : []))).values()].sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();
     const digits = s.replace(/\D/g, "");
     const matches = (p: CompanyParty) => !s || p.name.toLowerCase().includes(s) || (digits.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(digits));
-    return all.filter((p) => (!type || p.type === type) && (!status || p.status === status) && matches(p));
-  }, [all, type, status, search]);
+    return all.filter((p) => (activity === "all" || p.active === (activity === "active")) && (!type || p.type === type || `role:${p.role?.id}` === type) && (!status || p.status === status) && matches(p));
+  }, [all, activity, type, status, search]);
   const totals = useMemo(() => {
     const t: Record<PartyStatus, number> = { advance_paid: 0, to_pay: 0, to_receive: 0, advance_received: 0, settled: 0 };
     for (const p of all) t[p.status] += Math.abs(p.balance);
@@ -109,6 +119,16 @@ function Parties() {
     }
   }
 
+  async function setActive(p: CompanyParty, active: boolean) {
+    try {
+      await api(`/companies/${companyId}/parties/${p.id}/active`, { method: "PATCH", body: { active } });
+      await invalidate();
+      toast.success(active ? `${p.name} is active again` : `${p.name} marked inactive`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   const toPartyForm = (p: CompanyParty): Party => ({ ...p, openingBalance: p.openingBalance, memberId: p.member?.id ?? null });
 
   const narrow = !!selected;
@@ -118,22 +138,38 @@ function Parties() {
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
         <Input className={cn("pl-8", narrow ? "w-full" : "w-60")} placeholder="Search parties" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search parties" />
       </div>
-      <Select className={narrow ? "w-full" : "w-40"} value={status} onChange={(e) => setStatus(e.target.value as PartyStatus | "")} aria-label="Payment status">
-        <option value="">Any status</option>
+      <Select className={narrow ? "w-full" : "w-40"} value={status} onChange={(e) => setStatus(e.target.value as PartyStatus | "")} aria-label="Payment type">
+        <option value="">Payment type</option>
         {PARTY_STATUSES.map((s) => (
           <option key={s} value={s}>
             {PARTY_STATUS_LABELS[s]}
           </option>
         ))}
       </Select>
-      <Select className={narrow ? "w-full" : "w-44"} value={type} onChange={(e) => setType(e.target.value as PartyType | "")} aria-label="Party type">
-        <option value="">All party types</option>
+      <Select className={narrow ? "w-full" : "w-44"} value={type} onChange={(e) => setType(e.target.value)} aria-label="Party type">
+        <option value="">Party type</option>
         {PARTY_TYPES.map((t) => (
           <option key={t} value={t}>
             {PARTY_TYPE_LABELS[t]}
           </option>
         ))}
+        {roles.length > 0 && (
+          <optgroup label="Team roles">
+            {roles.map((r) => (
+              <option key={r.id} value={`role:${r.id}`}>
+                {r.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </Select>
+      {!narrow && (
+        <Select className="w-32" value={activity} onChange={(e) => setActivity(e.target.value as typeof activity)} aria-label="Active or inactive">
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="all">All</option>
+        </Select>
+      )}
       {(type || status || search) && (
         <Button
           variant="ghost"
@@ -223,7 +259,7 @@ function Parties() {
                       <Avatar name={p.name} color={TYPE_COLOR[p.type]} size="sm" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{p.name}</span>
-                        <span className="block text-xs text-muted">{PARTY_TYPE_LABELS[p.type]}</span>
+                        <span className="block text-xs text-muted">{partyTypeLabel(p)}</span>
                       </span>
                       <span className={cn("num whitespace-nowrap text-xs font-medium", balanceTone(p.status))}>{p.status === "settled" ? "—" : formatINR(Math.abs(p.balance))}</span>
                     </button>
@@ -234,6 +270,7 @@ function Parties() {
             </Card>
           </div>
           <LedgerPanel
+            key={selected.id}
             party={selected}
             onBack={() => setSelectedId(null)}
             onEdit={canEdit ? () => setForm({ party: toPartyForm(selected) }) : undefined}
@@ -250,9 +287,9 @@ function Parties() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
-                    <th className="px-4 py-2.5 font-medium">Party</th>
+                    <th className="px-4 py-2.5 font-medium">Party details</th>
                     <th className="px-4 py-2.5 font-medium">Type</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Balance</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Balance (₹)</th>
                     <th className="px-4 py-2.5 font-medium">Status</th>
                     <th className="w-12" />
                   </tr>
@@ -270,7 +307,10 @@ function Parties() {
                         <div className="flex items-center gap-3">
                           <Avatar name={p.name} color={TYPE_COLOR[p.type]} />
                           <div className="min-w-0">
-                            <p className="truncate font-medium">{p.name}</p>
+                            <p className="truncate font-medium">
+                              {p.name}
+                              {!p.active && <span className="ml-1.5 text-xs font-normal text-muted">(inactive)</span>}
+                            </p>
                             <p className="flex items-center gap-1 truncate text-xs text-muted">
                               {p.phone ?? (p.gstin ? `GSTIN ${p.gstin}` : "")}
                               {p.member && (
@@ -284,7 +324,7 @@ function Parties() {
                         </div>
                       </td>
                       <td className="px-4 py-2.5">
-                        <Badge tone={TYPE_TONE[p.type]}>{PARTY_TYPE_LABELS[p.type]}</Badge>
+                        <Badge tone={TYPE_TONE[p.type]}>{partyTypeLabel(p)}</Badge>
                       </td>
                       <td className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(Math.abs(p.balance), true)}</td>
                       <td className="px-4 py-2.5">
@@ -295,6 +335,7 @@ function Parties() {
                           items={[
                             { label: "Open ledger", onClick: () => setSelectedId(p.id) },
                             { label: "Edit party", onClick: () => setForm({ party: toPartyForm(p) }), hidden: !canEdit },
+                            { label: p.active ? "Mark inactive" : "Mark active", onClick: () => setActive(p, !p.active), hidden: !canEdit },
                           ]}
                         />
                       </td>
@@ -316,24 +357,25 @@ function balanceTone(status: PartyStatus) {
   return status === "to_pay" || status === "to_receive" ? "text-red-700" : status === "settled" ? "text-muted" : "text-emerald-700";
 }
 
-/** Which entries a party's ledger offers to add, by party type. */
-function actionsFor(type: PartyType): { label: string; type: TransactionType; tone: "in" | "out" | "neutral"; pettyCash?: boolean }[] {
-  if (type === "client")
-    return [
-      { label: "Payment in", type: "payment_in", tone: "in" },
-      { label: "Sales invoice", type: "sales_invoice", tone: "neutral" },
-    ];
-  if (STAFF_PARTY_TYPES.includes(type))
-    return [
-      { label: "Payment in", type: "payment_in", tone: "in" },
-      { label: "Payment out", type: "payment_out", tone: "out" },
-      { label: "Site expense", type: "expense", tone: "neutral", pettyCash: true },
-    ];
-  return [
-    { label: "Payment out", type: "payment_out", tone: "out" },
-    { label: "Purchase bill", type: "purchase", tone: "neutral" },
-    { label: "Expense", type: "expense", tone: "neutral" },
-  ];
+interface LedgerAction {
+  label: string;
+  type: TransactionType;
+  tone: "in" | "out" | "neutral";
+  pettyCash?: boolean;
+}
+
+/** Which entries a party's ledger offers to add: payments both ways for everyone, then what fits the party type. */
+function actionsFor(type: PartyType): LedgerAction[] {
+  const extra: LedgerAction[] =
+    type === "client"
+      ? [{ label: "Sales invoice", type: "sales_invoice", tone: "neutral" }]
+      : STAFF_PARTY_TYPES.includes(type)
+        ? [{ label: "Site expense", type: "expense", tone: "neutral", pettyCash: true }]
+        : [
+            { label: "Purchase bill", type: "purchase", tone: "neutral" },
+            { label: "Expense", type: "expense", tone: "neutral" },
+          ];
+  return [{ label: "Payment in", type: "payment_in", tone: "in" }, { label: "Payment out", type: "payment_out", tone: "out" }, ...extra];
 }
 
 function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: () => void; onEdit?: () => void }) {
@@ -341,7 +383,9 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
   const canCreate = usePermission("finance", "create");
   const q = useCompanyLedger(party.id);
   const data = q.data;
-  const [tab, setTab] = useState<LedgerCategory | "all">("all");
+  // Opens on the first tab with entries, like a passbook; the person icon shows everything together.
+  const [picked, setTab] = useState<LedgerCategory | "all" | null>(null);
+  const tab = picked ?? data?.tabs[0]?.key ?? "all";
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
   const [adding, setAdding] = useState<{ type: TransactionType; prefill: PaymentPrefill } | null>(null);
@@ -373,7 +417,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold tracking-[-0.01em]">{party.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-            <Badge tone={TYPE_TONE[party.type]}>{PARTY_TYPE_LABELS[party.type]}</Badge>
+            <Badge tone={TYPE_TONE[party.type]}>{partyTypeLabel(party)}</Badge>
             {party.phone && <span>{party.phone}</span>}
             {staff &&
               (party.member ? (
@@ -381,7 +425,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
                   <Link2 className="h-3 w-3" aria-hidden /> Linked to {party.member.name}&rsquo;s login
                 </span>
               ) : (
-                <span title="Give this party the same mobile number as a team member's login to link them">Not linked to a login</span>
+                <span title="Edit the party and pick its role and team member, or give it the same mobile number as their login">Not linked to a login</span>
               ))}
           </div>
         </div>
@@ -428,7 +472,17 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
 
           {data.tabs.length > 0 && (
             <div className="flex gap-1 overflow-x-auto border-b border-line px-3" role="tablist" aria-label="Ledger sections">
-              <LedgerTab active={activeTab === "all"} onClick={() => setTab("all")} label="All" sub={`${data.entries.length} entries`} />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "all"}
+                aria-label="All entries"
+                title={`All ${data.entries.length} entries`}
+                onClick={() => setTab("all")}
+                className={cn("-mb-px border-b-2 px-3 transition-colors", activeTab === "all" ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-text")}
+              >
+                <UserRound className="h-5 w-5" aria-hidden />
+              </button>
               {data.tabs.map((t) => (
                 <LedgerTab key={t.key} active={activeTab === t.key} onClick={() => setTab(t.key)} label={t.label} sub={formatINR(t.total, true)} />
               ))}
@@ -457,11 +511,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
               key={a.label}
               variant={a.tone === "neutral" ? "secondary" : "primary"}
               className={cn(a.tone === "in" && "bg-emerald-600 hover:bg-emerald-700", a.tone === "out" && "bg-red-600 hover:bg-red-700")}
-              onClick={() => {
-                // Start on the project of the party's latest entry: that's where the next one usually goes.
-                const projectId = data?.entries.find((e) => e.project)?.project?.id;
-                setAdding({ type: a.type, prefill: a.pettyCash ? { chargedToPartyId: party.id, projectId } : { partyId: party.id, projectId } });
-              }}
+              onClick={() => setAdding({ type: a.type, prefill: a.pettyCash ? { chargedToPartyId: party.id } : { partyId: party.id } })}
             >
               {a.tone === "out" ? "−" : "+"} {a.label}
             </Button>
@@ -484,7 +534,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
             type: "payment_out",
             prefill: {
               partyId: bill.party!.id,
-              projectId: bill.project?.id,
+              projectId: bill.project?.id ?? null,
               amount: bill.billPayment?.balanceDue ?? bill.total,
               billIds: [bill.id],
               notes: `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}${bill.reference ? ` ${bill.reference}` : ""}`,
@@ -522,7 +572,7 @@ function LedgerRow({ entry: e, onOpen }: { entry: LedgerEntry; onOpen: () => voi
     e.approvalStatus === "pending"
       ? { text: "Pending approval", className: "text-amber-700" }
       : e.billStatus
-        ? { text: BILL_PAYMENT_STATUS_LABELS[e.billStatus], className: e.billStatus === "paid" ? "text-emerald-700" : "text-red-700" }
+        ? { text: BILL_PAYMENT_STATUS_LABELS[e.billStatus], className: e.billStatus === "paid" ? "text-emerald-700" : e.billStatus === "partly_paid" ? "text-amber-700" : "text-red-700" }
         : e.staffPaymentType
           ? { text: STAFF_PAYMENT_TYPE_LABELS[e.staffPaymentType], className: "text-muted" }
           : null;
@@ -537,7 +587,7 @@ function LedgerRow({ entry: e, onOpen }: { entry: LedgerEntry; onOpen: () => voi
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs text-muted">{e.project?.name ?? "Company (office)"}</span>
           <span className="block truncate font-medium">{e.title}</span>
-          {(e.notes || e.reference) && <span className="block truncate text-xs text-muted">{[e.reference, e.notes].filter(Boolean).join(" · ")}</span>}
+          {(e.number || e.notes || e.reference) && <span className="block truncate text-xs text-muted">{[e.number, e.reference, e.notes].filter(Boolean).join(" · ")}</span>}
         </span>
         <span className="shrink-0 text-right">
           <span className={cn("num block font-medium", e.approvalStatus === "pending" && "text-muted")}>{formatINR(e.total, true)}</span>

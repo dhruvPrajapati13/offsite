@@ -5,7 +5,9 @@ import {
   isoDay,
   MONEY_IN_TYPES,
   MONEY_OUT_TYPES,
+  costKind,
   partyBalanceEffect,
+  partyDisplayName,
   round2,
   TRANSACTION_TYPE_LABELS,
   type ActivityItem,
@@ -15,15 +17,16 @@ import {
   type TransactionKind,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { POSTED, formatInr } from '../common/money.js';
+import { COMPANY_MONEY, isCompanyMoney, POSTED, formatInr } from '../common/money.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
+import { ownEntries, seenBy } from '../common/own-transactions.js';
 import { FilesService } from '../files/files.service.js';
 import { FinanceService } from '../finance/finance.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 const DAY = 86_400_000;
-/** Money that counts as project cost: material bills, site expenses and salary shares. */
+/** Money that counts as project cost: material bills, site expenses (payments out to Others included, see costKind) and salary shares. */
 const EXPENSE_TYPES = ['purchase', 'expense', 'salary'] as const;
 /** Credits against expense (material returns). */
 const EXPENSE_CREDITS = ['material_return'] as const;
@@ -187,15 +190,16 @@ export class DashboardService {
 
   /** Sum of what parties owe the company (receivables) and what it owes them (payables), over approved entries. */
   private async partyBalances(where: Prisma.TransactionWhereInput) {
-    const sums = await this.prisma.transaction.groupBy({
-      by: ['partyId', 'type'],
-      where: { ...where, ...POSTED, partyId: { not: null } },
-      _sum: { total: true },
-    });
+    const [sums, spent] = await Promise.all([
+      this.prisma.transaction.groupBy({ by: ['partyId', 'type'], where: { ...where, ...POSTED, partyId: { not: null } }, _sum: { total: true } }),
+      // Petty cash a party spent is no longer owed by them.
+      this.prisma.transaction.groupBy({ by: ['chargedToPartyId'], where: { ...where, ...POSTED, chargedToPartyId: { not: null } }, _sum: { total: true } }),
+    ]);
     const balance = new Map<string, number>();
     for (const s of sums) {
       balance.set(s.partyId!, (balance.get(s.partyId!) ?? 0) + partyBalanceEffect(s.type as TransactionKind, Number(s._sum.total ?? 0)));
     }
+    for (const s of spent) balance.set(s.chargedToPartyId!, (balance.get(s.chargedToPartyId!) ?? 0) - Number(s._sum.total ?? 0));
     let receivables = 0;
     let payables = 0;
     for (const b of balance.values()) {
@@ -215,7 +219,7 @@ export class DashboardService {
     if (!ids.length) return [];
     const [money, tasks] = await Promise.all([
       canFinance
-        ? this.prisma.transaction.groupBy({ by: ['projectId', 'type'], where: { projectId: { in: ids }, ...POSTED }, _sum: { total: true } })
+        ? this.prisma.transaction.groupBy({ by: ['projectId', 'type', 'otherParty', 'chargedToPartyId'], where: { projectId: { in: ids }, ...POSTED }, _sum: { total: true } })
         : [],
       this.prisma.task.findMany({
         where: { projectId: { in: ids }, deletedAt: null },
@@ -231,9 +235,10 @@ export class DashboardService {
     }
     return projects.map((p) => {
       const rows = money.filter((m) => m.projectId === p.id);
-      const sum = (types: readonly string[]) => round2(rows.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
+      const sum = (types: readonly string[], from = rows) => round2(from.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
+      const cost = (types: readonly string[]) => round2(rows.filter((r) => types.includes(costKind(r))).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
       const budget = p.estimatedBudget === null ? null : Number(p.estimatedBudget);
-      const expense = canFinance ? round2(sum(EXPENSE_TYPES) - sum(EXPENSE_CREDITS)) : null;
+      const expense = canFinance ? round2(cost(EXPENSE_TYPES) - cost(EXPENSE_CREDITS)) : null;
       return {
         id: p.id,
         name: p.name,
@@ -244,7 +249,7 @@ export class DashboardService {
         expense,
         expensePct: expense !== null && budget ? round2((expense / budget) * 100) : null,
         moneyIn: canFinance ? sum(MONEY_IN_TYPES) : null,
-        moneyOut: canFinance ? sum(MONEY_OUT_TYPES) : null,
+        moneyOut: canFinance ? sum(MONEY_OUT_TYPES, rows.filter(isCompanyMoney)) : null,
         delayedTasks: delayed.get(p.id) ?? 0,
       };
     });
@@ -254,7 +259,7 @@ export class DashboardService {
   private async moneyBlock(scope: Prisma.TransactionWhereInput, from: string, to: string, months: string[]) {
     const rows = await this.prisma.transaction.findMany({
       where: { ...scope, ...POSTED, date: { gte: dayDate(from), lte: dayDate(to) } },
-      select: { type: true, total: true, date: true },
+      select: { type: true, otherParty: true, chargedToPartyId: true, total: true, date: true },
     });
     const idx = new Map(months.map((m, i) => [m, i]));
     const zero = () => months.map(() => 0);
@@ -269,9 +274,9 @@ export class DashboardService {
       const total = Number(r.total);
       const type = r.type as TransactionKind;
       if (MONEY_IN_TYPES.includes(type)) inn[i] += total;
-      if (MONEY_OUT_TYPES.includes(type)) out[i] += total;
+      if (MONEY_OUT_TYPES.includes(type) && isCompanyMoney(r)) out[i] += total;
       if (type === 'purchase') purchases[i] += total;
-      if (type === 'expense') expenses[i] += total;
+      if (costKind(r) === 'expense') expenses[i] += total;
       if (type === 'salary') salaries[i] += total;
     }
     const cumulative = (arr: number[]) => {
@@ -358,7 +363,7 @@ export class DashboardService {
     const txWhere: Prisma.TransactionWhereInput | null = can.canFinance
       ? { companyId: c, deletedAt: null, OR: [{ projectId: null }, { projectId: onProjects }] }
       : canCreateMoney
-        ? { companyId: c, deletedAt: null, createdById: member.userId, OR: [{ projectId: null }, { projectId: onProjects }] }
+        ? { companyId: c, deletedAt: null, AND: [ownEntries(member), { OR: [{ projectId: null }, { projectId: onProjects }] }] }
         : null;
     const visibleDocs = [
       ...(can.canFinance ? (['transaction', 'payment_request'] as const) : []),
@@ -372,7 +377,7 @@ export class DashboardService {
             where: txWhere,
             orderBy: { createdAt: 'desc' },
             take,
-            include: { party: { select: { name: true } }, project: { select: { name: true } } },
+            include: { party: { select: { name: true, memberId: true } }, project: { select: { name: true } } },
           })
         : [],
       this.prisma.approvalRequest.findMany({
@@ -412,16 +417,20 @@ export class DashboardService {
     const base = `/c/${c}`;
 
     const items: ActivityItem[] = [
-      ...txs.map((t) => ({
-        id: `tx-${t.id}`,
-        kind: 'transaction' as const,
-        title: `${TRANSACTION_TYPE_LABELS[t.type]} ${formatInr(Number(t.total))}`,
-        detail: t.party?.name ?? t.notes ?? null,
-        actor: t.createdById ? user.get(t.createdById) ?? null : null,
-        projectName: t.project?.name ?? null,
-        at: t.createdAt.toISOString(),
-        link: t.projectId ? `${base}/p/${t.projectId}/transaction?open=${t.id}` : `${base}/finance/transactions?open=${t.id}`,
-      })),
+      ...txs.map((t) => {
+        const { myType } = seenBy(member, t);
+        return {
+          id: `tx-${t.id}`,
+          kind: 'transaction' as const,
+          title: `${TRANSACTION_TYPE_LABELS[myType ?? t.type]} ${formatInr(Number(t.total))}`,
+          // A payment to this member: their own name says nothing; the actor is who gave it.
+          detail: (myType ? null : partyDisplayName(t)) ?? t.notes ?? null,
+          actor: t.createdById ? user.get(t.createdById) ?? null : null,
+          projectName: t.project?.name ?? null,
+          at: t.createdAt.toISOString(),
+          link: t.projectId ? `${base}/p/${t.projectId}/transaction?open=${t.id}` : `${base}/finance/transactions?open=${t.id}`,
+        };
+      }),
       ...approvals.map((a) => ({
         id: `ap-${a.id}`,
         kind: 'approval' as const,
@@ -472,22 +481,25 @@ export class DashboardService {
   private async projectFinancial(member: MemberContext, project: { id: string; startDate: Date | null; estimatedBudget: Prisma.Decimal | null }, today: string) {
     const where = { projectId: project.id, ...POSTED };
     const [byType, byCode, parties, first, codes] = await Promise.all([
-      this.prisma.transaction.groupBy({ by: ['type'], where, _sum: { total: true } }),
-      this.prisma.transaction.groupBy({ by: ['costCodeId', 'type'], where: { ...where, type: { in: [...EXPENSE_TYPES, ...EXPENSE_CREDITS] } }, _sum: { total: true } }),
+      this.prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where, _sum: { total: true } }),
+      this.prisma.transaction.groupBy({ by: ['costCodeId', 'type', 'otherParty'], where: { ...where, type: { in: [...EXPENSE_TYPES, ...EXPENSE_CREDITS, 'payment_out'] } }, _sum: { total: true } }),
       this.partyBalances({ companyId: member.companyId, projectId: project.id }),
       this.prisma.transaction.findFirst({ where, orderBy: { date: 'asc' }, select: { date: true } }),
       this.prisma.costCode.findMany({ where: { companyId: member.companyId } }),
     ]);
-    const get = (types: readonly string[]) => round2(byType.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
+    const get = (types: readonly string[], from = byType) => round2(from.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
     const moneyIn = get(MONEY_IN_TYPES);
-    const moneyOut = get(MONEY_OUT_TYPES);
-    const expense = round2(get(EXPENSE_TYPES) - get(EXPENSE_CREDITS));
+    const moneyOut = get(MONEY_OUT_TYPES, byType.filter(isCompanyMoney));
+    const cost = (types: readonly string[]) => round2(byType.filter((r) => types.includes(costKind(r))).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
+    const expense = round2(cost(EXPENSE_TYPES) - cost(EXPENSE_CREDITS));
     const budget = project.estimatedBudget === null ? null : Number(project.estimatedBudget);
 
     // Cost codes; salaries carry none, so they get their own line, and uncoded bills/expenses another.
     const code = new Map(codes.map((c) => [c.id, c]));
     const lines = new Map<string, { code: string; name: string; amount: number }>();
     for (const r of byCode) {
+      // Payments to a party settle bills already counted.
+      if (costKind(r) === 'payment_out') continue;
       const key = r.type === 'salary' ? 'salary' : r.costCodeId ?? 'none';
       const c = r.costCodeId ? code.get(r.costCodeId) : null;
       const line = lines.get(key) ?? {
@@ -504,7 +516,7 @@ export class DashboardService {
     const startMonth = [first?.date, project.startDate].filter(Boolean).map((d) => monthOf(d!)).sort()[0] ?? today.slice(0, 7);
     const months = monthsBetween(startMonth > today.slice(0, 7) ? today.slice(0, 7) : startMonth, today).slice(-12);
     const rows = await this.prisma.transaction.findMany({
-      where: { ...where, date: { gte: dayDate(`${months[0]}-01`) }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
+      where: { ...where, ...COMPANY_MONEY, date: { gte: dayDate(`${months[0]}-01`) }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
       select: { type: true, total: true, date: true },
     });
     const idx = new Map(months.map((m, i) => [m, i]));

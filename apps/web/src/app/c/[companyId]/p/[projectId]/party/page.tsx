@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Users } from "lucide-react";
-import { PARTY_TYPES, PARTY_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type PartyType, type TransactionType } from "@offsite/shared";
+import { PARTY_TYPES, PARTY_TYPE_LABELS, partyTypeLabel, TRANSACTION_TYPE_LABELS, type PartyType, type TransactionType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
-import { useInvalidateParties, useParties, usePartyLedger, useProjectParties, type Party, type ProjectParty } from "@/features/parties/api";
+import { pickable, useInvalidateParties, useParties, usePartyLedger, useProjectParties, type Party, type ProjectParty } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
 const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral" | "green"> = {
@@ -124,7 +124,7 @@ export default function PartyTab() {
                     <td className="px-4 py-2.5">
                       <p className="font-medium">{p.name}</p>
                       <Badge tone={TYPE_TONE[p.type]} className="mt-0.5">
-                        {PARTY_TYPE_LABELS[p.type]}
+                        {partyTypeLabel(p)}
                       </Badge>
                     </td>
                     <td className="hidden px-4 py-2.5 text-muted md:table-cell">{p.phone ?? "—"}</td>
@@ -172,7 +172,7 @@ export default function PartyTab() {
       <PartyFormDrawer
         open={creating}
         onClose={() => setCreating(false)}
-        defaultType={type || "vendor"}
+        defaultType={type || undefined}
         onSaved={async (p) => {
           try {
             await link(p.id);
@@ -255,7 +255,7 @@ function AddPartyDialog({
   const all = useParties();
   const [partyId, setPartyId] = useState("");
   const [saving, setSaving] = useState(false);
-  const available = (all.data ?? []).filter((p) => !linkedIds.has(p.id));
+  const available = pickable(all.data).filter((p) => !linkedIds.has(p.id));
 
   async function save() {
     if (!partyId) return;
@@ -307,6 +307,7 @@ function AddPartyDialog({
                       {group.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}
+                          {x.role ? ` (${x.role.name})` : ""}
                         </option>
                       ))}
                     </optgroup>

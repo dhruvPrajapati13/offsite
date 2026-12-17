@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS } from '@offsite/shared';
+import { partyDisplayName, partyTypeLabel, PAYMENT_MODE_LABELS, TRANSACTION_TYPE_LABELS } from '@offsite/shared';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { num } from '../common/assert.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -10,7 +10,7 @@ const APPROVAL_LABELS = { approved: 'Approved', pending: 'Pending approval', rej
 export async function transactionsWorkbook(prisma: PrismaService, companyId: string, where: Prisma.TransactionWhereInput) {
   const rows = await prisma.transaction.findMany({
     where,
-    include: { party: { select: { name: true, type: true } }, project: { select: { name: true } }, account: { select: { name: true } } },
+    include: { party: { select: { name: true, type: true, role: { select: { name: true } } } }, project: { select: { name: true } }, account: { select: { name: true } } },
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
   });
   const costCodes = new Map((await prisma.costCode.findMany({ where: { companyId } })).map((c) => [c.id, `${c.code} ${c.name}`]));
@@ -19,6 +19,7 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
   ws.columns = [
     { header: 'Date', key: 'date', width: 12 },
     { header: 'Type', key: 'type', width: 16 },
+    { header: 'Payment no.', key: 'number', width: 14 },
     { header: 'Project', key: 'project', width: 26 },
     { header: 'Party', key: 'party', width: 28 },
     { header: 'Party type', key: 'partyType', width: 18 },
@@ -39,9 +40,10 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
     ws.addRow({
       date: t.date,
       type: TRANSACTION_TYPE_LABELS[t.type],
+      number: t.number,
       project: t.project?.name ?? 'Company (office)',
-      party: t.party?.name,
-      partyType: t.party ? PARTY_TYPE_LABELS[t.party.type] : '',
+      party: partyDisplayName(t),
+      partyType: t.party ? partyTypeLabel(t.party) : '',
       costCode: t.costCodeId ? costCodes.get(t.costCodeId) : '',
       account: t.account?.name,
       reference: t.reference,

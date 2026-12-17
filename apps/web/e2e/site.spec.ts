@@ -29,11 +29,12 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await tab("Party");
   await page.getByRole("button", { name: "Add party" }).click();
   await page.getByRole("button", { name: "New party" }).click();
-  const partyForm = page.getByRole("dialog", { name: "New party" });
-  await partyForm.getByLabel("Type").selectOption("vendor");
-  await partyForm.getByLabel("Name").fill("Shree Cement Traders");
+  const partyForm = page.getByRole("dialog", { name: "Add party", exact: true });
+  await partyForm.getByLabel("Party type").selectOption("vendor");
+  await partyForm.getByLabel("Party name").fill("Shree Cement Traders");
+  await partyForm.getByRole("button", { name: /More details/ }).click();
   await partyForm.getByLabel("GSTIN").fill("23ABCDE1234F1Z5");
-  await partyForm.getByRole("button", { name: "Add party", exact: true }).click();
+  await partyForm.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("cell", { name: /Shree Cement Traders/ }).first()).toBeVisible();
 
   // Transactions: a purchase bill at 18% GST splits into 9% CGST + 9% SGST.

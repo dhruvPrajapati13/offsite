@@ -75,9 +75,9 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByRole("button", { name: /^Next/ }).click();
   const grn = page.getByRole("dialog", { name: "Material received" });
   await grn.getByLabel("Party").selectOption({ label: "+ Create party…" });
-  const party = page.getByRole("dialog", { name: "New party" });
-  await party.getByLabel("Name").fill("Shree Ganesh Hardware");
-  await party.getByRole("button", { name: "Add party", exact: true }).click();
+  const party = page.getByRole("dialog", { name: "Add party" });
+  await party.getByLabel("Party name").fill("Shree Ganesh Hardware");
+  await party.getByRole("button", { name: "Save" }).click();
   await grn.getByRole("textbox", { name: "Quantity" }).fill("400");
   await grn.getByRole("button", { name: "Add delivery challan" }).click();
   await grn.getByLabel("Delivery challan", { exact: true }).fill("DC-7781");
@@ -142,7 +142,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByRole("button", { name: /Unbilled material items/ }).click();
   await page.getByRole("button", { name: /Shree Ganesh Hardware/ }).click();
   await page.getByRole("checkbox", { name: /Select all/ }).check();
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   const bill = page.getByRole("dialog", { name: "Material purchase" });
   await bill.getByLabel("Unit rate (₹)").fill("335");
   await bill.getByLabel("Tax %").selectOption("18");
@@ -159,7 +159,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await expect(billView.getByText("Unpaid")).toBeVisible();
   await expect(billView.getByText("Balance due")).toBeVisible();
   await billView.getByRole("button", { name: "Payment out" }).click();
-  const payout = page.getByRole("dialog", { name: "New payment out" });
+  const payout = page.getByRole("dialog", { name: "Payment out" });
   await expect(payout.getByLabel(/Amount/)).toHaveValue("158120");
   await expect(payout.getByText("₹1,58,120.00 settles bills")).toBeVisible();
   // A part payment shows the bill's due cut down.
@@ -183,16 +183,17 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
     await expect(page.getByRole("menuitem", { name: /Payment out/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
   await page.getByRole("menuitem", { name: /Payment out/ }).click();
-  const staffPay = page.getByRole("dialog", { name: "New payment out" });
+  const staffPay = page.getByRole("dialog", { name: "Payment out" });
   await staffPay.getByRole("button", { name: "New party" }).click();
-  const newParty = page.getByRole("dialog", { name: "New party" });
-  await newParty.getByLabel("Type").selectOption("staff");
-  await newParty.getByLabel("Name").fill("Sumit");
-  await newParty.getByRole("button", { name: "Add party" }).click();
+  const newParty = page.getByRole("dialog", { name: "Add party" });
+  await newParty.getByLabel("Party type").selectOption("staff");
+  await newParty.getByLabel("Party name").fill("Sumit");
+  await newParty.getByRole("button", { name: "Save" }).click();
   await expect(staffPay.getByRole("radio", { name: "Petty cash" })).toBeChecked();
   await expect(staffPay.getByRole("radio", { name: "Salary" })).toBeVisible();
   await expect(staffPay.getByText("Settle bills")).toHaveCount(0);
   await staffPay.getByLabel(/Amount/).fill("500");
+  await staffPay.getByRole("radio", { name: "Cash", exact: true }).check();
   await shot(page, "mat-06d-petty-cash");
   await staffPay.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Payment out saved")).toBeVisible();

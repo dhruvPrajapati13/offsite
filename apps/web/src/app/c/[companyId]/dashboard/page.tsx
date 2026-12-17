@@ -137,7 +137,7 @@ function Kpis({ kpis: k, companyId }: { kpis: CompanyDashboard["kpis"]; companyI
                 {formatINRShort(k.netCash!)}
               </p>
             </div>
-            <Link href={`${base}/finance`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50">
+            <Link href={`${base}/finance/overview`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50">
               Finance <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
             </Link>
           </div>

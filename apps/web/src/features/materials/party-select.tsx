@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { partyTypeLabel } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { Select } from "@/components/ui/form";
-import { useParties } from "@/features/parties/api";
+import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
 /** Vendor picker with "+ Create party". Vendors are listed first. */
@@ -24,7 +25,7 @@ export function PartySelect({
   // Creating a party needs Finance "create" (same as the Party tab).
   const canCreate = usePermission("finance", "create");
   const [creating, setCreating] = useState(false);
-  const sorted = [...(parties.data ?? [])].sort((a, b) => (a.type === "vendor" ? 0 : 1) - (b.type === "vendor" ? 0 : 1) || a.name.localeCompare(b.name));
+  const sorted = pickable(parties.data, value).sort((a, b) => (a.type === "vendor" ? 0 : 1) - (b.type === "vendor" ? 0 : 1) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-1">
       <Select
@@ -40,7 +41,7 @@ export function PartySelect({
         {sorted.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
-            {p.type !== "vendor" ? ` (${p.type.replace("_", " ")})` : ""}
+            {p.type !== "vendor" ? ` (${partyTypeLabel(p)})` : ""}
           </option>
         ))}
         {canCreate && <option value="__new">+ Create party…</option>}

@@ -44,6 +44,16 @@ export class RolesController {
     }));
   }
 
+  /** Names only, for pickers (a staff party's role). Any member can read them. */
+  @Get('options')
+  options(@CurrentMember() member: MemberContext) {
+    return this.prisma.role.findMany({
+      where: { companyId: member.companyId },
+      orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
+      select: { id: true, name: true },
+    });
+  }
+
   @Post()
   @RequirePermission('settings', 'edit')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: roleSchema }) body: z.output<typeof roleSchema>) {

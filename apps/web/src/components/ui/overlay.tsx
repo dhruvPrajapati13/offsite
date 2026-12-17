@@ -43,6 +43,7 @@ export function Drawer({
   description,
   children,
   footer,
+  headerActions,
   width = "max-w-xl",
 }: {
   open: boolean;
@@ -51,12 +52,14 @@ export function Drawer({
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Cancel and Save at the top right instead of in a footer; the close button moves to the left. */
+  headerActions?: ReactNode;
   width?: string;
 }) {
   useEscape(open, onClose);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+    if (open) panel.current?.querySelector<HTMLElement>("input:not([readonly]), select, textarea")?.focus();
   }, [open]);
   if (!open || typeof document === "undefined") return null;
   return createPortal(
@@ -69,14 +72,23 @@ export function Drawer({
         aria-label={title}
         className={cn("drawer-enter relative flex h-full w-full flex-col bg-white shadow-[-24px_0_48px_-12px_rgb(10_16_28/0.25)]", width)}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
-          <div>
+        <header className={cn("flex justify-between gap-4 border-b border-line px-6", headerActions ? "items-center py-3.5" : "items-start py-5")}>
+          {headerActions && (
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="-ml-2 shrink-0">
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+          <div className={cn(headerActions && "min-w-0 flex-1")}>
             <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-text">{title}</h2>
-            {description && <p className="mt-1 text-[13px] text-muted">{description}</p>}
+            {description && <p className={cn("text-[13px] text-muted", headerActions ? "mt-0.5 truncate" : "mt-1")}>{description}</p>}
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="-mr-2 -mt-1">
-            <X className="h-4 w-4" />
-          </Button>
+          {headerActions ? (
+            <div className="flex shrink-0 items-center gap-2">{headerActions}</div>
+          ) : (
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="-mr-2 -mt-1">
+              <X className="h-4 w-4" />
+            </Button>
+          )}
         </header>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer && <footer className="flex justify-end gap-2 border-t border-line bg-ink-50/70 px-6 py-3.5">{footer}</footer>}
@@ -92,12 +104,14 @@ export function Dialog({
   title,
   children,
   footer,
+  closeButton,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  closeButton?: boolean;
 }) {
   useEscape(open, onClose);
   if (!open || typeof document === "undefined") return null;
@@ -106,7 +120,14 @@ export function Dialog({
       <div className="fade-enter absolute inset-0 bg-ink-950/45" onClick={onClose} aria-hidden />
       <div role="dialog" aria-modal="true" aria-label={title} className="pop-enter relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-pop ring-1 ring-ink-950/5">
         <div className="px-6 pt-6 pb-5">
-          <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
+            {closeButton && (
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="-mr-2">
+                <X className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
           <div className="mt-2 text-sm text-muted">{children}</div>
         </div>
         {footer && <div className="flex justify-end gap-2 border-t border-line bg-ink-50/70 px-6 py-3.5">{footer}</div>}

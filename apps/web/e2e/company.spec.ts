@@ -30,9 +30,9 @@ test("approval rule, payment request paid from an account, no self-service leave
   await page.getByRole("button", { name: "Add rule", exact: true }).last().click();
   await expect(page.getByText("L1 Project Manager")).toBeVisible();
 
-  // Finance › Bank & cash: an account to pay from.
+  // Finance › Accounts: an account to pay from.
   await go("Finance");
-  await page.getByRole("link", { name: "Bank & cash", exact: true }).click();
+  await page.getByRole("link", { name: "Accounts", exact: true }).click();
   await page.getByRole("button", { name: "Add account" }).first().click();
   const accountForm = page.getByRole("dialog");
   await accountForm.getByLabel("Name").fill("ICICI Current");
@@ -64,7 +64,7 @@ test("approval rule, payment request paid from an account, no self-service leave
   await page.getByRole("button", { name: "Confirm payment" }).click();
   await expect(page.getByText("Paid").first()).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("link", { name: "Bank & cash", exact: true }).click();
+  await page.getByRole("link", { name: "Accounts", exact: true }).click();
   await expect(page.getByText("₹4,75,000.00").first()).toBeVisible();
   await shot(page, "m3-01-accounts");
 

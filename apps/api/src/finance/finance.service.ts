@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, round2, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { POSTED } from '../common/money.js';
+import { ownEntries } from '../common/own-transactions.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -19,7 +20,7 @@ export class FinanceService {
 
   /**
    * Transactions the member may see in company Finance: office entries plus entries on projects they can open.
-   * Members with finance "create" but not "view" see only what they entered.
+   * Members with finance "create" but not "view" see what they entered and their own money (see own-transactions).
    */
   transactionScope(member: MemberContext): Prisma.TransactionWhereInput {
     const base: Prisma.TransactionWhereInput = {
@@ -28,7 +29,7 @@ export class FinanceService {
       OR: [{ projectId: null }, { project: { deletedAt: null, ...projectAccessWhere(member) } }],
     };
     if (hasPermission(member, 'finance', 'view')) return base;
-    return { ...base, createdById: member.userId };
+    return { AND: [base, ownEntries(member)] };
   }
 
   /**

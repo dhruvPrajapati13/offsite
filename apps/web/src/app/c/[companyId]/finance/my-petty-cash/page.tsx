@@ -57,10 +57,10 @@ export default function MyPettyCashPage() {
 
           {canCreate && (
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setAdding({ type: "expense", prefill: { chargedToPartyId: a.party.id, projectId: latestProject(a.entries) } })}>
+              <Button onClick={() => setAdding({ type: "expense", prefill: { chargedToPartyId: a.party.id } })}>
                 <Plus className="h-4 w-4" /> Add site expense
               </Button>
-              <Button variant="secondary" onClick={() => setAdding({ type: "payment_out", prefill: { chargedToPartyId: a.party.id, projectId: latestProject(a.entries) } })}>
+              <Button variant="secondary" onClick={() => setAdding({ type: "payment_out", prefill: { chargedToPartyId: a.party.id } })}>
                 <Plus className="h-4 w-4" /> Pay someone
               </Button>
             </div>
@@ -83,11 +83,6 @@ export default function MyPettyCashPage() {
       {adding && <TransactionFormDrawer scope={COMPANY_SCOPE} type={adding.type} prefill={adding.prefill} onClose={() => setAdding(null)} />}
     </div>
   );
-}
-
-/** The project of the latest entry: where the next expense most likely belongs. */
-function latestProject(entries: LedgerEntry[]) {
-  return entries.find((e) => e.project)?.project?.id;
 }
 
 /** Money in (given to them) shows green; spending shows as a minus. */

@@ -43,13 +43,14 @@ export class MembersController {
   async directory(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.companyMember.findMany({
       where: { companyId: member.companyId, status: 'active' },
-      include: { user: { select: { name: true, email: true } }, role: { select: { name: true, isAdmin: true } } },
+      include: { user: { select: { name: true, email: true } }, role: { select: { id: true, name: true, isAdmin: true } } },
       orderBy: { user: { name: 'asc' } },
     });
     return rows.map((m) => ({
       id: m.id,
       name: m.user.name,
       email: m.user.email,
+      roleId: m.role.id,
       roleName: m.role.name,
       allProjects: m.allProjects || m.role.isAdmin,
     }));
