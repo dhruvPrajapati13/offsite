@@ -37,6 +37,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Badge } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { Drawer } from "@/components/ui/overlay";
+import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { AutoNumberField } from "@/components/common/auto-number-field";
 import { MoreDetails } from "@/components/common/more-details";
 import { useMasters } from "@/features/settings/api";
@@ -46,6 +47,7 @@ import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useAccountOptions, useMyPettyCash, useProjectOptions } from "@/features/finance/api";
 import { ProjectPickerDialog } from "@/features/finance/project-picker";
 import { useProject } from "@/features/projects/api";
+import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 import { NEW_TITLES, txBase, useInvalidateMoney, useNextPaymentNumber, useOpenBills, type OpenBill, type TransactionDetail, type TxScope } from "./api";
 
 /** Party types listed first in the picker for each transaction type. */
@@ -175,6 +177,8 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   // Started from a party: its name shows, with a pencil to pick another.
   const [partyLocked, setPartyLocked] = useState(!!prefill?.partyId);
   const [moreToggled, setMoreToggled] = useState<boolean | null>(null);
+  const canDeleteTx = useCanDeleteTransaction();
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const form = useForm({
     // One schema for both places: a project's tab ignores projectId (the project comes from the URL).
@@ -244,6 +248,13 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const party = partyList.find((p) => p.id === partyId);
   const staffParty = !!party && STAFF_PARTY_TYPES.includes(party.type) && (type === "payment_out" || type === "payment_in");
   const otherParties = partyList.filter((p) => !preferred.includes(p.type));
+  const partyOptions: SearchOption[] = [
+    { value: "", label: PARTY_REQUIRED_TYPES.includes(type) ? "Pick a party" : "No party" },
+    ...(canBeOther ? [{ value: OTHER_PARTY, label: `${OTHER_PARTY_LABEL} (one-day workers etc.)` }] : []),
+    ...(team.data ?? []).map((m) => ({ value: TEAM + m.memberId, label: m.name, hint: m.role, group: settleProject ? "Project team" : "Team" })),
+    ...firstParties.map((pt) => ({ value: pt.id, label: pt.name, hint: pt.role?.name, group: preferred.map((t) => PARTY_TYPE_LABELS[t]).join(" / ") })),
+    ...otherParties.map((pt) => ({ value: pt.id, label: pt.name, hint: partyTypeLabel(pt), group: "Other parties" })),
+  ];
 
   // Expenses and payments out can be paid out of the petty cash a staff member or worker holds.
   // Finance viewers pick anyone's; others (e.g. a site supervisor) only their own, linked by mobile number.
@@ -342,38 +353,16 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
         </div>
       ) : (
         <div className="flex gap-2">
-          <Select {...p} value={otherParty ? OTHER_PARTY : partyId ?? ""} disabled={addingMember} onChange={(e) => (e.target.value.startsWith(TEAM) ? void pickMember(e.target.value.slice(TEAM.length)) : pickParty(e.target.value))} className="flex-1">
-            <option value="">{PARTY_REQUIRED_TYPES.includes(type) ? "Pick a party" : "No party"}</option>
-            {canBeOther && <option value={OTHER_PARTY}>{OTHER_PARTY_LABEL} (one-day workers etc.)</option>}
-            {!!team.data?.length && (
-              <optgroup label={settleProject ? "Project team" : "Team"}>
-                {team.data.map((m) => (
-                  <option key={m.memberId} value={TEAM + m.memberId}>
-                    {m.name} ({m.role})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {firstParties.length > 0 && (
-              <optgroup label={preferred.map((t) => PARTY_TYPE_LABELS[t]).join(" / ")}>
-                {firstParties.map((pt) => (
-                  <option key={pt.id} value={pt.id}>
-                    {pt.name}
-                    {pt.role ? ` (${pt.role.name})` : ""}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {otherParties.length > 0 && (
-              <optgroup label="Other parties">
-                {otherParties.map((pt) => (
-                  <option key={pt.id} value={pt.id}>
-                    {pt.name} ({partyTypeLabel(pt)})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </Select>
+          <SearchSelect
+            {...p}
+            value={otherParty ? OTHER_PARTY : partyId ?? ""}
+            disabled={addingMember}
+            options={partyOptions}
+            placeholder={PARTY_REQUIRED_TYPES.includes(type) ? "Pick a party" : "No party"}
+            searchPlaceholder="Search parties"
+            onChange={(v) => (v.startsWith(TEAM) ? void pickMember(v.slice(TEAM.length)) : pickParty(v))}
+            className="flex-1"
+          />
           <Button variant="secondary" onClick={() => setNewParty(true)}>
             <Plus className="h-4 w-4" /> New party
           </Button>
@@ -507,6 +496,11 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
         width={itemised ? "max-w-3xl" : "max-w-xl"}
         headerActions={
           <>
+            {editing && canDeleteTx(transaction) && (
+              <Button variant="ghost" onClick={() => setConfirmDelete(true)} aria-label="Delete transaction" title="Delete" className="text-red-700 hover:bg-red-50">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
@@ -715,6 +709,9 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
           <button type="submit" hidden />
         </form>
       </Drawer>
+      {editing && (
+        <DeleteTransactionDialog scope={scope} transaction={confirmDelete ? transaction! : null} onClose={() => setConfirmDelete(false)} onDeleted={onClose} />
+      )}
       <PartyFormDrawer
         open={newParty}
         onClose={() => setNewParty(false)}

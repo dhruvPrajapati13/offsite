@@ -9,7 +9,8 @@ import { TRADES, workerSchema, type WorkerInput } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { handleFormError } from "@/lib/forms";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Field, Input } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { useInvalidateAttendance, type Worker } from "./api";
@@ -98,14 +99,15 @@ export function WorkerForm({
         <Field label="Labour contractor" error={errors.partyId?.message} className="col-span-2">
           {(p) => (
             <div className="flex gap-2">
-              <Select {...p} {...r("partyId")} value={partyId}>
-                <option value="">Direct (no contractor)</option>
-                {pickable(contractors.data, partyId).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
+              <SearchSelect
+                {...p}
+                value={partyId}
+                onChange={(v) => form.setValue("partyId", v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })}
+                placeholder="Direct (no contractor)"
+                searchPlaceholder="Search contractors"
+                options={[{ value: "", label: "Direct (no contractor)" }, ...pickable(contractors.data, partyId).map((c) => ({ value: c.id, label: c.name }))]}
+                className="flex-1"
+              />
               {canAddParty && (
                 <button
                   type="button"

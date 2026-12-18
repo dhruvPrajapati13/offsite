@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { z } from 'zod';
 import { computeMaterialBill, type materialBillSchema, type materialReturnSchema } from '@offsite/shared';
 import { formatInr } from '../common/money.js';
+import { userNames } from '../common/names.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate } from '../common/assert.js';
@@ -52,17 +53,27 @@ export class MaterialBillsService {
     const lines = await this.prisma.materialEntryLine.findMany({
       where: { ...where, entry: { ...(where.entry as Prisma.MaterialEntryWhereInput), partyId } },
       include: {
-        entry: { select: { id: true, number: true, date: true } },
+        entry: { select: { id: true, number: true, date: true, deliveryChallan: true, vehicleNo: true, eWayBillNo: true, createdById: true } },
         material: { select: { id: true, name: true, unit: true } },
         requestLine: { select: { request: { select: { number: true } } } },
       },
       orderBy: [{ entry: { date: 'asc' } }, { sort: 'asc' }],
     });
+    // The challan and photos taken when the material came in, so whoever prepares the bill can check against them.
+    const entryIds = [...new Set(lines.map((l) => l.entry.id))];
+    const [files, names] = await Promise.all([this.attachments.listFor('material_entry', entryIds), userNames(this.prisma, lines.map((l) => l.entry.createdById))]);
     return lines.map((l) => ({
       lineId: l.id,
       entryId: l.entry.id,
       grn: l.entry.number,
       date: isoDate(l.entry.date),
+      receipt: {
+        deliveryChallan: l.entry.deliveryChallan,
+        vehicleNo: l.entry.vehicleNo,
+        eWayBillNo: l.entry.eWayBillNo,
+        receivedBy: names.get(l.entry.createdById) ?? null,
+        attachments: files.get(l.entry.id) ?? [],
+      },
       material: l.material,
       quantity: Number(l.quantity),
       specs: l.specs,

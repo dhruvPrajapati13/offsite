@@ -114,7 +114,7 @@ export default function TeamPage() {
                     {canEdit && (
                       <RowMenu
                         items={[
-                          { label: "Edit role & access", onClick: () => setDrawer(m) },
+                          { label: "Edit member", onClick: () => setDrawer(m) },
                           { label: "Remove from company", danger: true, onClick: () => setToRemove(m), hidden: m.isYou },
                         ]}
                       />
@@ -218,10 +218,10 @@ function MemberDrawer({
       } else {
         await api(`/companies/${companyId}/members/${(target as MemberRow).id}`, {
           method: "PATCH",
-          body: { phone: form.phone.trim() || null, roleId: form.roleId, allProjects: form.allProjects, projectIds: form.projectIds },
+          body: { name: form.name, email: form.email, phone: form.phone.trim() || null, roleId: form.roleId, allProjects: form.allProjects, projectIds: form.projectIds },
         });
         onSaved();
-        toast.success("Access updated");
+        toast.success("Member updated");
       }
       onClose();
     } catch (err) {
@@ -236,7 +236,7 @@ function MemberDrawer({
     <Drawer
       open={!!target}
       onClose={onClose}
-      title={isNew ? "Add member" : "Edit role & access"}
+      title={isNew ? "Add member" : "Edit member"}
       description={isNew ? "They'll get a temporary password to sign in." : (target as MemberRow | null)?.email}
       footer={
         <>
@@ -250,25 +250,32 @@ function MemberDrawer({
       }
     >
       <div className="space-y-4">
-        {isNew && (
-          <>
-            <Field label="Full name" required error={errors.name}>
-              {(p) => <Input {...p} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+        <Field label="Full name" required error={errors.name}>
+          {(p) => <Input {...p} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+        </Field>
+        {isNew ? (
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Email" required error={errors.email}>
+              {(p) => <Input {...p} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}
             </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Email" required error={errors.email}>
-                {(p) => <Input {...p} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}
-              </Field>
-              <Field label="Phone" error={errors.phone}>
-                {(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}
-              </Field>
-            </div>
+            <Field label="Phone" error={errors.phone}>
+              {(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}
+            </Field>
+          </div>
+        ) : (
+          <>
+            <Field
+              label="Email"
+              required
+              error={errors.email}
+              hint={target && form.email.trim().toLowerCase() !== target.email ? "They'll sign in with this new email from now on. Their password stays the same." : "Used to sign in."}
+            >
+              {(p) => <Input {...p} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}
+            </Field>
+            <Field label="Mobile" error={errors.phone} hint="Staff and worker parties with the same mobile number are linked to this login, so they see their petty cash.">
+              {(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}
+            </Field>
           </>
-        )}
-        {!isNew && (
-          <Field label="Mobile" error={errors.phone} hint="Staff and worker parties with the same mobile number are linked to this login, so they see their petty cash.">
-            {(p) => <Input {...p} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />}
-          </Field>
         )}
         <Field label="Role" required error={errors.roleId} hint={role?.isAdmin ? "Admins can do everything, on every project." : undefined}>
           {(p) => (

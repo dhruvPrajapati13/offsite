@@ -5,6 +5,7 @@ import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type 
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
+import type { ReceiptDoc } from "@/features/materials/api";
 
 /**
  * Where transactions are listed and saved: one project's Transactions tab, or company Finance
@@ -123,6 +124,8 @@ export interface TransactionRow extends Transaction {
 
 export interface TransactionDetail extends Transaction {
   attachments: FileDto[];
+  /** Material purchase bill: the receipts (GRNs) it bills, with their delivery challans and site photos. */
+  receipts?: ReceiptDoc[];
 }
 
 export interface TransactionSummary {

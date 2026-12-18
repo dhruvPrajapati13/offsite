@@ -23,6 +23,7 @@ import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
@@ -139,23 +140,22 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
         </Field>
         <Field label="Pay to" error={errors.partyId?.message} hint="Leave empty for site cash">
           {(p) => (
-            <Select
+            <SearchSelect
               {...p}
               value={otherParty ? OTHER_PARTY : partyId ?? ""}
-              onChange={(e) => {
-                const other = e.target.value === OTHER_PARTY;
+              placeholder="No party"
+              searchPlaceholder="Search parties"
+              options={[
+                { value: "", label: "No party" },
+                { value: OTHER_PARTY, label: `${OTHER_PARTY_LABEL} (one-day workers etc.)` },
+                ...pickable(parties.data, partyId as string).map((pt) => ({ value: pt.id, label: pt.name, hint: partyTypeLabel(pt) })),
+              ]}
+              onChange={(v) => {
+                const other = v === OTHER_PARTY;
                 form.setValue("otherParty", other, { shouldDirty: true });
-                form.setValue("partyId", other ? "" : e.target.value, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+                form.setValue("partyId", other ? "" : v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
               }}
-            >
-              <option value="">No party</option>
-              <option value={OTHER_PARTY}>{OTHER_PARTY_LABEL} (one-day workers etc.)</option>
-              {pickable(parties.data, partyId as string).map((pt) => (
-                <option key={pt.id} value={pt.id}>
-                  {pt.name} ({partyTypeLabel(pt)})
-                </option>
-              ))}
-            </Select>
+            />
           )}
         </Field>
         <Field label="Cost code" error={errors.costCodeId?.message}>

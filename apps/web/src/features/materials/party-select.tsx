@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { partyTypeLabel } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
-import { Select } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
@@ -28,24 +28,22 @@ export function PartySelect({
   const sorted = pickable(parties.data, value).sort((a, b) => (a.type === "vendor" ? 0 : 1) - (b.type === "vendor" ? 0 : 1) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-1">
-      <Select
+      <SearchSelect
         aria-label="Party"
         aria-invalid={!!error}
         value={value}
-        onChange={(e) => {
-          if (e.target.value === "__new") setCreating(true);
-          else onChange(e.target.value);
+        placeholder={required ? placeholder : `${placeholder} (optional)`}
+        searchPlaceholder="Search parties"
+        options={[
+          { value: "", label: required ? placeholder : `${placeholder} (optional)` },
+          ...sorted.map((p) => ({ value: p.id, label: p.name, hint: p.type !== "vendor" ? partyTypeLabel(p) : undefined })),
+          ...(canCreate ? [{ value: "__new", label: "+ Create party…" }] : []),
+        ]}
+        onChange={(v) => {
+          if (v === "__new") setCreating(true);
+          else onChange(v);
         }}
-      >
-        <option value="">{required ? placeholder : `${placeholder} (optional)`}</option>
-        {sorted.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-            {p.type !== "vendor" ? ` (${partyTypeLabel(p)})` : ""}
-          </option>
-        ))}
-        {canCreate && <option value="__new">+ Create party…</option>}
-      </Select>
+      />
       {error && <p className="text-xs text-red-600">{error}</p>}
       <PartyFormDrawer open={creating} onClose={() => setCreating(false)} defaultType="vendor" onSaved={(p) => onChange(p.id)} />
     </div>

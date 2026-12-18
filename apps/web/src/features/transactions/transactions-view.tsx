@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
+import { Download, Paperclip, ReceiptIndianRupee, Trash2, Truck } from "lucide-react";
 import { ALL_TRANSACTION_TYPES, BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -25,6 +25,7 @@ import {
   type ApprovalState,
   type TransactionDetail,
   type TransactionFilters,
+  type TransactionRow,
   type TxScope,
 } from "./api";
 import { AddTransactionMenu, type MaterialEntryKind } from "./add-menu";
@@ -34,6 +35,7 @@ import { MaterialReturnDrawer } from "@/features/materials/return-form";
 import { UnbilledItemsDrawer } from "@/features/materials/unbilled-drawer";
 import type { UnbilledItem } from "@/features/materials/api";
 import { TransactionDetailDrawer } from "./transaction-detail";
+import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 import { TransactionFormDrawer, type PaymentPrefill } from "./transaction-form";
 
 const EMPTY: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "" };
@@ -54,6 +56,9 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string }) | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
+  const canDeleteTx = useCanDeleteTransaction();
+  const canDelete = usePermission("finance", "delete");
+  const [toDelete, setToDelete] = useState<TransactionRow | null>(null);
   const projectId = "projectId" in scope ? scope.projectId : null;
   const [material, setMaterial] = useState<MaterialEntryKind | "unbilled" | null>(null);
   const [billFrom, setBillFrom] = useState<{ partyId: string; items: UnbilledItem[] } | null>(null);
@@ -188,6 +193,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                   <th className="hidden px-4 py-2.5 font-medium md:table-cell">Reference</th>
                   <th className="px-4 py-2.5 text-right font-medium">Amount</th>
                   <th className="hidden w-12 px-2 py-2.5 sm:table-cell" aria-label="Attachments" />
+                  {canDelete && <th className="w-10 px-1 py-2.5" aria-label="Actions" />}
                 </tr>
               </thead>
               <tbody>
@@ -245,6 +251,25 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                         </span>
                       )}
                     </td>
+                    {canDelete && (
+                      <td className="px-1 py-2.5 text-right">
+                        {canDeleteTx(t) && (
+                          <button
+                            type="button"
+                            aria-label="Delete transaction"
+                            title="Delete"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setToDelete(t);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="rounded-md p-1.5 text-muted transition-colors hover:bg-red-50 hover:text-red-700"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -254,6 +279,12 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         )}
       </Card>
 
+      <DeleteTransactionDialog
+        scope={scope}
+        transaction={toDelete}
+        onClose={() => setToDelete(null)}
+        onDeleted={() => toDelete?.id === openId && setOpenId(null)}
+      />
       <TransactionDetailDrawer
         scope={scope}
         transactionId={openId}

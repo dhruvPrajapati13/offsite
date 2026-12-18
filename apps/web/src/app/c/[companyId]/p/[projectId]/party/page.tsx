@@ -10,7 +10,8 @@ import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Field, Select } from "@/components/ui/form";
+import { Field } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { pickable, useInvalidateParties, useParties, usePartyLedger, useProjectParties, type Party, type ProjectParty } from "@/features/parties/api";
@@ -298,22 +299,17 @@ function AddPartyDialog({
         ) : available.length ? (
           <Field label="Party">
             {(p) => (
-              <Select {...p} value={partyId} onChange={(e) => setPartyId(e.target.value)} autoFocus>
-                <option value="">Pick a party</option>
-                {PARTY_TYPES.map((t) => {
-                  const group = available.filter((x) => x.type === t);
-                  return group.length ? (
-                    <optgroup key={t} label={PARTY_TYPE_LABELS[t]}>
-                      {group.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
-                          {x.role ? ` (${x.role.name})` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null;
-                })}
-              </Select>
+              <SearchSelect
+                {...p}
+                value={partyId}
+                onChange={setPartyId}
+                autoFocus
+                placeholder="Pick a party"
+                searchPlaceholder="Search parties"
+                options={PARTY_TYPES.flatMap((t) =>
+                  available.filter((x) => x.type === t).map((x) => ({ value: x.id, label: x.name, hint: x.role?.name, group: PARTY_TYPE_LABELS[t] })),
+                )}
+              />
             )}
           </Field>
         ) : (

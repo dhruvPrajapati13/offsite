@@ -145,7 +145,13 @@ export class MembersController {
       if (target.role.isAdmin && !newRole.isAdmin) await this.assertNotLastAdmin(member.companyId, memberId);
     }
     if (body.projectIds) await this.assertProjects(member.companyId, body.projectIds);
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: target.userId }, select: { name: true, email: true } });
+    const identity: { name?: string; email?: string } = {};
+    if (body.name && body.name !== user.name) identity.name = body.name;
+    if (body.email && body.email !== user.email) identity.email = body.email;
+    if (identity.name || identity.email) await this.assertIdentityEditable(member.companyId, target.userId, identity.email);
     await this.prisma.$transaction(async (tx) => {
+      if (identity.name || identity.email) await tx.user.update({ where: { id: target.userId }, data: identity });
       await tx.companyMember.update({
         where: { id: memberId },
         data: { roleId: body.roleId, allProjects: body.allProjects },
@@ -195,6 +201,23 @@ export class MembersController {
     if (!projectIds.length) return;
     const count = await this.prisma.project.count({ where: { id: { in: projectIds }, companyId, deletedAt: null } });
     if (count !== new Set(projectIds).size) throw new BadRequestException('One or more projects were not found');
+  }
+
+  /**
+   * A login can belong to several companies; an Admin here may only rename it, or change the email it signs in
+   * with, when it belongs to this company alone. The new email must not be in use by another login.
+   */
+  private async assertIdentityEditable(companyId: string, userId: string, email?: string) {
+    const elsewhere = await this.prisma.companyMember.count({ where: { userId, status: 'active', companyId: { not: companyId } } });
+    if (elsewhere) {
+      throw new BadRequestException("This person's login is also used in another company, so only they can change their name or email.");
+    }
+    if (email) {
+      const taken = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken && taken.id !== userId) {
+        throw new ConflictException({ statusCode: 409, message: 'Another account already uses this email', errors: [{ path: 'email', message: 'Another account already uses this email' }] });
+      }
+    }
   }
 
   private async assertNotLastAdmin(companyId: string, exceptMemberId: string) {

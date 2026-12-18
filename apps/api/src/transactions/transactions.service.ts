@@ -224,12 +224,41 @@ export class TransactionsService implements OnModuleInit {
   async detail(member: MemberContext, where: Prisma.TransactionWhereInput) {
     const t = await this.prisma.transaction.findFirst({ where, include: TRANSACTION_INCLUDE });
     if (!t) throw new NotFoundException('Transaction not found');
-    const [names, files, approval] = await Promise.all([
+    const [names, files, approval, receipts] = await Promise.all([
       userNames(this.prisma, [t.createdById]),
       this.attachments.listFor('transaction', [t.id]),
       this.approvals.latestFor('transaction', [t.id]),
+      this.receipts(t),
     ]);
-    return { ...this.toDto(t, names), ...seenBy(member, t), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null };
+    return { ...this.toDto(t, names), ...seenBy(member, t), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null, receipts };
+  }
+
+  /**
+   * A material purchase bill: the receipts (GRNs) its items were received on, with the delivery challan and the
+   * photos taken on site. Receipts the bill made itself (items added straight to it) are left out.
+   */
+  private async receipts(t: TransactionRow) {
+    const lineIds = t.items.map((i) => i.receivedLineId).filter((id): id is string => !!id);
+    if (t.type !== 'purchase' || !lineIds.length) return [];
+    const entries = await this.prisma.materialEntry.findMany({
+      where: { companyId: t.companyId, type: 'received', deletedAt: null, lines: { some: { id: { in: lineIds } } }, OR: [{ billId: null }, { billId: { not: t.id } }] },
+      select: { id: true, number: true, date: true, deliveryChallan: true, vehicleNo: true, eWayBillNo: true, createdById: true },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    });
+    const [files, names] = await Promise.all([
+      this.attachments.listFor('material_entry', entries.map((e) => e.id)),
+      userNames(this.prisma, entries.map((e) => e.createdById)),
+    ]);
+    return entries.map((e) => ({
+      id: e.id,
+      grn: e.number,
+      date: isoDate(e.date),
+      deliveryChallan: e.deliveryChallan,
+      vehicleNo: e.vehicleNo,
+      eWayBillNo: e.eWayBillNo,
+      receivedBy: names.get(e.createdById) ?? null,
+      attachments: files.get(e.id) ?? [],
+    }));
   }
 
   /**

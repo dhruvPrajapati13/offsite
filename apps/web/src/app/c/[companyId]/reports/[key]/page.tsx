@@ -11,6 +11,7 @@ import { useCompanyId } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { Card, EmptyState, ErrorState, PageHeader, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 import { reportQueryString, useReport, useReportCatalogue, type ReportFilters } from "@/features/reports/api";
@@ -200,14 +201,18 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
       )}
       {has("party") && (
         <Labeled label="Party">
-          <Select className="w-56" value={value("partyId")} onChange={(e) => set({ partyId: e.target.value })}>
-            <option value="">{info.required.includes("party") ? "Pick a party" : "All parties"}</option>
-            {parties.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
+          <SearchSelect
+            className="w-56"
+            aria-label="Party"
+            value={value("partyId")}
+            onChange={(v) => set({ partyId: v })}
+            placeholder={info.required.includes("party") ? "Pick a party" : "All parties"}
+            searchPlaceholder="Search parties"
+            options={[
+              { value: "", label: info.required.includes("party") ? "Pick a party" : "All parties" },
+              ...(parties.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
         </Labeled>
       )}
       {has("account") && (
