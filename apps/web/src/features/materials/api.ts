@@ -141,11 +141,28 @@ export interface UnbilledVendor {
   count: number;
 }
 
+/** What came with a material delivery: the challan details and the photos taken on site. */
+export interface ReceiptInfo {
+  deliveryChallan: string | null;
+  vehicleNo: string | null;
+  eWayBillNo: string | null;
+  receivedBy: string | null;
+  attachments: FileDto[];
+}
+
+/** A receipt (GRN) with its challan and photos. */
+export interface ReceiptDoc extends ReceiptInfo {
+  id: string;
+  grn: string | null;
+  date: string;
+}
+
 export interface UnbilledItem {
   lineId: string;
   entryId: string;
   grn: string | null;
   date: string;
+  receipt: ReceiptInfo;
   material: { id: string; name: string; unit: string };
   quantity: number;
   specs: string | null;

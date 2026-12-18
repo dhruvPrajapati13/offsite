@@ -19,6 +19,7 @@ import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { AuthService } from '../auth/auth.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { linkPartiesToMember } from '../common/staff-link.js';
 
 const uuid = { schema: z.uuid() };
 
@@ -42,13 +43,14 @@ export class MembersController {
   async directory(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.companyMember.findMany({
       where: { companyId: member.companyId, status: 'active' },
-      include: { user: { select: { name: true, email: true } }, role: { select: { name: true, isAdmin: true } } },
+      include: { user: { select: { name: true, email: true } }, role: { select: { id: true, name: true, isAdmin: true } } },
       orderBy: { user: { name: 'asc' } },
     });
     return rows.map((m) => ({
       id: m.id,
       name: m.user.name,
       email: m.user.email,
+      roleId: m.role.id,
       roleName: m.role.name,
       allProjects: m.allProjects || m.role.isAdmin,
     }));
@@ -122,6 +124,8 @@ export class MembersController {
         ? await tx.companyMember.update({ where: { id: existing.id }, data })
         : await tx.companyMember.create({ data: { ...data, companyId, userId: user.id } });
       await this.setProjects(tx, m.id, body.projectIds);
+      // Staff and worker parties with this mobile number become this person's petty cash.
+      await linkPartiesToMember(tx, companyId, m.id, user.phone ?? body.phone);
       return { memberId: m.id, name: user.name, email: user.email };
     });
     await this.audit.log({ companyId, userId: member.userId, entity: 'member', entityId: result.memberId, action: 'invite', changes: { email: body.email, roleId: body.roleId } });
@@ -141,12 +145,24 @@ export class MembersController {
       if (target.role.isAdmin && !newRole.isAdmin) await this.assertNotLastAdmin(member.companyId, memberId);
     }
     if (body.projectIds) await this.assertProjects(member.companyId, body.projectIds);
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: target.userId }, select: { name: true, email: true } });
+    const identity: { name?: string; email?: string } = {};
+    if (body.name && body.name !== user.name) identity.name = body.name;
+    if (body.email && body.email !== user.email) identity.email = body.email;
+    if (identity.name || identity.email) await this.assertIdentityEditable(member.companyId, target.userId, identity.email);
     await this.prisma.$transaction(async (tx) => {
+      if (identity.name || identity.email) await tx.user.update({ where: { id: target.userId }, data: identity });
       await tx.companyMember.update({
         where: { id: memberId },
         data: { roleId: body.roleId, allProjects: body.allProjects },
       });
       if (body.projectIds) await this.setProjects(tx, memberId, body.projectIds);
+      if (body.phone !== undefined) {
+        const phone = body.phone || null;
+        await tx.user.update({ where: { id: target.userId }, data: { phone } });
+        // Staff and worker parties with this number become theirs (their petty cash).
+        await linkPartiesToMember(tx, member.companyId, memberId, phone);
+      }
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'member', entityId: memberId, action: 'update', changes: body });
     return { ok: true };
@@ -185,6 +201,23 @@ export class MembersController {
     if (!projectIds.length) return;
     const count = await this.prisma.project.count({ where: { id: { in: projectIds }, companyId, deletedAt: null } });
     if (count !== new Set(projectIds).size) throw new BadRequestException('One or more projects were not found');
+  }
+
+  /**
+   * A login can belong to several companies; an Admin here may only rename it, or change the email it signs in
+   * with, when it belongs to this company alone. The new email must not be in use by another login.
+   */
+  private async assertIdentityEditable(companyId: string, userId: string, email?: string) {
+    const elsewhere = await this.prisma.companyMember.count({ where: { userId, status: 'active', companyId: { not: companyId } } });
+    if (elsewhere) {
+      throw new BadRequestException("This person's login is also used in another company, so only they can change their name or email.");
+    }
+    if (email) {
+      const taken = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken && taken.id !== userId) {
+        throw new ConflictException({ statusCode: 409, message: 'Another account already uses this email', errors: [{ path: 'email', message: 'Another account already uses this email' }] });
+      }
+    }
   }
 
   private async assertNotLastAdmin(companyId: string, exceptMemberId: string) {

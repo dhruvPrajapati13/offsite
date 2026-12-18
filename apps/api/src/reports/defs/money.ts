@@ -2,11 +2,12 @@
 import {
   ageOutstanding,
   AGEING_BUCKETS,
+  costKind,
   dayDate,
   MONEY_IN_TYPES,
   MONEY_OUT_TYPES,
-  PARTY_TYPE_LABELS,
-  partyBalanceEffect,
+  partyDisplayName,
+  partyTypeLabel,
   PAYMENT_MODE_LABELS,
   PAYMENT_REQUEST_STATUS_LABELS,
   round2,
@@ -14,6 +15,7 @@ import {
   type TransactionKind,
 } from '@offsite/shared';
 import { BadRequestException } from '@nestjs/common';
+import { COMPANY_MONEY, effectOnParty, touchesParty } from '../../common/money.js';
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
 
 const FINANCE = [{ module: 'finance' as const, action: 'view' as const }];
@@ -235,6 +237,7 @@ const payments: ReportDef = {
   needs: FINANCE,
   async run(ctx) {
     const rows = await txInRange(ctx, {
+      ...COMPANY_MONEY,
       type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] },
       ...(ctx.q.partyId ? { partyId: ctx.q.partyId } : {}),
       ...(ctx.q.accountId ? { accountId: ctx.q.accountId } : {}),
@@ -257,7 +260,7 @@ const payments: ReportDef = {
           date: iso(t.date),
           type: TRANSACTION_TYPE_LABELS[t.type],
           project: t.project?.name ?? OFFICE,
-          party: t.party?.name ?? t.notes,
+          party: partyDisplayName(t) ?? t.notes,
           account: t.account?.name ?? null,
           mode: modeLabel(t.paymentMode),
           reference: t.reference,
@@ -265,6 +268,7 @@ const payments: ReportDef = {
           moneyOut: isIn ? null : money(t.total),
         };
       }),
+      notes: ['Petty cash counts when it’s given to staff. What they spend from it is in their party statement and the expense reports.'],
     };
   },
 };
@@ -307,7 +311,7 @@ const accountStatement: ReportDef = {
       ...txs.map((t) => ({
         date: iso(t.date)!,
         at: t.createdAt.getTime(),
-        description: `${TRANSACTION_TYPE_LABELS[t.type]}${t.party ? ` · ${t.party.name}` : t.notes ? ` · ${t.notes}` : ''}`,
+        description: `${TRANSACTION_TYPE_LABELS[t.type]}${partyDisplayName(t) ? ` · ${partyDisplayName(t)}` : t.notes ? ` · ${t.notes}` : ''}`,
         project: t.project?.name ?? OFFICE,
         reference: t.reference,
         amount: sign(t.type) * money(t.total),
@@ -368,12 +372,12 @@ const projectPayments: ReportDef = {
     const [projects, sums] = await Promise.all([
       projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
-        by: ['projectId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
+        by: ['projectId', 'type', 'otherParty'],
+        where: { ...ctx.txScope, ...COMPANY_MONEY, date: ctx.dateWhere, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
         _sum: { total: true },
       }),
     ]);
-    const get = (id: string | null, type: string) => money(sums.find((s) => s.projectId === id && s.type === type)?._sum.total);
+    const get = (id: string | null, type: string) => round2(sums.filter((s) => s.projectId === id && costKind(s) === type).reduce((t, s) => t + money(s._sum.total), 0));
     const row = (id: string | null, name: string) => {
       const moneyIn = get(id, 'payment_in');
       const paid = get(id, 'payment_out');
@@ -393,6 +397,10 @@ const projectPayments: ReportDef = {
         { key: 'net', label: 'Net cash', type: 'money', total: true },
       ],
       rows,
+      notes: [
+        'Payments to Others (e.g. one-day workers) are under Expenses.',
+        'Petty cash is under Paid to parties when it’s given; spending it isn’t counted again.',
+      ],
     };
   },
 };
@@ -438,7 +446,7 @@ const paymentRequests: ReportDef = {
         raised: iso(r.createdAt),
         purpose: r.purpose,
         project: r.project?.name ?? OFFICE,
-        party: r.party?.name ?? null,
+        party: partyDisplayName(r),
         requestedBy: name.get(r.requestedById) ?? null,
         neededBy: iso(r.neededBy),
         status: PAYMENT_REQUEST_STATUS_LABELS[r.status],
@@ -463,19 +471,22 @@ const expenseByCostCode: ReportDef = {
     const [codes, sums] = await Promise.all([
       ctx.prisma.costCode.findMany({ where: { companyId: ctx.member.companyId }, select: { id: true, code: true, name: true } }),
       ctx.prisma.transaction.groupBy({
-        by: ['costCodeId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return'] } },
+        by: ['costCodeId', 'type', 'otherParty'],
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return', 'payment_out'] } },
         _sum: { subtotal: true },
       }),
     ]);
     const byCode = new Map<string, { purchases: number; expenses: number; salaries: number }>();
     for (const s of sums) {
+      const kind = costKind(s);
+      // Payments to a party settle bills already counted.
+      if (kind === 'payment_out') continue;
       const k = s.costCodeId ?? 'none';
       const v = byCode.get(k) ?? { purchases: 0, expenses: 0, salaries: 0 };
       const amt = money(s._sum.subtotal);
-      if (s.type === 'purchase') v.purchases += amt;
-      else if (s.type === 'material_return') v.purchases -= amt;
-      else if (s.type === 'expense') v.expenses += amt;
+      if (kind === 'purchase') v.purchases += amt;
+      else if (kind === 'material_return') v.purchases -= amt;
+      else if (kind === 'expense') v.expenses += amt;
       else v.salaries += amt;
       byCode.set(k, v);
     }
@@ -504,7 +515,7 @@ const expenseByCostCode: ReportDef = {
         { key: 'share', label: 'Share', type: 'percent' },
       ],
       rows,
-      notes: ['Amounts are before GST (input GST is recoverable). Salaries carry no cost code, so they show under “No cost code”.'],
+      notes: ['Amounts are before GST (input GST is recoverable). Salaries carry no cost code, so they show under “No cost code”. Payments to Others count as expenses.'],
     };
   },
 };
@@ -521,12 +532,12 @@ const budgetVsActual: ReportDef = {
     const [projects, sums] = await Promise.all([
       projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
-        by: ['projectId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return'] }, projectId: { not: null } },
+        by: ['projectId', 'type', 'otherParty'],
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return', 'payment_out'] }, projectId: { not: null } },
         _sum: { subtotal: true },
       }),
     ]);
-    const get = (id: string, type: string) => money(sums.find((s) => s.projectId === id && s.type === type)?._sum.subtotal);
+    const get = (id: string, type: string) => round2(sums.filter((s) => s.projectId === id && costKind(s) === type).reduce((t, s) => t + money(s._sum.subtotal), 0));
     return {
       columns: [
         { key: 'project', label: 'Project', type: 'text' },
@@ -555,7 +566,7 @@ const budgetVsActual: ReportDef = {
           used: budget ? round2((actual / budget) * 100) : null,
         };
       }),
-      notes: ['Cost is before GST. Payments out are not added again: they settle bills already counted.'],
+      notes: ['Cost is before GST. Payments to parties are not added again: they settle bills already counted. Payments to Others have no bill, so they count as expenses.'],
     };
   },
 };
@@ -611,20 +622,21 @@ const partyStatement: ReportDef = {
   defaultRange: 'fy',
   needs: FINANCE,
   async run(ctx) {
-    const party = await ctx.prisma.party.findFirst({ where: { id: ctx.q.partyId, companyId: ctx.member.companyId } });
+    const party = await ctx.prisma.party.findFirst({ where: { id: ctx.q.partyId, companyId: ctx.member.companyId }, include: { role: { select: { name: true } } } });
     if (!party) throw new BadRequestException({ message: 'Pick a party', errors: [{ path: 'partyId', message: 'Pick a party' }] });
-    const where = { ...ctx.txScope, partyId: party.id };
+    // AND: the scope has an OR of its own.
+    const where = { ...ctx.txScope, AND: [touchesParty(party.id)] };
     const [before, txs] = await Promise.all([
-      ctx.prisma.transaction.groupBy({ by: ['type'], where: { ...where, date: { lt: ctx.dateWhere.gte } }, _sum: { total: true } }),
+      ctx.prisma.transaction.groupBy({ by: ['type', 'partyId', 'chargedToPartyId'], where: { ...where, date: { lt: ctx.dateWhere.gte } }, _sum: { total: true } }),
       ctx.prisma.transaction.findMany({ where: { ...where, date: ctx.dateWhere }, include: { project: { select: { name: true } } }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }),
     ]);
-    let balance = round2(before.reduce((s, b) => s + partyBalanceEffect(b.type, money(b._sum.total)), 0));
+    let balance = round2(before.reduce((s, b) => s + effectOnParty(party.id, b, money(b._sum.total)), 0));
     let debit = 0;
     let credit = 0;
     const rows = [
       { date: ctx.q.from, type: 'Opening balance', project: null, reference: null, debit: null, credit: null, balance },
       ...txs
-        .map((t) => ({ t, effect: partyBalanceEffect(t.type, money(t.total)) }))
+        .map((t) => ({ t, effect: effectOnParty(party.id, t, money(t.total)) }))
         .filter(({ effect }) => effect !== 0)
         .map(({ t, effect }) => {
           balance = round2(balance + effect);
@@ -654,7 +666,7 @@ const partyStatement: ReportDef = {
       rows,
       totals: { date: null, type: 'Closing balance', project: null, reference: null, debit: round2(debit), credit: round2(credit), balance },
       notes: [
-        `${party.name} (${PARTY_TYPE_LABELS[party.type]}). A positive balance means they owe you; negative means you owe them. Expenses paid on the spot don’t change the balance.`,
+        `${party.name} (${partyTypeLabel(party)}). A positive balance means they owe you; negative means you owe them. Expenses paid on the spot don’t change the balance; what staff spend from their petty cash lowers it.`,
       ],
     };
   },
@@ -675,27 +687,31 @@ function ageingReport(kind: 'receivables' | 'payables'): ReportDef {
     needs: FINANCE,
     async run(ctx) {
       const txs = await ctx.prisma.transaction.findMany({
-        where: { ...ctx.txScope, partyId: ctx.q.partyId ?? { not: null }, date: { lte: ctx.dateWhere.lte } },
-        select: { partyId: true, type: true, date: true, total: true },
+        where: {
+          ...ctx.txScope,
+          AND: [ctx.q.partyId ? touchesParty(ctx.q.partyId) : { OR: [{ partyId: { not: null } }, { chargedToPartyId: { not: null } }] }],
+          date: { lte: ctx.dateWhere.lte },
+        },
+        select: { partyId: true, chargedToPartyId: true, type: true, date: true, total: true },
         orderBy: { date: 'asc' },
       });
       const parties = await ctx.prisma.party.findMany({
-        where: { id: { in: [...new Set(txs.map((t) => t.partyId!))] } },
-        select: { id: true, name: true, type: true },
+        where: { id: { in: ctx.q.partyId ? [ctx.q.partyId] : [...new Set(txs.flatMap((t) => [t.partyId, t.chargedToPartyId]).filter((id) => id !== null))] } },
+        select: { id: true, name: true, type: true, role: { select: { name: true } } },
         orderBy: { name: 'asc' },
       });
       const rows = parties
         .map((p) => {
-          const mine = txs.filter((t) => t.partyId === p.id);
+          const mine = txs.filter((t) => t.partyId === p.id || t.chargedToPartyId === p.id);
           const charges: { date: string; amount: number }[] = [];
           let paid = 0;
           for (const t of mine) {
-            const effect = partyBalanceEffect(t.type, money(t.total)) * (receivable ? 1 : -1);
+            const effect = effectOnParty(p.id, t, money(t.total)) * (receivable ? 1 : -1);
             if (effect > 0) charges.push({ date: iso(t.date)!, amount: effect });
             else if (effect < 0) paid -= effect;
           }
           const aged = ageOutstanding(charges, paid, ctx.q.to);
-          return { party: p.name, partyType: PARTY_TYPE_LABELS[p.type], ...aged };
+          return { party: p.name, partyType: partyTypeLabel(p), ...aged };
         })
         .filter((r) => r.total > 0)
         .sort((a, b) => b.total - a.total);

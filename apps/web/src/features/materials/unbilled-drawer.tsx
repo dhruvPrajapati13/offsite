@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Paperclip, Search } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
@@ -126,6 +126,12 @@ function Inner({ open, onClose, projectId, partyId: fixedParty, exclude = [], on
                   {formatDate(r.date)}
                   {r.grn && <span className="ml-1 rounded bg-brand-50 px-1 text-brand-700">GRN {r.grn}</span>}
                   {r.requestNumber && <span className="ml-1 rounded bg-surface px-1">{r.requestNumber}</span>}
+                  {r.receipt.deliveryChallan && <span className="ml-1">· Challan {r.receipt.deliveryChallan}</span>}
+                  {r.receipt.attachments.length > 0 && (
+                    <span className="ml-1 inline-flex items-center gap-0.5" title="Photos added when received">
+                      · <Paperclip className="h-3 w-3" aria-hidden /> {r.receipt.attachments.length}
+                    </span>
+                  )}
                 </span>
               </span>
               <span className="text-sm">

@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { CheckCircle2, Trash2 } from "lucide-react";
 import {
   markPaidSchema,
-  PARTY_TYPE_LABELS,
+  OTHER_PARTY_LABEL,
+  partyTypeLabel,
   PAYMENT_MODES,
   PAYMENT_MODE_LABELS,
   PAYMENT_REQUEST_STATUS_LABELS,
@@ -22,10 +23,11 @@ import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
-import { useParties } from "@/features/parties/api";
+import { OTHER_PARTY, pickable, useParties } from "@/features/parties/api";
 import { ApprovalPanel } from "@/features/approvals/components";
 import { AttachmentList, AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useAccountOptions, useInvalidateFinance, usePaymentRequest, useProjectOptions } from "./api";
@@ -70,6 +72,7 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
       purpose: prefill?.purpose ?? "",
       projectId: prefill?.projectId ?? "",
       partyId: prefill?.partyId ?? "",
+      otherParty: false,
       costCodeId: "",
       billId: prefill?.billId ?? "",
       neededBy: "",
@@ -78,7 +81,7 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
   });
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
-  const projectId = useWatch({ control: form.control, name: "projectId" });
+  const [projectId, partyId, otherParty] = useWatch({ control: form.control, name: ["projectId", "partyId", "otherParty"] });
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
@@ -137,14 +140,22 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
         </Field>
         <Field label="Pay to" error={errors.partyId?.message} hint="Leave empty for site cash">
           {(p) => (
-            <Select {...p} {...r("partyId")}>
-              <option value="">No party</option>
-              {parties.data?.map((pt) => (
-                <option key={pt.id} value={pt.id}>
-                  {pt.name} ({PARTY_TYPE_LABELS[pt.type]})
-                </option>
-              ))}
-            </Select>
+            <SearchSelect
+              {...p}
+              value={otherParty ? OTHER_PARTY : partyId ?? ""}
+              placeholder="No party"
+              searchPlaceholder="Search parties"
+              options={[
+                { value: "", label: "No party" },
+                { value: OTHER_PARTY, label: `${OTHER_PARTY_LABEL} (one-day workers etc.)` },
+                ...pickable(parties.data, partyId as string).map((pt) => ({ value: pt.id, label: pt.name, hint: partyTypeLabel(pt) })),
+              ]}
+              onChange={(v) => {
+                const other = v === OTHER_PARTY;
+                form.setValue("otherParty", other, { shouldDirty: true });
+                form.setValue("partyId", other ? "" : v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+              }}
+            />
           )}
         </Field>
         <Field label="Cost code" error={errors.costCodeId?.message}>
@@ -240,7 +251,7 @@ export function PaymentRequestDrawer({ requestId, onClose }: { requestId: string
             <p className="whitespace-pre-wrap text-base">{r.purpose}</p>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{r.project?.name ?? "Company (office)"}</Item>
-              <Item label="Pay to">{r.party ? `${r.party.name} (${PARTY_TYPE_LABELS[r.party.type]})` : "—"}</Item>
+              <Item label="Pay to">{r.party ? `${r.party.name} (${partyTypeLabel(r.party)})` : r.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
               <Item label="Cost code">{r.costCode ? `${r.costCode.code} · ${r.costCode.name}` : "—"}</Item>
               <Item label="Needed by">{formatDate(r.neededBy)}</Item>
               {r.status === "paid" && <Item label="Paid on">{formatDate(r.paidAt)}</Item>}
@@ -270,7 +281,7 @@ export function PaymentRequestDrawer({ requestId, onClose }: { requestId: string
   );
 }
 
-/** Records the payment: from which account, when, how. Creates a payment out (or an expense with no party). */
+/** Records the payment: from which account, when, how. Creates a payment out (or an expense with no party or "Others"). */
 function PayForm({ requestId, amount, onDone }: { requestId: string; amount: number; onDone: () => void }) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateFinance();
@@ -297,7 +308,7 @@ function PayForm({ requestId, amount, onDone }: { requestId: string; amount: num
     <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-brand-200 bg-brand-50/40 p-4" noValidate>
       <h3 className="font-semibold">Pay {formatINR(amount, true)}</h3>
       {!accounts.isLoading && !accounts.data?.length ? (
-        <p className="text-muted">Add a bank or cash account in Finance › Bank &amp; cash first.</p>
+        <p className="text-muted">Add a bank or cash account in Finance › Accounts first.</p>
       ) : (
         <div className="grid grid-cols-2 gap-4">
           <Field label="Paid from" required error={errors.accountId?.message}>

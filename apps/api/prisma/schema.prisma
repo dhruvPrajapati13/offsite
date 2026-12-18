@@ -122,6 +122,8 @@ model CompanyMember {
   payrollItems    PayrollItem[]
   salaryAdvances  SalaryAdvance[]
   notifications   Notification[]
+  /// Staff and worker parties linked to this login (matched by mobile number): their petty cash.
+  parties         Party[]
 
   @@unique([companyId, userId])
   @@index([companyId, status])
@@ -140,6 +142,8 @@ model Role {
 
   company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   members CompanyMember[]
+  /// Staff parties with this role.
+  parties Party[]
 
   @@unique([companyId, name])
 }
@@ -170,6 +174,7 @@ model Department {
 
   company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   members CompanyMember[]
+  parties Party[]
 
   @@index([companyId])
 }
@@ -372,27 +377,51 @@ enum StaffPaymentType {
  * Someone the company does business with. Company-wide, linked to the projects it works on.
  */
 model Party {
-  id          String    @id @default(uuid()) @db.Uuid
-  companyId   String    @db.Uuid
-  type        PartyType
-  name        String
-  phone       String?
-  email       String?
-  gstin       String?
-  address     String?
-  createdById String?   @db.Uuid
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  type           PartyType
+  /// Party ID shown to people: the next number in the company, editable. null only for rows written outside the API.
+  code           String?
+  name           String
+  phone          String?
+  email          String?
+  gstin          String?
+  address        String?
+  /// Balance brought forward, same sign as the computed balance: positive = they owe the company (or advance paid), negative = the company owes them.
+  openingBalance Decimal   @default(0) @db.Decimal(16, 2)
+  /// Staff and worker parties: the company member (login) they are, matched by mobile number. Several parties may point at one member.
+  memberId       String?   @db.Uuid
+  /// Staff parties: their role in the company (Site Engineer, HR, ...). null: plain staff.
+  roleId         String?   @db.Uuid
+  departmentId   String?   @db.Uuid
+  joiningDate    DateTime? @db.Date
+  /// Identity numbers: returned only to members who can edit Finance, never in lists.
+  aadhaar        String?
+  pan            String?
+  /// Inactive parties keep their ledger and balance but aren't offered for new entries.
+  active         Boolean   @default(true)
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
 
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  projects          ProjectParty[]
-  transactions      Transaction[]
-  workers           Worker[]
-  paymentRequests   PaymentRequest[]
-  labourSettlements LabourSettlement[]
+  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  member              CompanyMember?     @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  role                Role?              @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  department          Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  projects            ProjectParty[]
+  transactions        Transaction[]      @relation("TransactionParty")
+  /// Expenses and payments this staff/worker party paid out of the petty cash they hold.
+  chargedTransactions Transaction[]      @relation("TransactionChargedTo")
+  workers             Worker[]
+  paymentRequests     PaymentRequest[]
+  labourSettlements   LabourSettlement[]
 
+  @@unique([companyId, code])
   @@index([companyId, type])
+  @@index([memberId])
+  @@index([roleId])
+  @@index([departmentId])
 }
 
 model ProjectParty {
@@ -429,8 +458,12 @@ model Transaction {
   companyId        String            @db.Uuid
   projectId        String?           @db.Uuid // null: company-level (office) entry
   type             TransactionType
+  /// Payments in and out: the payment number (PAY-1, PAY-2, ...), editable.
+  number           String?
   date             DateTime          @db.Date
   partyId          String?           @db.Uuid
+  /// "Others": paid to or received from people not kept as parties, e.g. one-day workers (partyId is null).
+  otherParty       Boolean           @default(false)
   costCodeId       String?           @db.Uuid
   paymentMode      String?
   reference        String?
@@ -443,6 +476,8 @@ model Transaction {
   accountId        String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
   /// Payment in/out with a staff or worker party: petty cash or salary.
   staffPaymentType StaffPaymentType?
+  /// Expense or payment out paid from the petty cash a staff/worker party holds (no company account moves; their petty cash goes down).
+  chargedToPartyId String?           @db.Uuid
   /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
   extras           Json?
   /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
@@ -453,15 +488,18 @@ model Transaction {
   deletedAt        DateTime?
 
   project   Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  party     Party?            @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  party     Party?            @relation("TransactionParty", fields: [partyId], references: [id], onDelete: SetNull)
+  chargedTo Party?            @relation("TransactionChargedTo", fields: [chargedToPartyId], references: [id], onDelete: SetNull)
   account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
   /// Payment out: the purchase bills it settles. Purchase bill: the payments settling it.
   settles   BillSettlement[]  @relation("SettlementPayment")
   settledBy BillSettlement[]  @relation("SettlementBill")
 
+  @@unique([companyId, number])
   @@index([companyId, projectId, date])
   @@index([partyId])
+  @@index([chargedToPartyId])
   @@index([accountId])
 }
 
@@ -852,6 +890,7 @@ model PaymentRequest {
   companyId     String               @db.Uuid
   projectId     String?              @db.Uuid
   partyId       String?              @db.Uuid
+  otherParty    Boolean              @default(false) // "Others" (see Transaction)
   costCodeId    String?              @db.Uuid
   billId        String?              @db.Uuid // material purchase bill this pays (M5)
   amount        Decimal              @db.Decimal(16, 2)

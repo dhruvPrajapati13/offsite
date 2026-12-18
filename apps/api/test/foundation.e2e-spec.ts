@@ -123,6 +123,45 @@ describe('Milestone 1 foundation (e2e)', () => {
       await createProject({ ...owner, token: engineer.token }, 'Engineer project').expect(201);
     });
 
+    it("changes a member's name and sign-in email", async () => {
+      const email = uniqueEmail('renamed');
+      await request(http)
+        .patch(`/companies/${owner.companyId}/members/${engineerMemberId}`)
+        .set(auth(owner.token))
+        .send({ name: 'Renamed Engineer', email: email.toUpperCase() })
+        .expect(200);
+      const list = await request(http).get(`/companies/${owner.companyId}/members`).set(auth(owner.token)).expect(200);
+      expect(list.body.find((m: { id: string }) => m.id === engineerMemberId)).toMatchObject({ name: 'Renamed Engineer', email });
+
+      // Another login's email is refused.
+      const taken = await request(http)
+        .patch(`/companies/${owner.companyId}/members/${engineerMemberId}`)
+        .set(auth(owner.token))
+        .send({ email: owner.email })
+        .expect(409);
+      expect(taken.body.errors[0].path).toBe('email');
+    });
+
+    it("refuses to change the email of a login that belongs to another company too", async () => {
+      const other = await registerCompany(app, 'Gamma Builders');
+      const invite = await request(http)
+        .post(`/companies/${owner.companyId}/members`)
+        .set(auth(owner.token))
+        .send({ name: 'Shared Person', email: other.email, roleId: await roleId(owner, 'site_engineer') })
+        .expect(201);
+      await request(http)
+        .patch(`/companies/${owner.companyId}/members/${invite.body.memberId}`)
+        .set(auth(owner.token))
+        .send({ email: uniqueEmail('hijack') })
+        .expect(400);
+      // Saving with the same email (as the form does) still works.
+      await request(http)
+        .patch(`/companies/${owner.companyId}/members/${invite.body.memberId}`)
+        .set(auth(owner.token))
+        .send({ email: other.email, roleId: await roleId(owner, 'site_engineer') })
+        .expect(200);
+    });
+
     it('keeps at least one Admin', async () => {
       await request(http)
         .patch(`/companies/${owner.companyId}/members/${owner.memberId}`)

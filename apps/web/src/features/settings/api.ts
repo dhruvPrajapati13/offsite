@@ -58,6 +58,16 @@ export function useRoles() {
   return useQuery({ queryKey: ["roles", companyId], queryFn: () => api<RoleRow[]>(`/companies/${companyId}/roles`) });
 }
 
+/** Role names only; readable by every member (useRoles needs Settings). */
+export function useRoleOptions() {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["roles", companyId, "options"],
+    queryFn: () => api<{ id: string; name: string }[]>(`/companies/${companyId}/roles/options`),
+    staleTime: 60_000,
+  });
+}
+
 export interface MemberRow {
   id: string;
   userId: string;
@@ -81,6 +91,7 @@ export interface DirectoryRow {
   id: string;
   name: string;
   email: string;
+  roleId: string;
   roleName: string;
   allProjects: boolean;
 }

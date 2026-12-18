@@ -13,7 +13,8 @@ import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useMasters } from "@/features/settings/api";
 import { useAccountOptions } from "@/features/finance/api";
-import { projectBase, todayIso, useInvalidateMaterials, useUnbilledItems, type MaterialView, type UnbilledItem } from "./api";
+import { projectBase, todayIso, useInvalidateMaterials, useUnbilledItems, type MaterialView, type ReceiptInfo, type UnbilledItem } from "./api";
+import { ReceiptDocuments, receiptsOf } from "./receipt-docs";
 import { Labelled, OptionalField, toNum, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 import { PartySelect } from "./party-select";
@@ -27,7 +28,7 @@ interface Line {
   discount: string;
   specs: string;
   /** Picked from received (GRN) items: the received line and its GRN number. */
-  received?: { lineId: string; grn: string | null; requestNumber: string | null } | null;
+  received?: { lineId: string; grn: string | null; requestNumber: string | null; entryId: string; date: string; receipt: ReceiptInfo } | null;
 }
 
 const fromUnbilled = (i: UnbilledItem): Line => ({
@@ -37,7 +38,7 @@ const fromUnbilled = (i: UnbilledItem): Line => ({
   gstRate: 0,
   discount: "",
   specs: i.specs ?? "",
-  received: { lineId: i.lineId, grn: i.grn, requestNumber: i.requestNumber },
+  received: { lineId: i.lineId, grn: i.grn, requestNumber: i.requestNumber, entryId: i.entryId, date: i.date, receipt: i.receipt },
 });
 
 /**
@@ -121,6 +122,8 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
   // Received (GRN) items of the party not yet billed, and not already on this bill.
   const picked = new Set(lines.map((l) => l.received?.lineId).filter(Boolean));
   const receivable = (unbilled.data ?? []).filter((i) => !picked.has(i.lineId)).length;
+  // Challans and photos from when the picked items were received.
+  const receipts = receiptsOf(lines.flatMap((l) => (l.received ? [l.received] : [])));
 
   return (
     <Drawer
@@ -208,6 +211,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
             ))}
           </div>
         )}
+        <ReceiptDocuments receipts={receipts} />
         <button
           type="button"
           onClick={() => setPicking("library")}

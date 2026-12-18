@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { HandCoins, Plus } from "lucide-react";
-import { PAYMENT_REQUEST_STATUSES, PAYMENT_REQUEST_STATUS_LABELS } from "@offsite/shared";
+import { partyDisplayName, PAYMENT_REQUEST_STATUSES, PAYMENT_REQUEST_STATUS_LABELS } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { formatDate, formatINR } from "@/lib/format";
@@ -111,7 +111,7 @@ export default function PaymentRequestsPage() {
                     </td>
                     <td className="max-w-72 px-4 py-2.5">
                       <p className="truncate">{r.purpose}</p>
-                      {r.party && <p className="truncate text-xs text-muted">To {r.party.name}</p>}
+                      {partyDisplayName(r) && <p className="truncate text-xs text-muted">To {partyDisplayName(r)}</p>}
                     </td>
                     <td className="hidden max-w-48 truncate px-4 py-2.5 lg:table-cell">{r.project?.name ?? <span className="text-muted">Company (office)</span>}</td>
                     <td className="hidden whitespace-nowrap px-4 py-2.5 text-muted md:table-cell">{formatDate(r.neededBy)}</td>

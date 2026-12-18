@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { File as FileIcon, FileText, Paperclip, X } from "lucide-react";
 import { api } from "@/lib/api";
@@ -31,6 +31,7 @@ export function AttachmentPicker({
   accept,
   label = "Attach photos or files",
   max = 10,
+  trigger,
 }: {
   companyId: string;
   /** Omit for records not tied to a project (office expenses, payment requests, leave). */
@@ -40,8 +41,10 @@ export function AttachmentPicker({
   accept?: string;
   label?: string;
   max?: number;
+  /** Draws its own button (and whatever sits beside it), with the files listed below. */
+  trigger?: (pick: () => void, busy: boolean, full: boolean) => ReactNode;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const [input, setInput] = useState<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(0);
 
   async function upload(list: FileList) {
@@ -68,27 +71,28 @@ export function AttachmentPicker({
     if (added.length) onChange([...value, ...added]);
   }
 
+  const full = value.length >= max;
+  const list = value.length > 0 && <AttachmentList files={value} onRemove={(id) => onChange(value.filter((f) => f.id !== id))} />;
   return (
     <div className="space-y-2">
-      {value.length > 0 && <AttachmentList files={value} onRemove={(id) => onChange(value.filter((f) => f.id !== id))} />}
-      {value.length < max && (
-        <>
-          <Button variant="secondary" size="sm" onClick={() => input.current?.click()} loading={busy > 0}>
-            <Paperclip className="h-3.5 w-3.5" /> {busy > 0 ? "Uploading…" : label}
-          </Button>
-          <input
-            ref={input}
-            type="file"
-            multiple
-            hidden
-            accept={accept}
-            onChange={(e) => {
-              if (e.target.files?.length) upload(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </>
+      {trigger ? trigger(() => input?.click(), busy > 0, full) : list}
+      {!trigger && !full && (
+        <Button variant="secondary" size="sm" onClick={() => input?.click()} loading={busy > 0}>
+          <Paperclip className="h-3.5 w-3.5" /> {busy > 0 ? "Uploading…" : label}
+        </Button>
       )}
+      <input
+        ref={setInput}
+        type="file"
+        multiple
+        hidden
+        accept={accept}
+        onChange={(e) => {
+          if (e.target.files?.length) upload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      {trigger && list}
     </div>
   );
 }

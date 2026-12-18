@@ -1,11 +1,15 @@
-import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
-import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, round2, STAFF_PARTY_TYPES, type TransactionKind } from '@offsite/shared';
+import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { POSTED } from '../common/money.js';
+import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
+import { TransactionsService, TRANSACTION_INCLUDE } from '../transactions/transactions.service.js';
+import { userNames } from '../common/names.js';
+import { ledgerWorkbook, partiesWorkbook } from './party-export.js';
 
 const uuid = { schema: z.uuid() };
 
@@ -15,6 +19,7 @@ export class FinanceController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly finance: FinanceService,
+    private readonly transactions: TransactionsService,
   ) {}
 
   @Get('overview')
@@ -30,7 +35,7 @@ export class FinanceController {
       this.finance.movements(companyId),
       this.finance.partyTotals(companyId),
       this.prisma.transaction.findMany({
-        where: { companyId, ...POSTED, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
+        where: { companyId, ...POSTED, ...COMPANY_MONEY, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
         select: { date: true, type: true, total: true },
       }),
       this.prisma.paymentRequest.aggregate({ where: { companyId, deletedAt: null, status: 'pending' }, _count: { _all: true }, _sum: { amount: true } }),
@@ -84,64 +89,248 @@ export class FinanceController {
   @Get('parties')
   @RequirePermission('finance', 'view')
   async parties(@CurrentMember() member: MemberContext) {
-    const [rows, totals, projects] = await Promise.all([
-      this.prisma.party.findMany({ where: { companyId: member.companyId, deletedAt: null }, orderBy: { name: 'asc' } }),
-      this.finance.partyTotals(member.companyId),
-      this.prisma.projectParty.groupBy({ by: ['partyId'], where: { project: { companyId: member.companyId, deletedAt: null } }, _count: { _all: true } }),
-    ]);
-    const projectCount = new Map(projects.map((p) => [p.partyId, p._count._all]));
-    return rows.map((p) => ({
-      id: p.id,
-      type: p.type,
-      name: p.name,
-      phone: p.phone,
-      email: p.email,
-      gstin: p.gstin,
-      address: p.address,
-      projectCount: projectCount.get(p.id) ?? 0,
-      ...(totals.get(p.id) ?? { billed: 0, paid: 0, balance: 0 }),
-    }));
+    return this.partyRows(member.companyId);
   }
 
-  /** Approved entries with the party on every project and in the office, oldest first, with a running balance. */
+  /** Excel sheet of every party with its type, balance and status. */
+  @Get('parties/export')
+  @RequirePermission('finance', 'view')
+  async exportParties(@CurrentMember() member: MemberContext, @Res({ passthrough: true }) res: Response) {
+    const rows = await this.partyRows(member.companyId);
+    const buffer = await partiesWorkbook(rows);
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(buffer, { type: XLSX, disposition: 'attachment; filename="parties.xlsx"' });
+  }
+
+  /**
+   * Everything with one party on every project and in the office, newest first, split into tabs
+   * (received, paid, purchases, expenses, sales). Pending entries are listed and marked; balances count approved entries only.
+   */
   @Get('parties/:partyId/ledger')
   @RequirePermission('finance', 'view')
   async ledger(@CurrentMember() member: MemberContext, @Param('partyId', uuid) partyId: string) {
-    const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId: member.companyId, deletedAt: null } });
-    if (!party) throw new NotFoundException('Party not found');
-    const rows = await this.prisma.transaction.findMany({
-      where: { companyId: member.companyId, partyId, ...POSTED },
-      include: { project: { select: { id: true, name: true } } },
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    return this.buildLedger(member, partyId);
+  }
+
+  @Get('parties/:partyId/ledger/export')
+  @RequirePermission('finance', 'view')
+  async exportLedger(@CurrentMember() member: MemberContext, @Param('partyId', uuid) partyId: string, @Res({ passthrough: true }) res: Response) {
+    const ledger = await this.buildLedger(member, partyId);
+    const buffer = await ledgerWorkbook(ledger);
+    const name = ledger.party.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'party';
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(buffer, { type: XLSX, disposition: `attachment; filename="${name}-ledger.xlsx"` });
+  }
+
+  /**
+   * The signed-in member's own petty cash: the staff and worker parties linked to them (by mobile number),
+   * with what they were given, what they spent and each entry. Needs no Finance permission: it is their own money.
+   */
+  @Get('my-petty-cash')
+  async myPettyCash(@CurrentMember() member: MemberContext) {
+    const parties = await this.prisma.party.findMany({
+      where: { companyId: member.companyId, memberId: member.id, deletedAt: null },
+      select: { id: true },
+      orderBy: { name: 'asc' },
     });
-    let running = 0;
-    const entries = rows.map((t) => {
-      const effect = partyBalanceEffect(t.type as TransactionKind, Number(t.total));
-      running = round2(running + effect);
+    const ledgers = await Promise.all(parties.map((p) => this.buildLedger(member, p.id, { own: true })));
+    return {
+      accounts: ledgers.map((l) => ({
+        party: l.party,
+        pettyCash: l.staff?.pettyCash ?? 0,
+        given: l.staff?.given ?? 0,
+        returned: l.staff?.returned ?? 0,
+        spent: l.staff?.spent ?? 0,
+        entries: l.entries.filter((e) => e.staffPaymentType !== 'salary'),
+      })),
+    };
+  }
+
+  private async partyRows(companyId: string) {
+    const [rows, totals, projects] = await Promise.all([
+      this.prisma.party.findMany({
+        where: { companyId, deletedAt: null },
+        orderBy: { name: 'asc' },
+        include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } }, department: { select: { name: true } } },
+      }),
+      this.finance.partyTotals(companyId),
+      this.prisma.projectParty.groupBy({ by: ['partyId'], where: { project: { companyId, deletedAt: null } }, _count: { _all: true } }),
+    ]);
+    const projectCount = new Map(projects.map((p) => [p.partyId, p._count._all]));
+    return rows.map((p) => {
+      const t = totals.get(p.id) ?? { billed: 0, paid: 0, spent: 0, opening: Number(p.openingBalance), balance: Number(p.openingBalance) };
       return {
-        id: t.id,
-        date: isoDate(t.date),
-        type: t.type,
-        project: t.project,
-        reference: t.reference,
-        total: num(t.total),
-        debit: effect > 0 ? effect : 0,
-        credit: effect < 0 ? -effect : 0,
-        balance: running,
+        id: p.id,
+        type: p.type,
+        code: p.code,
+        active: p.active,
+        role: p.role,
+        department: p.department?.name ?? null,
+        name: p.name,
+        phone: p.phone,
+        email: p.email,
+        gstin: p.gstin,
+        address: p.address,
+        openingBalance: Number(p.openingBalance),
+        member: p.member ? { id: p.member.id, name: p.member.user.name } : null,
+        projectCount: projectCount.get(p.id) ?? 0,
+        billed: t.billed,
+        paid: t.paid,
+        spent: t.spent,
+        balance: t.balance,
+        status: partyStatus(t.balance, p.type),
       };
     });
-    // Staff and workers: what is with them as petty cash, and paid as salary (payments out less money returned).
-    let staff: { pettyCash: number; salary: number } | null = null;
-    if ((STAFF_PARTY_TYPES as readonly string[]).includes(party.type)) {
-      const sum = (kind: 'petty_cash' | 'salary') =>
-        round2(rows.filter((t) => t.staffPaymentType === kind).reduce((s, t) => s + (t.type === 'payment_out' ? 1 : t.type === 'payment_in' ? -1 : 0) * Number(t.total), 0));
-      staff = { pettyCash: sum('petty_cash'), salary: sum('salary') };
+  }
+
+  /** @param opts.own the member's own petty cash: only parties linked to them. */
+  private async buildLedger(member: MemberContext, partyId: string, opts: { own?: boolean } = {}) {
+    const party = await this.prisma.party.findFirst({
+      where: { id: partyId, companyId: member.companyId, deletedAt: null, ...(opts.own ? { memberId: member.id } : {}) },
+      include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } } },
+    });
+    if (!party) throw new NotFoundException('Party not found');
+    const rows = await this.prisma.transaction.findMany({
+      where: { companyId: member.companyId, deletedAt: null, approvalStatus: { not: 'rejected' }, OR: [{ partyId }, { chargedToPartyId: partyId }] },
+      include: TRANSACTION_INCLUDE,
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+    const names = await userNames(this.prisma, rows.map((r) => r.createdById));
+    const staffType = (STAFF_PARTY_TYPES as readonly string[]).includes(party.type);
+    const opening = Number(party.openingBalance);
+
+    let balance = opening;
+    const staff = { pettyCash: opening, salary: 0, given: 0, returned: 0, spent: 0 };
+    const entries = rows.map((row) => {
+      const t = this.transactions.toDto(row, names);
+      const approved = t.approvalStatus === 'approved';
+      const spentByParty = row.chargedToPartyId === partyId;
+      // How the entry moves this party's balance: spending their petty cash lowers it.
+      const effect = spentByParty ? -t.total : partyBalanceEffect(t.type as TransactionKind, t.total);
+      if (approved) {
+        balance = round2(balance + effect);
+        if (spentByParty) {
+          staff.spent = round2(staff.spent + t.total);
+          staff.pettyCash = round2(staff.pettyCash - t.total);
+        } else if (t.staffPaymentType) {
+          const sign = t.type === 'payment_out' ? 1 : t.type === 'payment_in' ? -1 : 0;
+          if (t.staffPaymentType === 'salary') staff.salary = round2(staff.salary + sign * t.total);
+          else {
+            staff.pettyCash = round2(staff.pettyCash + sign * t.total);
+            if (sign > 0) staff.given = round2(staff.given + t.total);
+            else staff.returned = round2(staff.returned + t.total);
+          }
+        }
+      }
+      const by = t.createdByName ?? 'Company';
+      const category = ledgerCategory(t.type as TransactionKind, spentByParty);
+      const title = spentByParty
+        ? t.type === 'payment_out'
+          ? `${party.name} → ${partyDisplayName(t) ?? '—'}`
+          : partyDisplayName(t) ? `Site expense · ${partyDisplayName(t)}` : 'Site expense'
+        : t.type === 'payment_out'
+          ? `${t.chargedTo ? t.chargedTo.name : by} → ${party.name}`
+          : t.type === 'payment_in'
+            ? `${party.name} → ${by}`
+            : t.isMaterial && t.type === 'purchase'
+              ? 'Material purchase'
+              : TRANSACTION_TYPE_LABELS[t.type as TransactionKind];
+      return {
+        id: t.id,
+        date: t.date,
+        type: t.type,
+        category,
+        title,
+        project: t.project,
+        reference: t.reference,
+        notes: t.notes,
+        total: t.total,
+        effect,
+        approvalStatus: t.approvalStatus,
+        staffPaymentType: t.staffPaymentType,
+        number: t.number,
+        billStatus: t.billPayment?.status ?? null,
+        paymentMode: t.paymentMode,
+        createdByName: t.createdByName,
+      };
+    });
+
+    // What they spent, oldest first, is covered by the petty cash they were given. Anything past it came out of
+    // their own pocket and is still unpaid.
+    if (staffType) {
+      const spends: { billStatus: BillPaymentStatus | null; total: number }[] = entries.filter((e, i) => rows[i].chargedToPartyId === partyId && e.approvalStatus === 'approved');
+      let left = Math.max(0, round2(opening + staff.given - staff.returned));
+      for (const entry of spends.reverse()) {
+        const covered = Math.min(left, entry.total);
+        left = round2(left - covered);
+        entry.billStatus = billPaymentStatus(entry.total, covered);
+      }
     }
+
+    const tabs = LEDGER_CATEGORIES.map((key) => {
+      const list = entries.filter((e) => e.category === key);
+      return { key, label: ledgerTabLabel(key, staffType), count: list.length, total: round2(list.filter((e) => e.approvalStatus === 'approved').reduce((s, e) => s + e.total, 0)) };
+    }).filter((t) => t.count > 0);
+
     return {
-      party: { id: party.id, name: party.name, type: party.type },
-      entries: entries.map((e, i) => ({ ...e, staffPaymentType: rows[i].staffPaymentType })),
-      balance: running,
-      staff,
+      party: {
+        id: party.id,
+        name: party.name,
+        type: party.type,
+        role: party.role,
+        phone: party.phone,
+        email: party.email,
+        gstin: party.gstin,
+        address: party.address,
+        openingBalance: opening,
+        member: party.member ? { id: party.member.id, name: party.member.user.name } : null,
+      },
+      balance: round2(balance),
+      status: partyStatus(balance, party.type),
+      // Staff and workers: what is with them as petty cash (given − returned − spent) and paid as salary.
+      staff: staffType ? staff : null,
+      tabs,
+      entries,
     };
+  }
+}
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const LEDGER_CATEGORIES = ['received', 'paid', 'purchase', 'expense', 'sales', 'other'] as const;
+type LedgerCategory = (typeof LEDGER_CATEGORIES)[number];
+
+/** Which ledger tab an entry belongs to, seen from the party. */
+function ledgerCategory(type: TransactionKind, spentByParty: boolean): LedgerCategory {
+  if (spentByParty) return type === 'payment_out' ? 'paid' : 'expense';
+  switch (type) {
+    case 'payment_out':
+      return 'received';
+    case 'payment_in':
+      return 'paid';
+    case 'purchase':
+      return 'purchase';
+    case 'expense':
+      return 'expense';
+    case 'sales_invoice':
+      return 'sales';
+    default:
+      return 'other';
+  }
+}
+
+function ledgerTabLabel(key: LedgerCategory, staff: boolean) {
+  switch (key) {
+    case 'received':
+      return 'Party received';
+    case 'paid':
+      return 'Party paid';
+    case 'purchase':
+      return 'Purchases';
+    case 'expense':
+      return staff ? 'Site expense' : 'Expenses';
+    case 'sales':
+      return 'Sales invoices';
+    default:
+      return 'Other';
   }
 }

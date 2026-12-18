@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { computeTransactionTotals, wageFor, type AttendanceStatus, type TransactionType } from '@offsite/shared';
+import { NUMBERED_TYPES, PAYMENT_NUMBER_PREFIX, computeTransactionTotals, wageFor, type AttendanceStatus, type TransactionType } from '@offsite/shared';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 
 const DAY = 86_400_000;
@@ -58,8 +58,9 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
   const costCodes = Object.fromEntries((await prisma.costCode.findMany({ where: { companyId } })).map((c) => [c.code, c.id]));
 
   // ---------- Parties ----------
+  let partyCode = 0;
   const party = (type: 'client' | 'vendor' | 'subcontractor' | 'labour_contractor', name: string, extra: object = {}) =>
-    prisma.party.create({ data: { companyId, type, name, createdById: admin.userId, ...extra } });
+    prisma.party.create({ data: { companyId, type, name, code: String(++partyCode), createdById: admin.userId, ...extra } });
   const gvClient = await party('client', 'Green Valley Developers', { phone: '+91 98260 11223', gstin: '23AAGCG1234K1Z2', address: 'AB Road, Indore' });
   const skyClient = await party('client', 'Skyline Realty', { phone: '+91 98930 44556', gstin: '23AAKCS5678L1Z9' });
   const cement = await party('vendor', 'Shree Cement Traders', { phone: '+91 94250 77881', gstin: '23ABCPS4321M1Z4', address: 'Loha Mandi, Indore' });
@@ -109,6 +110,7 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
     { projectId: sct.id, type: 'purchase', date: day(-20), partyId: cement.id, costCode: 'CC-01', gstRate: 28, items: [{ description: 'PPC cement', quantity: 1200, unit: 'bags', rate: 345 }] },
     { projectId: sct.id, type: 'payment_out', date: day(-10), partyId: cement.id, amount: 300000, paymentMode: 'bank_transfer' },
   ];
+  let paymentNumber = 0;
   for (const t of txs) {
     const totals = computeTransactionTotals({ type: t.type, amount: t.amount, gstRate: t.gstRate ?? 0, items: t.items });
     await prisma.transaction.create({
@@ -116,6 +118,7 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
         companyId,
         projectId: t.projectId,
         type: t.type,
+        number: NUMBERED_TYPES.includes(t.type) ? `${PAYMENT_NUMBER_PREFIX}${++paymentNumber}` : null,
         date: t.date,
         partyId: t.partyId ?? null,
         costCodeId: t.costCode ? costCodes[t.costCode] : null,

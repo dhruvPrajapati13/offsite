@@ -1,11 +1,13 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema } from '@offsite/shared';
+import { costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userNames } from '../common/names.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { isCompanyMoney } from '../common/money.js';
+import { ownEntries, seenBy, typeFilter } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { TRANSACTION_INCLUDE, TransactionsService, type TransactionBody } from './transactions.service.js';
@@ -23,9 +25,9 @@ function assertManual(type: string) {
 }
 
 /** Same filters for the project tab and company Finance. */
-export function transactionFilters(q: Query): Prisma.TransactionWhereInput {
+export function transactionFilters(member: MemberContext, q: Query): Prisma.TransactionWhereInput {
   return {
-    ...(q.type ? { type: q.type } : {}),
+    ...(q.type ? typeFilter(member, q.type) : {}),
     ...(q.partyId ? { partyId: q.partyId } : {}),
     ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {}),
   };
@@ -33,14 +35,15 @@ export function transactionFilters(q: Query): Prisma.TransactionWhereInput {
 
 /** Totals by type over approved entries. */
 export async function transactionSummary(prisma: PrismaService, where: Prisma.TransactionWhereInput) {
-  const sums = await prisma.transaction.groupBy({ by: ['type'], where: { ...where, approvalStatus: 'approved' }, _sum: { total: true, cgst: true, sgst: true } });
-  const get = (type: string) => Number(sums.find((s) => s.type === type)?._sum.total ?? 0);
+  const sums = await prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where: { ...where, approvalStatus: 'approved' }, _sum: { total: true, cgst: true, sgst: true } });
+  const add = (rows: typeof sums) => round2(rows.reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
+  const get = (type: string) => add(sums.filter((s) => s.type === type));
   const gst = (type: string) => {
-    const s = sums.find((x) => x.type === type)?._sum;
-    return Number(s?.cgst ?? 0) + Number(s?.sgst ?? 0);
+    return sums.filter((x) => x.type === type).reduce((s, x) => s + Number(x._sum.cgst ?? 0) + Number(x._sum.sgst ?? 0), 0);
   };
   const moneyIn = get('payment_in');
-  const moneyOut = round2(get('payment_out') + get('expense') + get('salary') + get('salary_advance'));
+  // Petty cash counts when it's given, not again when it's spent.
+  const moneyOut = add(sums.filter((s) => MONEY_OUT_TYPES.includes(s.type) && isCompanyMoney(s)));
   return {
     moneyIn,
     moneyOut,
@@ -48,7 +51,8 @@ export async function transactionSummary(prisma: PrismaService, where: Prisma.Tr
     // Material returns are credits against purchases.
     purchases: round2(get('purchase') - get('material_return')),
     sales: get('sales_invoice'),
-    expenses: get('expense'),
+    // Payments out to Others are expenses too (see costKind).
+    expenses: add(sums.filter((s) => costKind(s) === 'expense')),
     salaries: get('salary'),
     inputGst: round2(gst('purchase') + gst('expense') - gst('material_return')),
     outputGst: round2(gst('sales_invoice')),
@@ -58,7 +62,8 @@ export async function transactionSummary(prisma: PrismaService, where: Prisma.Tr
 /**
  * Money on a project. Who sees what:
  * - finance "view": every transaction on projects they can open, plus the totals;
- * - finance "create" without "view" (e.g. site engineers): only the entries they made themselves.
+ * - finance "create" without "view" (e.g. site engineers): the entries they made, and money given to them, which
+ *   reads as a payment in on their side (see own-transactions).
  * Totals count approved entries only; pending and rejected ones are listed with their status.
  */
 @Controller('companies/:companyId/projects/:projectId/transactions')
@@ -71,8 +76,13 @@ export class TransactionsController {
 
   private scope(member: MemberContext, projectId: string): Prisma.TransactionWhereInput {
     if (hasPermission(member, 'finance', 'view')) return { companyId: member.companyId, projectId, deletedAt: null };
-    if (hasPermission(member, 'finance', 'create')) return { companyId: member.companyId, projectId, deletedAt: null, createdById: member.userId };
+    if (hasPermission(member, 'finance', 'create')) return { companyId: member.companyId, projectId, deletedAt: null, ...ownEntries(member) };
     throw new ForbiddenException("Your role doesn't allow this action");
+  }
+
+  /** What they may change: without finance "view", only what they entered. */
+  private editable(member: MemberContext, projectId: string, id: string): Prisma.TransactionWhereInput {
+    return { AND: [this.scope(member, projectId), { id }, hasPermission(member, 'finance', 'view') ? {} : { createdById: member.userId }] };
   }
 
   @Get()
@@ -81,7 +91,7 @@ export class TransactionsController {
     await getAccessibleProject(this.prisma, member, projectId);
     const base = this.scope(member, projectId);
     const rows = await this.prisma.transaction.findMany({
-      where: { ...base, ...transactionFilters(q) },
+      where: { AND: [base, transactionFilters(member, q)] },
       include: TRANSACTION_INCLUDE,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 1000,
@@ -94,6 +104,7 @@ export class TransactionsController {
     return {
       items: rows.map((r) => ({
         ...this.transactions.toDto(r, names),
+        ...seenBy(member, r),
         attachmentCount: counts.get(r.id) ?? 0,
         waitingOn: approvals.get(r.id)?.waitingOn ?? null,
       })),
@@ -112,7 +123,7 @@ export class TransactionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const project = await getAccessibleProject(this.prisma, member, projectId);
-    const buffer = await transactionsWorkbook(this.prisma, member.companyId, { ...this.scope(member, projectId), ...transactionFilters(q) });
+    const buffer = await transactionsWorkbook(this.prisma, member.companyId, { AND: [this.scope(member, projectId), transactionFilters(member, q)] });
     const safe = project.name.replace(/[^\w-]+/g, '-').slice(0, 40);
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(buffer, {
@@ -137,7 +148,7 @@ export class TransactionsController {
   @RequirePermission('project', 'view')
   async detail(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Param('transactionId', uuid) transactionId: string) {
     await getAccessibleProject(this.prisma, member, projectId);
-    return this.transactions.detail({ ...this.scope(member, projectId), id: transactionId });
+    return this.transactions.detail(member, { ...this.scope(member, projectId), id: transactionId });
   }
 
   @Post()
@@ -157,7 +168,7 @@ export class TransactionsController {
     @Body({ schema: transactionSchema }) body: TransactionBody,
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
-    const existing = await this.prisma.transaction.findFirst({ where: { ...this.scope(member, projectId), id: transactionId } });
+    const existing = await this.prisma.transaction.findFirst({ where: this.editable(member, projectId, transactionId) });
     if (!existing) throw new NotFoundException('Transaction not found');
     assertManual(existing.type);
     await this.transactions.assertNotMaterial(existing);
@@ -170,7 +181,7 @@ export class TransactionsController {
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Param('transactionId', uuid) transactionId: string) {
     await getAccessibleProject(this.prisma, member, projectId);
-    const existing = await this.prisma.transaction.findFirst({ where: { ...this.scope(member, projectId), id: transactionId } });
+    const existing = await this.prisma.transaction.findFirst({ where: this.editable(member, projectId, transactionId) });
     if (!existing) throw new NotFoundException('Transaction not found');
     assertManual(existing.type);
     await this.transactions.assertNotMaterial(existing);

@@ -173,6 +173,10 @@ describe('Material section (e2e)', () => {
     });
 
     it('receives part of a request (GRN)', async () => {
+      const photo = await as(engineer.token)
+        .post(`${p}/attachments`)
+        .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0]), { filename: 'challan.jpg', contentType: 'image/jpeg' })
+        .expect(201);
       const res = await as(engineer.token)
         .post(`${p}/material-entries/received`)
         .send({
@@ -181,6 +185,7 @@ describe('Material section (e2e)', () => {
           deliveryChallan: 'DC-7781',
           vehicleNo: 'UP16 BT 4412',
           lines: [{ materialId: ppc, quantity: 400, requestLineId }],
+          attachmentIds: [photo.body.id],
         })
         .expect(201);
       expect(res.body).toMatchObject({ type: 'received', number: 'GRN-1', deliveryChallan: 'DC-7781' });
@@ -259,6 +264,8 @@ describe('Material section (e2e)', () => {
       expect(vendors.body).toEqual([{ party: { id: vendorId, name: 'Shree Ganesh Hardware' }, count: 1 }]);
       const items = await as(owner.token).get(`${p}/material-bills/unbilled/${vendorId}`).expect(200);
       expect(items.body[0]).toMatchObject({ lineId: grnLineId, grn: 'GRN-1', quantity: 400, requestNumber: 'MR-1', material: { id: ppc } });
+      // The challan and photo from receiving come along, for whoever prepares the bill.
+      expect(items.body[0].receipt).toMatchObject({ deliveryChallan: 'DC-7781', vehicleNo: 'UP16 BT 4412', attachments: [{ name: 'challan.jpg' }] });
 
       const bill = await as(owner.token)
         .post(`${p}/material-bills`)
@@ -266,6 +273,7 @@ describe('Material section (e2e)', () => {
         .expect(201);
       billId = bill.body.id;
       expect(bill.body).toMatchObject({ type: 'purchase', total: 158120, isMaterial: true });
+      expect(bill.body.receipts).toEqual([expect.objectContaining({ grn: 'GRN-1', deliveryChallan: 'DC-7781', attachments: [expect.objectContaining({ name: 'challan.jpg' })] })]);
       expect((await as(owner.token).get(`${p}/material-bills/unbilled`).expect(200)).body).toEqual([]);
       const again = await as(owner.token)
         .post(`${p}/material-bills`)

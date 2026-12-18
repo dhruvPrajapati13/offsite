@@ -1,21 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { toast } from "sonner";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
-import { BILL_PAYMENT_STATUS_LABELS, PARTY_TYPE_LABELS, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
-import { api } from "@/lib/api";
+import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
+import { Drawer } from "@/components/ui/overlay";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
+import { ReceiptDocuments } from "@/features/materials/receipt-docs";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
-import { BILL_STATUS_TONE, isSystemType, TYPE_TONE, txBase, useInvalidateMoney, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { BILL_STATUS_TONE, isSystemType, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 
 const modeLabel = (m: string | null) => (m ? PAYMENT_MODE_LABELS[m as keyof typeof PAYMENT_MODE_LABELS] ?? m : null);
 
@@ -41,38 +41,17 @@ export function TransactionDetailDrawer({
   const query = useTransaction(scope, transactionId);
   const costCodes = useMasters("cost-codes");
   const canEdit = usePermission("finance", "edit");
-  const canDelete = usePermission("finance", "delete");
-  const invalidate = useInvalidateMoney();
+  const canDeleteTx = useCanDeleteTransaction();
   const [confirm, setConfirm] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const canRequest = usePermission("finance", "create");
   const t = query.data;
   // Salary entries are posted by Payroll and changed there; material entries in the Material section.
   const system = !!t && isSystemType(t.type);
   const material = !!t?.isMaterial;
-  // Material bills and returns are deleted through the Material routes; transfers from the Material tab.
-  const materialDeletable = material && !!t?.project && t.type !== "material_transfer";
-  const showEdit = canEdit && !system && !material;
-  const showDelete = canDelete && !system && (!material || materialDeletable);
-  const title = t ? (material && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[t.type]) : "Transaction";
-
-  async function remove() {
-    if (!t) return;
-    setDeleting(true);
-    try {
-      const url = material ? `/companies/${companyId}/projects/${t.project!.id}/material-bills/${t.id}` : `${txBase(companyId, scope)}/${t.id}`;
-      await api(url, { method: "DELETE" });
-      await invalidate();
-      toast.success("Transaction deleted");
-      setConfirm(false);
-      onClose();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setDeleting(false);
-    }
-  }
+  const showEdit = canEdit && !t?.viewOnly && !system && !material;
+  const showDelete = canDeleteTx(t);
+  const title = t ? (material && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[shownType(t)]) : "Transaction";
 
   const costCode = t?.costCodeId ? costCodes.data?.find((c) => c.id === t.costCodeId) : null;
 
@@ -82,7 +61,7 @@ export function TransactionDetailDrawer({
         open={!!transactionId}
         onClose={onClose}
         title={title}
-        description={t ? `${formatDate(t.date)}${t.reference ? ` · ${t.reference}` : ""}` : undefined}
+        description={t ? `${t.number ? `${t.number} · ` : ""}${formatDate(t.date)}${t.reference ? ` · ${t.reference}` : ""}` : undefined}
         width="max-w-2xl"
         footer={
           t && (showEdit || showDelete) ? (
@@ -109,7 +88,7 @@ export function TransactionDetailDrawer({
           <div className="space-y-6 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="flex flex-wrap items-center gap-2">
-                <Badge tone={TYPE_TONE[t.type]}>{title}</Badge>
+                <Badge tone={TYPE_TONE[shownType(t)]}>{title}</Badge>
                 {t.billPayment && <Badge tone={BILL_STATUS_TONE[t.billPayment.status]}>{BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}</Badge>}
                 <ApprovalBadge status={t.approvalStatus} />
               </span>
@@ -134,9 +113,18 @@ export function TransactionDetailDrawer({
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{t.project?.name ?? "Company (office)"}</Item>
-              <Item label="Account">{t.account?.name ?? "—"}</Item>
-              <Item label="Party">{t.party ? `${t.party.name} (${PARTY_TYPE_LABELS[t.party.type]})` : "—"}</Item>
+              {t.chargedTo ? (
+                <Item label="Paid from">Petty cash of {t.chargedTo.name}</Item>
+              ) : (
+                <Item label="Account">{t.account?.name ?? "—"}</Item>
+              )}
+              {t.myType ? (
+                <Item label={t.myType === "payment_in" ? "Received from" : "Returned to"}>{t.createdByName ?? "Company (office)"}</Item>
+              ) : (
+                <Item label="Party">{t.party ? `${t.party.name} (${partyTypeLabel(t.party)})` : t.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
+              )}
               <Item label="Date">{formatDate(t.date)}</Item>
+              {t.number && <Item label="Payment number">{t.number}</Item>}
               <Item label="Reference">{t.reference ?? "—"}</Item>
               <Item label="Payment mode">{t.paymentMode ? PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : "—"}</Item>
               {t.staffPaymentType && <Item label="Payment type">{STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]}</Item>}
@@ -287,6 +275,7 @@ export function TransactionDetailDrawer({
                 <AttachmentList files={t.attachments} />
               </div>
             )}
+            {!!t.receipts?.length && <ReceiptDocuments receipts={t.receipts} />}
           </div>
         )}
       </Drawer>
@@ -297,16 +286,7 @@ export function TransactionDetailDrawer({
           prefill={{ billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.billPayment?.balanceDue ?? t.total, purpose: `Payment for material bill${t.reference ? ` ${t.reference}` : ""}` }}
         />
       )}
-      <ConfirmDialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
-        onConfirm={remove}
-        loading={deleting}
-        danger
-        title="Delete transaction?"
-        confirmLabel="Delete"
-        message="Party balances and project totals will be updated."
-      />
+      <DeleteTransactionDialog scope={scope} transaction={confirm ? t ?? null : null} onClose={() => setConfirm(false)} onDeleted={onClose} />
     </>
   );
 }

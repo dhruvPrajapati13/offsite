@@ -5,6 +5,7 @@ import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type 
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
+import type { ReceiptDoc } from "@/features/materials/api";
 
 /**
  * Where transactions are listed and saved: one project's Transactions tab, or company Finance
@@ -73,14 +74,20 @@ export const BILL_STATUS_TONE: Record<BillPaymentStatus, "green" | "amber" | "re
 export interface Transaction {
   id: string;
   type: TransactionKind;
+  /** Payments in and out: the payment number. */
+  number: string | null;
   date: string;
   project: { id: string; name: string } | null;
-  party: { id: string; name: string; type: PartyType } | null;
+  party: { id: string; name: string; type: PartyType; role?: { name: string } | null } | null;
+  /** "Others": people not kept as parties (party is null). */
+  otherParty: boolean;
   account: { id: string; name: string } | null;
   costCodeId: string | null;
   paymentMode: string | null;
   /** Payment in/out with a staff or worker party. */
   staffPaymentType: StaffPaymentType | null;
+  /** Expense or payment out paid from this staff/worker party's petty cash (no company account moved). */
+  chargedTo?: { id: string; name: string; type: PartyType } | null;
   reference: string | null;
   notes: string | null;
   subtotal: number;
@@ -97,6 +104,13 @@ export interface Transaction {
   billPayment: BillPayment | null;
   /** Payment out: the bills it settles. */
   settles: { billId: string; reference: string | null; date: string; billTotal: number; amount: number }[];
+  /**
+   * Set when the person looking is on the other end of the payment: the type from their side. Whoever gives sees
+   * a payment out, whoever receives sees a payment in.
+   */
+  myType?: "payment_in" | "payment_out" | null;
+  /** Someone else's entry about their money: shown, but not theirs to change. */
+  viewOnly?: boolean;
   createdById: string | null;
   createdByName: string | null;
   createdAt: string;
@@ -110,6 +124,8 @@ export interface TransactionRow extends Transaction {
 
 export interface TransactionDetail extends Transaction {
   attachments: FileDto[];
+  /** Material purchase bill: the receipts (GRNs) it bills, with their delivery challans and site photos. */
+  receipts?: ReceiptDoc[];
 }
 
 export interface TransactionSummary {
@@ -163,6 +179,16 @@ export function useTransaction(scope: TxScope, id: string | null) {
   });
 }
 
+/** The number a new payment gets. */
+export function useNextPaymentNumber(enabled: boolean) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["transactions", companyId, "next-number"],
+    queryFn: () => api<{ number: string }>(`/companies/${companyId}/finance/transactions/next-number`),
+    enabled,
+  });
+}
+
 /** After a money change: transactions, party balances/ledgers, project totals and Finance figures. */
 export function useInvalidateMoney() {
   const qc = useQueryClient();
@@ -176,6 +202,9 @@ export function useInvalidateMoney() {
       qc.invalidateQueries({ queryKey: ["approvals", companyId] }),
     ]);
 }
+
+/** The type as it reads to the person looking. */
+export const shownType = (t: Pick<Transaction, "type" | "myType">): TransactionKind => t.myType ?? t.type;
 
 /** Entries posted by Payroll: shown everywhere, edited only in Payroll. */
 export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(t);
@@ -201,8 +230,8 @@ export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blu
 };
 
 export const NEW_TITLES: Record<TransactionType, string> = {
-  payment_in: "New payment in",
-  payment_out: "New payment out",
+  payment_in: "Payment in",
+  payment_out: "Payment out",
   purchase: "New purchase bill",
   expense: "New expense",
   sales_invoice: "New sales invoice",

@@ -68,6 +68,11 @@ export const inviteMemberSchema = z.object({
 export type InviteMemberInput = z.input<typeof inviteMemberSchema>;
 
 export const updateMemberSchema = z.object({
+  /** Name and sign-in email: changed only for someone whose login belongs to this company alone. */
+  name: trimmed(100).min(2, 'Enter a name').optional(),
+  email: z.email('Enter a valid email').trim().toLowerCase().optional(),
+  /** Mobile number: links staff and worker parties with the same number to this login (their petty cash). Empty clears it. */
+  phone: z.union([z.string().trim().max(30, 'Up to 30 characters'), z.null()]).optional(),
   roleId: z.uuid().optional(),
   allProjects: z.boolean().optional(),
   projectIds: z.array(z.uuid()).optional(),

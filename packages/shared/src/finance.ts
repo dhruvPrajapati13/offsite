@@ -84,17 +84,21 @@ export const PAYMENT_REQUEST_STATUS_LABELS: Record<PaymentRequestStatus, string>
   paid: 'Paid',
 };
 
-export const paymentRequestSchema = z.object({
-  amount: amount(1, 1e12, 'an amount'),
-  purpose: trimmed(300).min(3, 'Say what the money is for'),
-  projectId: optionalId,
-  partyId: optionalId,
-  costCodeId: optionalId,
-  /** The material purchase bill this payment is for (same party). */
-  billId: optionalId,
-  neededBy: optionalDate,
-  attachmentIds: z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]),
-});
+export const paymentRequestSchema = z
+  .object({
+    amount: amount(1, 1e12, 'an amount'),
+    purpose: trimmed(300).min(3, 'Say what the money is for'),
+    projectId: optionalId,
+    partyId: optionalId,
+    /** "Others" instead of a party, e.g. one-day workers. */
+    otherParty: z.boolean().default(false),
+    costCodeId: optionalId,
+    /** The material purchase bill this payment is for (same party). */
+    billId: optionalId,
+    neededBy: optionalDate,
+    attachmentIds: z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]),
+  })
+  .refine((r) => !(r.otherParty && r.partyId), { message: 'Pick a party or Others, not both', path: ['partyId'] });
 export type PaymentRequestInput = z.input<typeof paymentRequestSchema>;
 
 export const paymentRequestQuerySchema = z.object({
