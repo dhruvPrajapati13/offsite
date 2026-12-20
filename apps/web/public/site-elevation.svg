@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 590" preserveAspectRatio="none" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="#405f86"/>
+      <stop offset="1" stop-color="#1b304e"/>
+    </linearGradient>
+    <linearGradient id="shadow" x2=".1" y2="1">
+      <stop stop-color="#243f60"/>
+      <stop offset="1" stop-color="#14253b"/>
+    </linearGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="#14203a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#101a2b" stop-opacity=".68"/>
+    </linearGradient>
+    <pattern id="glassWall" width="60" height="66" patternUnits="userSpaceOnUse">
+      <path d="M0 0H60V66H0Z" fill="url(#glass)"/>
+      <path d="M0 0H60V66H0ZM3 0V66M20 0V66M40 0V66M0 17H60M0 20H60" stroke="#b1cbeb" stroke-width=".8"/>
+      <path d="M0 0H60V7H0Z" fill="#15253d" opacity=".65"/>
+      <path d="M5 44 17 32M5 49 17 37M44 37 56 25" stroke="#d4e4ff" opacity=".34"/>
+    </pattern>
+    <pattern id="truss" width="24" height="16" patternUnits="userSpaceOnUse">
+      <path d="M0 16 12 0 24 16M0 0V16" stroke="#ffca72" stroke-width="1.4"/>
+    </pattern>
+    <pattern id="mast" width="30" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 0 21 18 0 36M21 0 30 18 21 36M0 0H30M0 35H30" stroke="#ffc96c" stroke-width="1.8"/>
+      <path d="M1 0 21 36M4 0V36M24 0V36M13 0V36" stroke="#ffc96c" opacity=".45"/>
+    </pattern>
+    <pattern id="city" width="16" height="15" patternUnits="userSpaceOnUse">
+      <path d="M0 0H16V15H0ZM4 0V15" stroke="#a9c5ed" stroke-width=".85"/>
+    </pattern>
+    <g id="cross" stroke="#c5defa">
+      <path d="M-8 0H8M0-8V8"/>
+      <circle r="3"/>
+    </g>
+    <g id="crane" stroke="#ffcb74">
+      <path d="M-14 97-2 6H3L14 97M0 6V97M-11 78 10 61-7 46 6 29-4 18H4M-5 30H5M-7 46H7M-9 61H9M-11 78H11" stroke-width="1.6"/>
+      <path d="M-375 95 0 9 126 95M-201 95 0 16 88 94M-375 99 0 13 126 99" stroke-width="1.2"/>
+      <g transform="translate(-456 95)">
+        <path d="M0 16V12L15 0H589V16Z" fill="url(#truss)" stroke-width="2"/>
+        <path d="M0 19H590M0 15H590M15 3H589M447 0V-5H578V0M502 0V-10H528V0"/>
+        <path d="M544 1H587V35H544ZM553 1V35M561 1V35M569 1V35M578 1V35" fill="#875e38" stroke-width="1.5"/>
+        <path d="M550 36H591V3H588M447-1V-11H538V-1M447-6H538M471-11V-1M495-11V-1"/>
+      </g>
+      <g transform="translate(-15 140)">
+        <rect width="30" height="500" fill="url(#mast)"/>
+        <path d="M0 0V500M21 0V500M30 0V500" stroke-width="2.5"/>
+        <path d="M-5 14H35V70H-5ZM-5 17H35M-5 48H35M-5 67H35M-5 17 0 48-5 67M35 17 30 48 35 67" stroke-width="1.5"/>
+      </g>
+      <path d="M-24 114H22V139H-24ZM-24 126H22M-24 130H22M-18 139V149H18V139" fill="#34455b" stroke-width="2"/>
+      <path d="M-46 116H-25V141H-40L-46 135ZM-43 119H-29V131H-43ZM-36 119V131" fill="#394e68" stroke-width="1.5"/>
+      <path d="M-46 143H31V130H23M-42 145H31M-26 146-14 155M28 146 15 155"/>
+      <path d="M-302 114V213M-295 114V213M-300 114V213"/>
+      <path d="M-310 111H-288V118H-310ZM-305 211H-292L-295 222H-302Z" fill="#fdb959"/>
+      <path d="M-299 222V228C-299 233-289 231-294 226" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cy="5" r="3" fill="#ffd783"/>
+    </g>
+    <!-- Repeating floor bays, slab edges and temporary guard rails. -->
+    <g id="bay">
+      <path d="M0 0H84V66H0Z" fill="url(#shadow)" stroke="none"/>
+      <path d="M0 8H84L63 24H0Z" fill="#47648a" stroke-width=".6"/>
+      <path d="M50 24H64V66H50ZM53 24V66M0 47H84M0 43H84M38 24V66" opacity=".45"/>
+      <path d="M4 8H13V66H4ZM13 8 19 13V66H13Z" fill="#415e7b"/>
+      <path d="M0 41H84M0 52H84M0 63H84M8 41V66M47 41V66M81 41V66" stroke-width=".9" opacity=".85"/>
+    </g>
+    <g id="rebar">
+      <path d="M0 0V-39M4 0V-31M9 0V-42M13 0V-37M1-8H13M0-16H13M0-22H13M0-26H13"/>
+      <path d="M-1 0V-14H14V0Z" fill="#345372"/>
+    </g>
+    <g id="slab">
+      <path d="M0 0H336V10H0Z" fill="#5a789b" stroke-width="1.4"/>
+      <path d="M0 3H336M0 8H336" opacity=".7" stroke-width=".75"/>
+    </g>
+    <g id="frame">
+      <use href="#bay"/><use href="#bay" x="84"/><use href="#bay" x="168"/><use href="#bay" x="252"/>
+      <use href="#slab"/>
+    </g>
+    <g id="face" stroke="#c0d7f4">
+      <use href="#rebar" x="5"/><use href="#rebar" x="89"/><use href="#rebar" x="173"/><use href="#rebar" x="257"/>
+      <path d="M0 0V-16H336V0M0-9H336M42-16V0M84-16V0M126-16V0M168-16V0M210-16V0M252-16V0M294-16V0"/>
+      <use href="#frame"/><use href="#frame" y="66"/>
+      <path d="M0 132H336V528H0Z" fill="url(#glassWall)"/>
+      <use href="#slab" y="132"/><use href="#slab" y="198"/><use href="#slab" y="264"/><use href="#slab" y="330"/><use href="#slab" y="396"/>
+      <path d="M0 0V477M3 0V477M168 132V477M171 132V477" stroke-width="1.8"/>
+    </g>
+  </defs>
+
+  <!-- Survey lines and the buildings behind the site. -->
+  <g stroke="#b4cfee" opacity=".35" stroke-width=".9">
+    <path d="M0 115H800M0 248H800M0 407H800M76 37V590M286 82V590M595 155V590M749 50V590" stroke-dasharray="5 6"/>
+    <use href="#cross" x="76" y="115"/><use href="#cross" x="286" y="115"/><use href="#cross" x="595" y="248"/><use href="#cross" x="749" y="407"/>
+    <path d="M0 333 328 235M236 233 800 413M83 0V590M0 241H340M0 254H335M565 202V590M735 184V590"/>
+    <path d="M65 242 85 228M65 333 85 319M72 237V330M280 120 292 108M560 120 572 108" stroke-width="2"/>
+  </g>
+  <g stroke="#a9c5ed" opacity=".34">
+    <path d="M0 263H39V590H0ZM611 410V350H658V425H693V341H724V308H790V285H800V590H600Z" fill="url(#city)"/>
+    <path d="M655 590V416H685V378H708V590M735 590V295H759V275H781V308M746 295V245M26 264V247H0M38 259H0"/>
+  </g>
+  <use href="#crane" transform="translate(84 114) scale(-.48 .48)" opacity=".38" style="filter:grayscale(1)"/>
+  <use href="#crane" transform="translate(627 0)"/>
+  <g stroke="#c4dcff" stroke-width=".8" opacity=".65">
+    <path d="M0 356 340 228M235 232 800 414M286 185V560M574 246V590M0 423 286 313 771 469"/>
+    <path d="M538 341H612M538 406H612M592 316V440M586 347 598 335M586 412 598 400"/>
+    <use href="#cross" x="286" y="248"/>
+  </g>
+
+  <!-- Main concrete frame and the lower wing in front. -->
+  <use href="#face" transform="matrix(-1 .38 0 1 286 248)"/>
+  <use href="#face" transform="matrix(.86 .275 0 1 286 248)"/>
+  <path d="M286 248 575 340V590H286Z" fill="#101e33" opacity=".29"/>
+  <path d="M286 248V590M575 340V590M0 357 286 248 575 340" stroke="#e6f1ff" stroke-width="2"/>
+  <use href="#face" transform="matrix(-.88 .31 0 .92 521 448)"/>
+  <use href="#face" transform="matrix(.88 .26 0 .92 521 448)"/>
+  <path d="M522 448 800 530V590H522Z" fill="#112037" opacity=".3"/>
+  <path d="M0 438 521 607M265 590 577 478M521 366V590M0 521 510 348" stroke="#b3cef1" opacity=".48" stroke-width=".7"/>
+  <path d="M0 470H800V590H0Z" fill="url(#fade)"/>
+</svg>

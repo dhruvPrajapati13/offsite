@@ -1,18 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, MapPin, Pin } from "lucide-react";
+import {
+  ArrowLeft, CalendarCheck, ClipboardList, Files, Handshake, HardHat, LayoutDashboard,
+  MapPin, Package, PencilRuler, Pin, Receipt, Settings,
+} from "lucide-react";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
-import { Avatar, Badge, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
 import { statusTone } from "@/features/projects/status";
+import { ProjectIllustration } from "@/features/projects/project-illustration";
 import { PROJECT_TABS } from "@/features/projects/tabs";
+
+const sectionIcons = {
+  dashboard: LayoutDashboard,
+  design: PencilRuler,
+  boq: ClipboardList,
+  party: Handshake,
+  transaction: Receipt,
+  task: HardHat,
+  attendance: CalendarCheck,
+  material: Package,
+  files: Files,
+  settings: Settings,
+};
 
 export default function ProjectLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -24,6 +41,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
 function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
+  const router = useRouter();
   const pathname = usePathname();
   const project = useProject(projectId);
   const canEdit = usePermission("project", "edit");
@@ -35,71 +53,85 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const p = project.data;
   const base = `/c/${companyId}/p/${projectId}`;
 
+  const section = pathname.slice(base.length + 1).split("/")[0];
+
   return (
     <div className="-mx-4 -mt-6 lg:-mx-8 lg:-mt-8">
-      <div className="border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6">
+      <div className="@container border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6">
         <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text lg:hidden">
           <ArrowLeft className="h-3.5 w-3.5" /> All projects
         </Link>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <Avatar name={p.name} color={p.color} size="lg" />
-          <div className="min-w-0 flex-1 basis-48">
-            <h1 className="truncate text-xl font-semibold tracking-[-0.015em] lg:text-2xl">{p.name}</h1>
+          <div className="rounded-2xl bg-brand-50 p-1">
+            <ProjectIllustration category={p.category} className="size-14 mix-blend-multiply brightness-110 sm:size-18" />
+          </div>
+          <div className="min-w-0 flex-1 basis-44">
+            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere lg:text-[1.7rem]">{p.name}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
               {p.code && <span className="code-stamp">{p.code}</span>}
               {(p.city || p.address) && (
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
                   <MapPin className="h-3.5 w-3.5" aria-hidden /> {p.city || p.address}
                 </span>
               )}
             </p>
           </div>
           <div className="flex items-center gap-2">
-          <button
-            onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
-            className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
-            aria-label={p.pinned ? "Unpin project" : "Pin project"}
-            title={p.pinned ? "Unpin" : "Pin to top of the list"}
-          >
-            <Pin className={cn("h-4 w-4", p.pinned && "fill-current")} />
-          </button>
-          {canEdit ? (
-            <Select
-              aria-label="Project status"
-              className="w-36"
-              value={p.status}
-              onChange={(e) =>
-                setStatus.mutate(
-                  { id: p.id, status: e.target.value as ProjectStatus },
-                  { onSuccess: () => toast.success("Status updated"), onError: (err) => toast.error(err.message) },
-                )
-              }
+            <button
+              onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
+              className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
+              aria-label={p.pinned ? "Unpin project" : "Pin project"}
+              title={p.pinned ? "Unpin" : "Pin to top of the list"}
             >
-              {PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {PROJECT_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <Badge tone={statusTone[p.status]}>{PROJECT_STATUS_LABELS[p.status]}</Badge>
-          )}
+              <Pin className={cn("h-4 w-4", p.pinned && "fill-current")} />
+            </button>
+            {canEdit ? (
+              <Select
+                aria-label="Project status"
+                className="w-36"
+                value={p.status}
+                onChange={(e) =>
+                  setStatus.mutate(
+                    { id: p.id, status: e.target.value as ProjectStatus },
+                    { onSuccess: () => toast.success("Status updated"), onError: (err) => toast.error(err.message) },
+                  )
+                }
+              >
+                {PROJECT_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {PROJECT_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Badge tone={statusTone[p.status]}>{PROJECT_STATUS_LABELS[p.status]}</Badge>
+            )}
           </div>
         </div>
-        <nav className="-mx-4 -mb-px mt-5 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] lg:-mx-2 lg:px-0" aria-label="Project sections">
+        <Select
+          aria-label="Project section"
+          className="my-4 w-full border-brand-200 bg-brand-50 font-semibold text-brand-700 @min-[51rem]:hidden"
+          value={section}
+          onChange={(e) => router.push(`${base}/${e.target.value}`)}
+        >
+          {PROJECT_TABS.map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}
+        </Select>
+        <nav className="-mx-2 -mb-px mt-5 hidden gap-1 overflow-x-auto @min-[51rem]:flex" aria-label="Project sections">
           {PROJECT_TABS.map((t) => {
             const href = `${base}/${t.slug}`;
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+            const active = section === t.slug;
+            const Icon = sectionIcons[t.slug];
             return (
               <Link
                 key={t.slug}
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "whitespace-nowrap border-b-2 px-3 pb-3 pt-1 text-sm transition-colors",
-                  active ? "border-brand-600 font-medium text-text" : "border-transparent text-muted hover:border-line-strong hover:text-text",
+                  "flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 pt-1 pb-3 text-sm transition-colors @min-[66rem]:px-3",
+                  active ? "border-brand-600 font-semibold text-brand-700" : "border-transparent text-muted hover:border-line-strong hover:text-text",
                 )}
               >
+                <Icon size={16} aria-hidden className="hidden @min-[62rem]:block" />
                 {t.label}
               </Link>
             );

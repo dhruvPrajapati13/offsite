@@ -1,0 +1,125 @@
+.entry {
+  --sky: #041979;
+  display: grid;
+  min-height: 100svh;
+  background: white;
+  grid-template-rows: auto 1fr;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 clamp(1.5rem, 6vw, 4.5rem) 1.5rem;
+}
+
+.form {
+  margin-block: auto;
+  width: min(100%, 25.5rem);
+  padding-block: 2.25rem;
+}
+
+.form h1 {
+  color: var(--color-sidebar);
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+  line-height: 1.13;
+  font-weight: 650;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+
+.form input {
+  height: 3.15rem;
+  border-radius: .75rem;
+}
+
+.form button[type="submit"] {
+  height: 3.2rem;
+  border-radius: .75rem;
+  font-size: 1rem;
+}
+
+.form button[type="submit"] svg { transition: transform .18s; }
+.form button[type="submit"]:hover svg:last-child { transform: translateX(3px); }
+.form form + p { margin-top: 1.75rem; }
+
+.site {
+  position: relative;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  padding: 1.5rem;
+  min-height: clamp(7.5rem, 18svh, 11rem);
+  color: white;
+  background:
+    linear-gradient(90deg, var(--sky) 25%, transparent 66%),
+    url("/site-model.webp") right 57% / auto 215% no-repeat var(--sky);
+}
+.intro { display: none; }
+
+@media (min-width: 64rem) {
+  .entry {
+    grid-template: 1fr / minmax(0, .95fr) minmax(0, 1.05fr);
+    padding: 1rem;
+  }
+  .entry:has(form[name="login"]) {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  }
+  .entry:has(form[name="login"]) .site {
+    grid-column: 1;
+  }
+  .panel {
+    padding: clamp(1.25rem, 3vh, 3.5rem) 4vw 1.5rem;
+    align-items: start;
+  }
+  .form {
+    align-self: center;
+    padding-block: 2rem;
+  }
+  .site {
+    grid-column: 2;
+    border-radius: 1.6rem;
+    overflow: hidden;
+    align-items: start;
+    isolation: isolate;
+    background: var(--sky);
+    padding: clamp(2.4rem, 6vh, 5.5rem) 8%;
+    container-type: inline-size;
+  }
+  .site::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    z-index: -1;
+    height: min(100%, 150cqw);
+    background: url("/site-model.webp") center 28% / cover no-repeat;
+    mask-image: linear-gradient(transparent, black 22%);
+  }
+  .intro {
+    display: block;
+    position: relative;
+    letter-spacing: -.055em;
+    font-size: clamp(2.6rem, min(9.8cqw, 7svh), 5.5rem);
+    font-weight: 600;
+    line-height: 1.02;
+  }
+  .intro span { color: var(--color-highlight); }
+  .intro p + p {
+    font-size: clamp(.95rem, 3cqw, 1.2rem);
+    line-height: 1.5;
+    color: #dbe6ff;
+    letter-spacing: -.01em;
+    margin-top: 1rem;
+    font-weight: 400;
+    max-width: 22em;
+  }
+}
+@media (min-width: 64rem) and (max-height: 48rem) {
+  .site { padding-block: 2rem; }
+  .panel { padding-block: .75rem; }
+  .form { padding-block: 1.5rem; }
+  .intro p + p { margin-top: .75rem; }
+}
+@media (min-width: 64rem) and (max-height: 42rem) {
+  .intro p + p { display: none; }
+}

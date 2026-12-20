@@ -1,122 +1,245 @@
-# Offsite
+<p align="center">
+  <img src="apps/web/src/app/icon.svg" width="64" height="64" alt="">
+</p>
 
-Construction management web app for construction companies: projects and site work, team schedule, finance,
-payroll, dashboards, reports and settings. It's a multi-company SaaS: one person can belong to several companies and
-switch between them, and each company's data is isolated.
+<h1 align="center">Offsite</h1>
 
-The product plan and roadmap are in `Offsite_Development_Plan.docx`.
+<p align="center">
+  <strong>Construction management for site crews and office teams</strong><br>
+  Track site progress, materials, attendance and cash flow across projects.
+</p>
 
-**Status:** Milestones 1–4 are built (foundation, project work, company modules, dashboards and reports).
-Not done yet: BOQ, and go-live preparation (hosting, backups, monitoring, email). See [Not done yet](#not-done-yet).
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#demo-accounts">Demo accounts</a> ·
+  <a href="#product-tour">Product tour</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#testing">Testing</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
 
-## Contents
+![Offsite project grid showing site status, progress, schedules and cash flow](docs/readme/projects.jpg)
 
-- [What's in the app](#whats-in-the-app)
-- [Getting started](#getting-started)
-- [Scripts](#scripts)
-- [Tests](#tests)
-- [How it works](#how-it-works)
-- [Business rules](#business-rules)
-- [Project layout](#project-layout)
-- [Adding things](#adding-things)
-- [Not done yet](#not-done-yet)
+Offsite connects what happens on site with what the office needs to know. A supervisor can record a material delivery, an accountant can bill the received items, and a project manager can see the cost against budget. People who work for several companies can switch workspaces with separate roles and project access in each.
 
-## What's in the app
+<details>
+<summary><strong>See the company dashboard and mobile project overview</strong></summary>
 
-| Section | What it does |
-| --- | --- |
-| **Dashboard** | Company KPIs (approvals, active projects, cash and bank, receivables, payables, net cash, staff present, payroll due), active projects with cost vs budget and delays, cash in vs out, spending by type, receivables vs payables, salary cost by staff type, 30-day attendance, activity feed. Filters: period, project, branch. |
-| **Approvals** | Inbox of what's waiting for you, what you've raised, and (for Settings editors) everything; approve or reject with a comment. |
-| **Reports** | 31 reports in seven groups (sales, payments, progress & tasks, purchase & expense, party balances, materials & inventory, team & payroll). Each opens on screen, downloads as Excel, or prints / saves as PDF. |
-| **Projects** | Project list with progress, money in/out, pin, filters and Excel export. Inside each project: **Overview** (financial and operational dashboards), **Design** (drawing versions, approve/reject, pinned comments), **BOQ** (under construction), **Party**, **Transactions** (payments, purchase bills, expenses and sales invoices with CGST + SGST), **Tasks** (groups, quantities, progress with photos, dependencies, delays, timeline), **Attendance** (named labour under contractors, wages, overtime), **Material** (stock by category with estimate, received and current stock; material requests with approval; receive at site (GRN) against approved requests; used and wastage entries tagged to tasks; transfers to other projects; material history), **Files**, **Settings**. The Transactions tab adds material purchase bills (from unbilled received items or direct), material returns and payment requests against a bill. |
-| **Library** | The company's material library: categories and materials with unit, HSN and specifications, used by every project. |
-| **Team Schedule** | Daily staff attendance sheet, weekly roster (project + shift per person per day), leave requests and balances, monthly register (muster roll export), staff directory, setup (shifts, leave types, holidays, week-offs). |
-| **Finance** | Overview, all transactions across projects and the office, payment requests (raise → approve → mark paid), party balances and ledgers, bank and cash accounts with statements and transfers. |
-| **Payroll** | Monthly payroll runs worked out from attendance, salary setup per person, salary advances, labour contractor bills, salary templates. Paying a run posts salary entries to Finance; payslips open from the run and print as PDF. |
-| **Settings** | Company profile and documents, team and access, roles and permissions, cost codes and units, multi-level approval rules. |
+<p>
+  <img src="docs/readme/dashboard.jpg" width="75%" alt="Company dashboard with cash flow, staff attendance, budget overruns and delayed tasks">
+  <img src="docs/readme/project-mobile.jpg" width="21.6%" alt="Mobile project overview with progress, budget, time left and financial totals">
+</p>
 
-Notifications are in-app (the bell in the top bar). There is no email yet.
+The screenshots use sample data. The illustrations identify project categories. Figures and project details may differ from the local demo.
 
-## Getting started
+</details>
 
-### Requirements
+## Quick start
 
-- Node.js 20 or newer (developed on 26), pnpm 10
-- PostgreSQL (developed on 18), running locally
+Use **Node.js 24** (recommended), **pnpm 10.15.0** and a running **PostgreSQL** server. The project has also been developed with Node.js 26 and PostgreSQL 18. Run commands from the repository root.
 
-### Setup
+### 1. Install dependencies
 
 ```bash
 pnpm install
-cp apps/api/.env.example apps/api/.env   # then fill in the values below
-pnpm db:migrate                          # creates the offsite_dev database and applies migrations
-pnpm db:seed                             # demo company, users and data
-pnpm dev                                 # web on http://localhost:3000, API on http://localhost:4000
+cp -n apps/api/.env.example apps/api/.env
 ```
 
-API docs (OpenAPI): http://localhost:4000/docs
+### 2. Configure the API
 
-### Environment (`apps/api/.env`)
+Edit `apps/api/.env`. Set `DATABASE_URL` to your local development database and replace the two JWT secret placeholders with **different random values**. Run `openssl rand -hex 32` twice to generate them. Keep the file local.
 
-| Variable | Purpose |
+> [!WARNING]
+> Use a separate, disposable database for `DATABASE_URL_TEST`. The API end-to-end tests empty its tables before running. Never point it at your development or production database.
+
+<details>
+<summary><strong>Environment variables and defaults</strong></summary>
+
+| Variable | Local value or purpose |
 | --- | --- |
-| `DATABASE_URL` | Development database, e.g. `postgresql://USER:PASSWORD@localhost:5432/offsite_dev?schema=public` |
-| `DATABASE_URL_TEST` | Database for the API tests; it is emptied on every test run, so never point it at real data |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Two different long random strings |
-| `JWT_ACCESS_TTL` | Access token lifetime (default `15m`) |
-| `REFRESH_TTL_DAYS` | Refresh token lifetime in days (default `30`) |
-| `PORT` | API port (default `4000`) |
-| `WEB_ORIGIN` | Web app URL (default `http://localhost:3000`) |
-| `UPLOAD_DIR` | Where uploaded files are stored (default `./uploads`) |
+| `DATABASE_URL` | `postgresql://USER:PASSWORD@localhost:5432/offsite_dev?schema=public` |
+| `DATABASE_URL_TEST` | `postgresql://USER:PASSWORD@localhost:5432/offsite_test?schema=public` |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Two independent secrets for signing tokens |
+| `JWT_ACCESS_TTL`, `REFRESH_TTL_DAYS` | Access tokens last `15m` and refresh tokens last `30` days by default |
+| `PORT` | API port, default `4000` |
+| `WEB_ORIGIN` | Web origin, default `http://localhost:3000` |
+| `UPLOAD_DIR` | Local file storage, default `./uploads` relative to the API process |
 
-`.env` is git-ignored. Keep real credentials out of every other file.
+The [API environment template](apps/api/.env.example) lists the settings. If you change the API port, set `API_URL` for the **web** process to match, for example in `apps/web/.env.local`.
 
-### Demo data and logins
+</details>
 
-`pnpm db:seed` creates **Sample Builders Pvt Ltd** with 8 projects. **Green Valley Residency** is fully filled in
-(parties, transactions, tasks, labour attendance, drawings) and **Skyline Commercial Tower** partly. The seed
-also adds staff profiles, shifts, a roster, two months of staff attendance, leave, holidays, bank and cash accounts,
-payment requests, salary setup, an advance and a paid payroll run for last month. Running it again only adds what's
-missing.
-
-All demo users have the password `Admin@123`:
-
-| Email | Role | Can use |
-| --- | --- | --- |
-| admin@offsite.test | Admin | everything |
-| pm@offsite.test | Project Manager | all 8 projects; dashboard, projects (approve), team schedule, finance (view, create), reports |
-| site@offsite.test | Site Engineer | 2 projects; dashboard, projects (edit), team schedule (mark attendance), own expenses and payment requests |
-| accounts@offsite.test | Accountant | all projects (read); finance (incl. approve), payroll, reports |
-| hr@offsite.test | HR | team schedule (incl. leave approval), payroll, reports |
-
-## Scripts
-
-Run from the repository root.
-
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Builds the shared package, then runs shared (watch), API (watch) and web (dev) together |
-| `pnpm build` | Production build of shared, API and web |
-| `pnpm lint` | Lints the API (oxlint) and the web app (ESLint) |
-| `pnpm test` | API unit tests, then API end-to-end tests against `DATABASE_URL_TEST` |
-| `pnpm test:browser` | Playwright browser tests |
-| `pnpm db:migrate` | Applies Prisma migrations to the development database (creates new ones in development) |
-| `pnpm db:seed` | Adds the demo company and data |
-| `pnpm db:studio` | Opens Prisma Studio on the development database |
-
-## Tests
+### 3. Prepare the database and start Offsite
 
 ```bash
-pnpm test           # API unit + end-to-end tests
-pnpm build          # needed before browser tests unless pnpm dev is running
-pnpm test:browser   # Playwright, against running dev servers or the built apps
+pnpm --filter @offsite/shared run build
+pnpm db:migrate
+pnpm --filter api run db:generate
+pnpm db:seed
+pnpm dev
 ```
 
-**API unit tests** (`apps/api/src/**/*.spec.ts`): request context helpers and the salary calculator.
+The seed script needs the compiled shared package and generated Prisma client. The seed is optional if you want to [create a new company](http://localhost:3000/signup). On subsequent starts, run **`pnpm dev`**. It rebuilds the shared package and regenerates the Prisma client before starting the development servers.
 
-**API end-to-end tests** (`apps/api/test/*.e2e-spec.ts`) run the real app against `DATABASE_URL_TEST`:
+| Web app | API health | OpenAPI |
+| --- | --- | --- |
+| [Sign in](http://localhost:3000/login) | [Check API and database](http://localhost:4000/health) | [Browse endpoints](http://localhost:4000/docs) |
 
-| Suite | Covers |
+<details>
+<summary><strong>Troubleshooting startup and sign-in</strong></summary>
+
+- **Sign-in shows “Something went wrong”.** Check [API health](http://localhost:4000/health). A healthy API returns `{"status":"ok"}`. If it fails, check the API terminal, PostgreSQL connection and migrations. If it passes, check the web app's `API_URL` and confirm you seeded the same database the API uses.
+- **TypeScript reports missing Prisma fields.** Stop the development process and run `pnpm dev` again to regenerate the client. If generation fails, check `apps/api/.env` and the first Prisma error.
+- **The seed cannot find `@offsite/shared`.** Run `pnpm --filter @offsite/shared run build` and retry `pnpm db:seed`.
+
+</details>
+
+## Demo accounts
+
+The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local demo accounts use the password **`Admin@123`**.
+
+| Role | Email | What to try |
+| --- | --- | --- |
+| **Admin** | `admin@offsite.test` | Explore all modules, invite members and configure approvals |
+| Project Manager | `pm@offsite.test` | Review drawings, track delays and compare all eight sites |
+| Site Engineer | `site@offsite.test` | Update two assigned sites, mark attendance and submit expenses |
+| Accountant | `accounts@offsite.test` | Review ledgers, approve finance entries and run payroll |
+| HR | `hr@offsite.test` | Check rosters, leave balances, attendance and payroll |
+
+**Start with Green Valley Residency.** Open **Projects → Green Valley Residency → Overview** and switch between Financial and Operational. Follow a task into its progress history, then open Material to inspect stock movements. Sign in as the Site Engineer to see how the same workspace changes with project access.
+
+## Product tour
+
+| Workspace | What you can do |
+| --- | --- |
+| **Dashboard** | Filter by period, project or branch. Review cash flow, staffing and approvals. Open **Needs attention** to investigate delayed tasks and budget overruns. |
+| **Projects** | Search, filter, pin and export sites. Switch between the illustrated grid and the detailed list. Offsite remembers the view in your browser. |
+| **Approvals** | Review requests assigned to you, track your submissions and approve or reject with a comment. The notification bell shows updates. |
+| **Library** | Maintain material categories, units, HSN codes and specifications across sites. |
+| **Team Schedule** | Manage shifts, rosters, holidays, staff attendance and leave balances. Export the monthly muster roll. |
+| **Finance** | Track project and office transactions, party ledgers, petty cash, bank transfers and payment requests through settlement. |
+| **Payroll** | Calculate pay from attendance, recover advances, manage contractor bills and print payslips. Paying a run posts entries to Finance. |
+| **Reports** | Search 31 reports across seven groups. View results, export Excel files or use the print layout to save a PDF. Access depends on role. |
+| **Settings** | Manage company details, team access, permissions, cost codes, units and approval rules. |
+
+<details>
+<summary><strong>Inside a project</strong></summary>
+
+- **Design and files** keep drawing versions, review decisions, pinned comments and project documents together.
+- **Tasks** track groups, quantities, dependencies, progress photos and delays on a timeline.
+- **Attendance** records named workers by contractor, including overtime and the wage for each day.
+- **Material** follows an estimate through requests, approvals, goods receipts, usage, wastage, site transfers and returns. Usage can be tied to tasks.
+- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. Material bills can use unbilled receipts or direct entries.
+- **Overview and Settings** show project progress, costs, team assignments and site information. The bill of quantities (BOQ) tab is still under development.
+
+</details>
+
+## Development
+
+| Package | Stack | Where to start |
+| --- | --- | --- |
+| [Web](apps/web) | Next.js 16 App Router, React 19, Tailwind CSS 4, TanStack Query, React Hook Form | [Routes](apps/web/src/app) · [Features](apps/web/src/features) · [Components](apps/web/src/components) |
+| [API](apps/api) | NestJS 12, Prisma 7, PostgreSQL, ExcelJS | [Modules](apps/api/src) · [Schema](apps/api/prisma/schema.prisma) · [Migrations](apps/api/prisma/migrations) |
+| [Shared](packages/shared/src) | TypeScript, Zod | [Permissions](packages/shared/src/permissions.ts) · [Site rules](packages/shared/src/site.ts) · [Payroll](packages/shared/src/payroll.ts) |
+
+The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.config.ts) forward those requests to NestJS. The API checks company membership, permissions and project access before querying PostgreSQL through Prisma.
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm dev` | Prepare shared code and Prisma, then watch the shared package, API and web app |
+| `pnpm --filter web run dev` | Start only the frontend against an existing API after building the shared package |
+| `pnpm build` | Build the shared package, API and web app in order |
+| `pnpm lint` | Run oxlint for the API and ESLint for the web app |
+| `pnpm db:migrate` | Apply development migrations and create a migration for schema changes |
+| `pnpm --filter api run db:generate` | Regenerate the Prisma client without running a migration |
+| `pnpm db:seed` | Populate the local demo company, projects, team, materials, accounts and payroll |
+| `pnpm db:studio` | Open Prisma Studio on the development database |
+
+<details>
+<summary><strong>Sessions, permissions and company boundaries</strong></summary>
+
+- The browser keeps the access token in memory. A rotating refresh token lives in an HTTP-only cookie and the server stores its hash. Reuse of a revoked refresh token ends the user's sessions.
+- New members get a temporary password that the administrator sees once. They must change it on first sign-in.
+- For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequirePermission`. Missing membership returns a 404.
+- Roles grant `view`, `create`, `edit`, `delete` and `approve` per module. Admins have full access. A member may see all projects or only assigned ones. `projectAccessWhere` scopes project data, dashboards and reports.
+- The frontend uses `usePermission` to show available actions. The API enforces access and records changes in `AuditLog`.
+
+</details>
+
+<details>
+<summary><strong>Approvals, files and reporting</strong></summary>
+
+- The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs and material requests. It matches an active rule by document type and amount, preferring the highest applicable minimum.
+- A role or named person approves each level in sequence. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
+- Without a matching rule, most documents receive automatic approval. Material requests stay pending for someone with project approval permission. The notification bell polls for decisions, assignments and payments.
+- `StorageService` stores uploads under `UPLOAD_DIR` and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
+- The [chart components](apps/web/src/components/charts) include keyboard tooltips and a table view. ExcelJS generates spreadsheets on the server. Reports and payslips use browser print layouts for PDFs.
+
+</details>
+
+<details>
+<summary><strong>Business rules for costs, progress, stock and pay</strong></summary>
+
+The [shared package](packages/shared/src) supplies calculations to form previews and the API.
+
+**Transactions and balances**
+
+- Only approved, undeleted transactions count towards balances, dashboards and reports. Finance viewers see all transactions within their scope. Members with create-only access see their own entries.
+- `computeTransactionTotals` splits GST evenly into CGST and SGST and rounds to paise. IGST is unsupported.
+- **Party balance** = sales invoices + payments out − payments in − purchase bills. Positive means the party owes the company. Negative means the company owes the party, including advances received before invoicing.
+
+**Site progress and materials**
+
+- Progress is the duration-weighted average of leaf tasks. An incomplete task becomes delayed after its end date.
+- Receipts and inbound transfers increase stock, excluding defective inbound quantities. Usage, wastage, transfers out and vendor returns reduce stock. Outbound quantities cannot exceed available stock.
+- `computeMaterialBill` applies each line's discount before GST, then adds charges and adjusts for discounts, deductions and rounding. A vendor return reduces both the amount owed and project expense. An outbound site transfer leaves balances unchanged.
+
+**Attendance and payroll**
+
+- A labourer can be marked on only one project per day. The entry stores a full, half or zero base wage plus overtime hours multiplied by the overtime rate.
+- Staff attendance overrides a holiday, which takes precedence over a weekly day off. Otherwise the day is unmarked. Supervisors can punch crews in and out without GPS or photos.
+- Leave balances and previous requests remain available. Approving a request marks its working days as leave. Employees cannot submit new leave requests themselves.
+- Monthly pay equals salary multiplied by payable days and divided by calendar days in the month. Present days, half days, paid leave, weekly days off and holidays count. Unmarked past workdays and unpaid leave do not.
+- Daily pay uses the daily rate multiplied by full days, half days at half rate and paid leave days.
+- The default salary template uses PF at 12% of basic pay capped at ₹15,000 of basic, ESI at 0.75% for monthly gross up to ₹21,000 and ₹200 professional tax. Payroll applies overtime, TDS, adjustments and advance recovery per person. Payment splits salary entries by days worked on each project.
+
+</details>
+
+<details>
+<summary><strong>Adding modules, reports, approval types and schema changes</strong></summary>
+
+- **API module** — Register the Nest module in [app.module.ts](apps/api/src/app.module.ts). Use shared Zod schemas, guard routes with `@RequirePermission`, scope queries by `member.companyId` and apply `projectAccessWhere` to project data. Add an [API test](apps/api/test).
+- **Report** — Implement a [ReportDef](apps/api/src/reports/registry.ts) and add it to the matching array in [reports/defs](apps/api/src/reports/defs). The catalogue, report page, Excel export and print view use the same definition.
+- **Approval type** — Extend [APPROVAL_DOC_TYPES](packages/shared/src/approvals.ts) and the Prisma `ApprovalDocType` enum. Call `ApprovalsService.submit` when saving, register an `onDecided` handler during module initialisation and display [ApprovalPanel](apps/web/src/features/approvals/components.tsx).
+- **Schema change** — Edit [schema.prisma](apps/api/prisma/schema.prisma), run `pnpm db:migrate` and restart `pnpm dev` or regenerate the client explicitly. Rebuild the shared package after changing it if the watcher is stopped.
+
+</details>
+
+## Testing
+
+> [!CAUTION]
+> **`pnpm test` empties the database named by `DATABASE_URL_TEST`.** Playwright creates companies and records through the running API, so check which database that API uses before starting browser tests.
+
+| Command | Coverage |
+| --- | --- |
+| `pnpm --filter api run test` | API unit tests only |
+| `pnpm test` | API unit tests followed by [end-to-end suites](apps/api/test) against PostgreSQL |
+| `pnpm test:browser` | [Playwright scenarios](apps/web/e2e) in Chromium |
+
+For browser tests, install Chromium once with `pnpm --filter web exec playwright install chromium`. [Playwright](apps/web/playwright.config.ts) reuses local servers on ports 3000 and 4000. If they are stopped, run `pnpm build` first so it can start the built apps.
+
+<details>
+<summary><strong>Test coverage and isolated API runs</strong></summary>
+
+The API setup creates and migrates the test database if needed. Set `E2E_DB_SUFFIX` to give a suite its own database. With the example environment, this command uses `offsite_test_payroll`.
+
+```bash
+E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config.e2e.ts test/payroll.e2e-spec.ts
+```
+
+| API suite | Main checks |
 | --- | --- |
 | `foundation` | sign-up and sign-in, refresh-token rotation and reuse, company isolation (another company's data is a 404), roles and permissions, project access, the last-admin rule, validation errors, Excel export, signed file links |
 | `site` | GST maths, party balances and ledgers, who sees which transactions, task roll-up, delays and dependency loops, labour wages and the one-project-per-day rule, drawing review and pins |
@@ -126,171 +249,29 @@ pnpm test:browser   # Playwright, against running dev servers or the built apps
 | `payroll` | pay from attendance (monthly and daily staff), PF/ESI rules, TDS and adjustments, approval and payment split by project, advance recovery, payslip access, labour contractor bills |
 | `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, cost by cost code |
 | `reports` | catalogue by role, sales/GST, cost codes, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
+| `materials` | material library, requests and approvals, receipts, balances, stock movements and billing |
 
-To run one suite against its own database (created on first use), set `E2E_DB_SUFFIX`; this lets suites run side by
-side:
+Each browser scenario signs up a fresh company.
 
-```bash
-cd apps/api
-E2E_DB_SUFFIX=payroll npx vitest run --config ./vitest.config.e2e.ts test/payroll.e2e-spec.ts   # uses offsite_test_payroll
-```
-
-**Browser tests** (`apps/web/e2e`) each sign up a fresh company. They reuse servers already running on ports 3000 and
-4000; otherwise they start the built API and web app.
-
-| Test | Flow |
+| Browser suite | Workflow |
 | --- | --- |
 | `smoke` | sign up, create projects, upload a file, invite a Site Engineer who must change their password and sees only their project |
-| `site` | add a vendor, a purchase bill with 18% GST, a task with progress, a worker's attendance with overtime; upload and approve a drawing |
+| `site` | add a vendor, a purchase bill with 18% GST, a task with progress, a worker's attendance with overtime, then upload and approve a drawing |
 | `company` | set an approval rule, approve a payment request and pay it from a bank account, check self-service leave is gone, run and pay payroll and open a payslip |
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |
+| `finance` | party ledgers, payments in and out, and transfers to project members |
+| `material` | request, receive, use, transfer, bill and return material |
 
-## How it works
+</details>
 
-### Stack
+## Roadmap
 
-| Part | Tech |
+Milestones 1–4 cover the foundation, project workflows, company operations, dashboards and reports. See the [development plan](Offsite_Development_Plan.docx) for the full scope.
+
+| Area | Remaining work |
 | --- | --- |
-| `apps/web` | Next.js 16 (App Router), React 19, Tailwind CSS 4, TanStack Query, React Hook Form + Zod |
-| `apps/api` | NestJS 12 (ESM, Vitest), Prisma 7 with the `pg` driver adapter, PostgreSQL, argon2, JWT, ExcelJS |
-| `packages/shared` | Zod schemas, permission keys, business rules and API types used by both apps |
+| Bill of quantities | BOQ entry, cost-code budgets, running account bills and BOQ reports |
+| Production readiness | Hosting, backups, monitoring, security hardening and S3 storage |
+| Delivery | Email notifications and server-generated PDFs. Today, notifications appear in the app and users can print to PDF. |
 
-These are newer major versions than many tutorials assume. Next.js 16 calls middleware "proxy"; NestJS 12 is ESM-only
-(relative imports end in `.js`) and validates with Zod through `@Body({ schema })`; Prisma 7 is configured in
-`apps/api/prisma.config.ts` and generates its client into `apps/api/src/generated`.
-
-### Requests and sessions
-
-- The browser only talks to the web app. `/api/*` is proxied to the API (`apps/web/next.config.ts`), so the
-  refresh-token cookie stays first-party and no CORS is needed.
-- A 15-minute access token is kept in memory in the browser; a 30-day rotating refresh token lives in an httpOnly
-  cookie and is stored hashed. Reusing a revoked refresh token ends all of that user's sessions.
-- There is no email provider yet, so a new member gets a temporary password shown once to the admin and must change it
-  at first sign-in.
-
-### Companies and permissions
-
-- Company routes are `/companies/:companyId/...`. The global `AuthGuard` (`apps/api/src/common/guards.ts`) checks the
-  access token, loads the caller's active membership in that company (a 404 if there is none), and checks
-  `@RequirePermission`. Every query is scoped by `companyId`.
-- A role is a matrix of section × action (`view`, `create`, `edit`, `delete`, `approve`) defined in
-  `packages/shared/src/permissions.ts`. Admin always has everything; roles are edited in Settings.
-- Members see either all projects or only the ones they're assigned to (`projectAccessWhere`). Project data,
-  dashboards and reports respect this.
-- The web app hides what a role can't use (`usePermission`), but the API always enforces it.
-
-### Approvals and notifications
-
-- One approval engine (`apps/api/src/approvals`) serves transactions, payment requests, leave and payroll runs.
-- A document is matched to the active rule for its type whose amount range fits (the most specific minimum wins). With
-  no matching rule it's approved at once.
-- Levels are approved in order, each by a role or a named person. With "allow skip", a later level may approve first.
-- Admins can act at any level and their approval completes the request. Nobody but an Admin can approve their own
-  request.
-- Each module registers what happens when its document is approved or rejected (`ApprovalsService.register`).
-- New companies get a "Leave applications" rule approved by HR, plus Casual, Sick and Loss of pay leave types.
-- Notifications are in-app only (the bell polls every minute): approvals needed and decided, task
-  assignments and payments made.
-
-### Files
-
-Files are stored on local disk under `UPLOAD_DIR` behind `StorageService` (replaceable with S3 later) and served
-through short-lived signed links. Photos and documents attached to records are uploaded first
-(`/projects/:id/attachments`, or `/attachments` for company-level records) and then claimed by the record saved with
-their ids.
-
-### Charts, exports and PDFs
-
-- Charts are a small in-house kit (`apps/web/src/components/charts`) rather than a library. It uses a fixed colour
-  order checked for colour-blind separation, one value axis, legends for two or more series and hover/keyboard
-  tooltips. Every chart has a Chart / Table switch; the table is the accessible version.
-- Excel files are built on the server with ExcelJS: projects, transactions, the muster roll, the salary register and
-  every report.
-- PDFs (reports, payslips) come from the browser's print dialog on a print layout. Nothing is generated on the server.
-
-### Audit
-
-Changes to companies, members, roles, masters, projects, files, parties, transactions, tasks, workers,
-attendance, drawings and approvals are written to `AuditLog`.
-
-## Business rules
-
-The rules both apps share live in `packages/shared/src`, so the form previews and the API always agree.
-
-- **GST** (`site.ts`, `computeTransactionTotals`): GST is split into equal CGST and SGST (no IGST) and rounded to paise.
-- **Party balance** on a project = sales invoices + payments out − payments in − purchase bills. Positive means the
-  party owes you; negative means you owe them. Money a client paid before being invoiced therefore shows as payable
-  ("advance received").
-- **What counts:** only approved, undeleted transactions count in balances, totals, dashboards and reports.
-  Members with Finance "view" see every transaction; members with only Finance "create" (site engineers) see just
-  their own entries.
-- **Project progress** is the duration-weighted average of its leaf tasks' progress, recalculated on every task or
-  progress change. A task is delayed when its end date has passed before it reached 100%.
-- **Material stock** (`materials.ts`): every stock change is a material entry. Received and transfer in add stock
-  (defective quantity on a transfer in doesn't count); used, wastage, transfer out and return to vendor take it away.
-  Taking out more than is in stock is refused. A material request always starts Pending; with a "Material requests"
-  approval rule it follows the rule's levels, otherwise anyone with Project "approve" decides it.
-- **Material bills** (`computeMaterialBill`): per line, taxable = qty × rate less the line discount %, plus that line's
-  GST (CGST + SGST); total = taxable + GST + additional charges − discount − deduction ± round-off. A bill is a purchase
-  transaction; a material return lowers what is owed to the vendor and the project's expense. A transfer out posts a
-  "Material transfer out" entry for information only (no effect on balances).
-- **Labour attendance:** a worker can be marked on only one project per day; the day's wage (full, half or none,
-  plus overtime hours × rate) is stored with the entry.
-- **Staff day status** (`team.ts`, `dayStatus`): an attendance entry wins; otherwise a holiday, then a weekly off day;
-  otherwise the day is unmarked. Supervisors punch a crew in or out from Team Schedule › Today (no GPS or photo).
-- **Leave:** there is no self-service: nobody applies for leave in the app. Leave types and balances stay, requests
-  made before self-service was removed can still be decided, and approving one marks its working days as leave.
-- **Pay** (`payroll.ts`):
-  - Monthly staff earn salary × payable days ÷ days in the month. Payable days are present days, half days (counted
-    as ½), paid leave, week-offs and holidays. Unmarked past working days and unpaid leave are unpaid.
-  - Daily-wage staff earn rate × (present days + ½ per half day + paid leave days).
-  - The salary template splits gross into earnings and works out deductions. The defaults are PF at 12% of basic
-    (basic capped at ₹15,000), ESI at 0.75% when monthly gross is ≤ ₹21,000, and ₹200 professional tax.
-  - Overtime, TDS, adjustments and advance recovery are applied per person.
-  - Paying a run posts salary entries to Finance, split across projects by the days each person worked there.
-
-## Project layout
-
-```
-apps/api/
-  prisma/                schema.prisma, migrations, seed.ts (+ seed-site, seed-team, seed-finance, seed-payroll)
-  src/common/            auth guard, request context, validation, errors, audit, money helpers
-  src/core.module.ts     shared services: files, attachments, approvals, notifications, transaction posting
-  src/<module>/          auth, companies, members, roles, masters, projects, files, parties, transactions,
-                         tasks, attendance, drawings, approvals, finance, team, payroll, dashboard, reports
-  test/                  end-to-end suites and helpers
-apps/web/
-  src/app/               routes: (auth)/login|signup, c/[companyId]/<section>, c/[companyId]/p/[projectId]/<tab>
-  src/features/          data hooks and feature components, one folder per area
-  src/components/ui/     UI kit (buttons, forms, drawers, dialogs, badges)
-  src/components/charts/ chart kit
-  src/components/layout/ app shell (sidebar, company switcher, bell)
-  src/lib/               API client, auth, permissions, formatting helpers
-  e2e/                   Playwright browser tests
-packages/shared/src/     permissions, schemas and rules: schemas.ts (M1), site.ts (M2), approvals.ts, finance.ts,
-                         team.ts, payroll.ts (M3), dashboard.ts, reports.ts (M4)
-```
-
-## Adding things
-
-- **A new API area:** create a Nest module under `apps/api/src/<area>`, import it in `app.module.ts`, guard routes
-  with `@RequirePermission(module, action)`, scope every query by `member.companyId` (and `projectAccessWhere` for
-  project data), validate input with a Zod schema from `packages/shared`, and add an e2e suite in `apps/api/test`.
-- **A new report:** write a `ReportDef` (key, group, filters, permission, and a run function returning columns,
-  rows and totals; the type is in `apps/api/src/reports/registry.ts`) and add it to the list at the bottom of the
-  matching file in `apps/api/src/reports/defs` (`MONEY_REPORTS`, `PROGRESS_REPORTS` or `TEAM_REPORTS`). The catalogue,
-  report page, Excel export and print view pick it up automatically.
-- **A new document that needs approval:** add its type to `APPROVAL_DOC_TYPES` (shared) and the Prisma
-  `ApprovalDocType` enum, call `ApprovalsService.submit` when it's saved, and register an `onDecided` handler in your
-  module's `onModuleInit`. Show progress with `ApprovalPanel` from `apps/web/src/features/approvals/components.tsx`.
-- **A schema change:** edit `apps/api/prisma/schema.prisma`, then run `pnpm db:migrate` (it also regenerates the
-  client). Rebuild the shared package (`pnpm --filter @offsite/shared build`) after changing it, or keep `pnpm dev`
-  running.
-
-## Not done yet
-
-- **BOQ** (bill of quantities): the tab shows "Under construction". Per-cost-code budgets, RA bills against BOQ and
-  the BOQ-based reports come with it.
-- **Go-live preparation:** hosting, backups, monitoring, security hardening, email delivery, and moving file storage
-  to S3. Not started, by decision.
-- **Server-side PDFs:** PDFs currently come from the browser's print dialog.
+<p align="right"><a href="#offsite">Back to top ↑</a></p>

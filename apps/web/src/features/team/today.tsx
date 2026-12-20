@@ -140,8 +140,8 @@ export function TodaySheet() {
         )}
         {data?.holiday && <Badge tone="red">Holiday · {data.holiday}</Badge>}
         {!data?.holiday && data?.weekOff && <Badge>Week off</Badge>}
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Select aria-label="Filter by project" className="w-48" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+        <div className="ml-auto flex flex-wrap gap-2 max-sm:w-full">
+          <Select aria-label="Filter by project" className="min-w-0 w-56 max-sm:flex-[1_1_13rem]" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
             <option value="">All projects and office</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -149,7 +149,7 @@ export function TodaySheet() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Filter by staff type" className="w-36" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <Select aria-label="Filter by staff type" className="min-w-0 w-36 max-sm:flex-[1_1_8.5rem]" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="">All staff</option>
             <option value="office">Office staff</option>
             <option value="site">Site staff</option>
@@ -319,7 +319,7 @@ export function TodaySheet() {
       </div>
 
       {changed.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur lg:left-60">
+        <div className="fixed inset-x-0 bottom-[var(--shortcut-height,0px)] z-30 border-t border-line bg-white/95 backdrop-blur lg:left-[var(--sidebar-width)]">
           <div className="flex items-center justify-between gap-3 px-4 py-3 lg:px-8">
             <p className="text-sm">
               <span className="font-medium">{changed.length}</span> unsaved {changed.length === 1 ? "change" : "changes"} for {formatDate(date)}

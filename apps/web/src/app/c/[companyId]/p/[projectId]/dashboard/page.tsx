@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarRange, ChevronDown, HardHat, ImageIcon, IndianRupee, MapPin, Users } from "lucide-react";
+import { AlertTriangle, CalendarRange, ChartNoAxesCombined, ChevronDown, HardHat, ImageIcon, IndianRupee, MapPin, Users } from "lucide-react";
 import { PROJECT_CATEGORY_LABELS, PROJECT_STAGE_LABELS, STAFF_STATUS_LABELS, shortMonthLabel, type ProjectDashboard, type StaffStatus } from "@offsite/shared";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, Badge, Card, ErrorState, ProgressBar, Spinner, segItem, segTrack } from "@/components/ui/misc";
+import { Avatar, Badge, Card, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { BarList, ChartCard, ColumnChart, LineChart, SERIES } from "@/components/charts/charts";
 import { useProject } from "@/features/projects/api";
 import { shortDay, useProjectDashboard } from "@/features/dashboard/api";
@@ -34,20 +34,25 @@ export default function ProjectOverview() {
 
   return (
     <div className="grid gap-5 xl:grid-cols-3">
-      <div className="min-w-0 space-y-5 xl:col-span-2">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label="Progress" icon={<CalendarRange className="h-4 w-4" />}>
-            <ProgressBar value={p.progress} />
+      <div className="@container min-w-0 space-y-5 xl:col-span-2">
+        <section aria-label="Project summary" className="cash-summary grid divide-y divide-white/20 rounded-2xl px-5 py-2 text-white shadow-sm @xl:grid-cols-3 @xl:divide-x @xl:divide-y-0 @xl:px-0 @xl:py-5">
+          <Stat label="Progress" icon={<ChartNoAxesCombined className="h-4 w-4" />}>
+            <div className="flex items-center gap-2.5">
+              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/25 @xl:flex-1">
+                <div className="h-full rounded-full bg-highlight" style={{ width: `${Math.min(100, Math.max(0, p.progress))}%` }} />
+              </div>
+              <span className="num text-lg font-semibold">{Number(p.progress.toFixed(1))}%</span>
+            </div>
           </Stat>
           <Stat label="Estimated budget" icon={<IndianRupee className="h-4 w-4" />}>
             <span className="text-lg font-semibold">{formatINR(p.estimatedBudget)}</span>
           </Stat>
           <Stat label="Time left" icon={<CalendarRange className="h-4 w-4" />}>
-            <span className={cn("text-lg font-semibold", daysLeft !== null && daysLeft < 0 && "text-red-700")}>
+            <span className={cn("text-lg font-semibold", daysLeft !== null && daysLeft < 0 && "text-red-200")}>
               {daysLeft === null ? "—" : daysLeft >= 0 ? `${daysLeft} days` : `${-daysLeft} days over`}
             </span>
           </Stat>
-        </div>
+        </section>
 
         {dash.isLoading ? (
           <Spinner label="Loading dashboard" />
@@ -153,7 +158,7 @@ function Financial({ f }: { f: NonNullable<ProjectDashboard["financial"]> }) {
   const [breakup, setBreakup] = useState(false);
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 @xs:grid-cols-2 @2xl:grid-cols-4">
         <Figure label="Sales invoiced" value={formatINRShort(f.salesInvoiced)} hint="Sales invoices raised" />
         <Figure
           label="Cost to date"
@@ -162,9 +167,9 @@ function Financial({ f }: { f: NonNullable<ProjectDashboard["financial"]> }) {
           tone={f.expensePct !== null && f.expensePct > 100 ? "red" : undefined}
         />
         <Figure label="Money in" value={formatINRShort(f.moneyIn)} hint={`Paid out ${formatINRShort(f.moneyOut)}`} />
-        <div className="rounded-xl border border-line bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-line bg-white p-3 shadow-xs @md:p-4">
           <p className="text-xs font-medium text-muted">Net cash position</p>
-          <p className={cn("mt-1.5 text-2xl font-semibold tracking-tight", f.netPosition < 0 && "text-red-700")}>{formatINRShort(f.netPosition)}</p>
+          <p className={cn("num mt-1.5 text-xl font-semibold tracking-tight @3xl:text-2xl", f.netPosition < 0 && "text-red-700")}>{formatINRShort(f.netPosition)}</p>
           <button onClick={() => setBreakup((b) => !b)} className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline" aria-expanded={breakup}>
             How it adds up <ChevronDown className={cn("h-3 w-3 transition-transform", breakup && "rotate-180")} />
           </button>
@@ -186,7 +191,7 @@ function Financial({ f }: { f: NonNullable<ProjectDashboard["financial"]> }) {
 
       <ChartCard
         title="Cost by cost code"
-        subtitle="Approved purchase bills, site expenses and salaries. Budgets per cost code arrive with BOQ in a later release."
+        subtitle="Approved purchase bills, site expenses and salaries."
         table={{
           columns: [
             { key: "c", label: "Cost code" },
@@ -343,9 +348,9 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
 
 function Figure({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "red" }) {
   return (
-    <div className="rounded-xl border border-line bg-white p-4 shadow-xs">
+    <div className="rounded-2xl border border-line bg-white p-3 shadow-xs @md:p-4">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={cn("mt-1.5 text-2xl font-semibold tracking-tight", tone === "red" && "text-red-700")}>{value}</p>
+      <p className={cn("num mt-1.5 text-xl font-semibold tracking-tight @3xl:text-2xl", tone === "red" && "text-red-700")}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
     </div>
   );
@@ -353,12 +358,12 @@ function Figure({ label, value, hint, tone }: { label: string; value: string; hi
 
 function Stat({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
   return (
-    <Card className="p-4">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2 @xl:block @xl:px-5 @xl:py-0">
+      <p className="flex items-center gap-2 text-[13px] font-medium text-brand-100">
         {icon} {label}
       </p>
-      <div className="mt-2">{children}</div>
-    </Card>
+      <div className="num wrap-anywhere @xl:mt-2">{children}</div>
+    </div>
   );
 }
 
@@ -366,7 +371,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-muted">{label}</dt>
-      <dd className="text-right text-text">{children}</dd>
+      <dd className="text-right wrap-anywhere text-text">{children}</dd>
     </div>
   );
 }

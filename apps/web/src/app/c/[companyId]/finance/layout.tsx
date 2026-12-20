@@ -1,20 +1,19 @@
 "use client";
 
-import Link from "next/link";
+import { Handshake, ArrowRightLeft, Receipt, Landmark, ChartPie, ShieldAlert, Wallet } from "lucide-react";
+import { SectionLinks } from "@/components/layout/section-links";
 import { useParams, usePathname } from "next/navigation";
-import { ShieldAlert } from "lucide-react";
 import { usePermission } from "@/lib/company";
 import { useMyPettyCash } from "@/features/finance/api";
-import { cn } from "@/lib/utils";
 import { Card, EmptyState, PageHeader } from "@/components/ui/misc";
 
 /** Sections, and whether members who can only enter money (finance "create", e.g. site engineers) see them. */
 const TABS = [
-  { slug: "parties", label: "Party", createOnly: false },
-  { slug: "transactions", label: "Transaction", createOnly: true },
-  { slug: "payment-requests", label: "Payment requests", createOnly: true },
-  { slug: "accounts", label: "Accounts", createOnly: false },
-  { slug: "overview", label: "Overview", createOnly: false },
+  { slug: "parties", label: "Party", icon: Handshake, createOnly: false },
+  { slug: "transactions", label: "Transaction", icon: ArrowRightLeft, createOnly: true },
+  { slug: "payment-requests", label: "Payment requests", icon: Receipt, createOnly: true },
+  { slug: "accounts", label: "Accounts", icon: Landmark, createOnly: false },
+  { slug: "overview", label: "Overview", icon: ChartPie, createOnly: false },
 ];
 const MY_PETTY_CASH = "my-petty-cash";
 
@@ -42,28 +41,14 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
   return (
     <div>
       <PageHeader title="Finance" description="Money across all projects and the office" />
-      <nav className="-mt-1 mb-5 flex gap-1 overflow-x-auto border-b border-line" aria-label="Finance sections">
-        {[
+      <SectionLinks
+        title="Finance"
+        base={base}
+        sections={[
           ...TABS.filter((t) => canView || (canCreate && t.createOnly)),
-          ...(holdsPettyCash || onMyPettyCash ? [{ slug: MY_PETTY_CASH, label: "My petty cash", createOnly: true }] : []),
-        ].map((t) => {
-          const href = `${base}/${t.slug}`;
-          const active = pathname.startsWith(href);
-          return (
-            <Link
-              key={t.slug}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-sm transition-colors",
-                active ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-muted hover:text-text",
-              )}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
-      </nav>
+          ...(holdsPettyCash || onMyPettyCash ? [{ slug: MY_PETTY_CASH, label: "My petty cash", icon: Wallet }] : []),
+        ]}
+      />
       {children}
     </div>
   );

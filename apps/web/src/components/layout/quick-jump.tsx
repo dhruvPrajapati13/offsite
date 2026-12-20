@@ -36,11 +36,11 @@ export function QuickJump({ company }: { company: MeCompany }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 w-full max-w-xs items-center gap-2 rounded-lg border border-line bg-ink-50/60 px-3 text-sm text-muted transition-colors hover:border-line-strong hover:bg-white"
+        className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-sm text-muted transition-colors hover:bg-surface hover:text-text sm:border sm:border-line sm:bg-surface sm:px-3 sm:hover:border-line-strong sm:hover:bg-white"
         aria-label="Jump to a page or project"
       >
         <Search className="h-4 w-4" aria-hidden />
-        <span className="flex-1 text-left">Jump to</span>
+        <span className="hidden flex-1 text-left sm:block">Search workspace</span>
         <span className="keycap hidden sm:inline-flex">⌘K</span>
       </button>
       {open && <Finder company={company} onClose={() => setOpen(false)} />}
@@ -130,7 +130,7 @@ function Finder({ company, onClose }: { company: MeCompany; onClose: () => void 
             aria-activedescendant={hits[current] ? `qj-${current}` : undefined}
             className="h-12 flex-1 bg-transparent text-[15px] text-text placeholder:text-muted/70 focus:outline-none focus-visible:outline-none"
           />
-          <span className="keycap">Esc</span>
+          <span className="keycap inline-flex">Esc</span>
         </div>
         <ul id="quick-jump-list" ref={listRef} role="listbox" className="max-h-[50vh] overflow-y-auto p-1.5">
           {!hits.length && <li className="px-3 py-8 text-center text-sm text-muted">{projects.isFetching ? "Searching…" : "Nothing matches"}</li>}

@@ -2,13 +2,13 @@ import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type Selec
 import { cn } from "@/lib/utils";
 
 const control =
-  "w-full rounded-lg border border-line-strong/80 bg-white px-3 text-sm text-text placeholder:text-muted/60 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-line-strong focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:bg-ink-50 disabled:text-muted aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:ring-red-500/15";
+  "w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-text placeholder:text-muted/80 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-ink-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:bg-ink-50 disabled:text-muted aria-[invalid=true]:border-red-400 aria-[invalid=true]:focus:ring-red-500/15";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cn(control, "h-9", className)} {...rest} />;
+  return <input ref={ref} className={cn(control, "h-10", className)} {...rest} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea(
@@ -23,7 +23,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ref,
 ) {
   return (
-    <select ref={ref} className={cn(control, "h-9 cursor-pointer pr-8", className)} {...rest}>
+    <select ref={ref} className={cn(control, "h-10 cursor-pointer pr-8", className)} {...rest}>
       {children}
     </select>
   );

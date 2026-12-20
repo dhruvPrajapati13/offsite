@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronsUpDown, KeyRound, LogOut, Menu, Plus, X } from "lucide-react";
+import { Check, ChevronsUpDown, KeyRound, LogOut, Menu, Ellipsis, PanelLeft, Plus, X } from "lucide-react";
 import type { MeCompany } from "@offsite/shared";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -13,29 +13,56 @@ import { useApprovalCount } from "@/features/approvals/api";
 import { Logo } from "./logo";
 import { CreateCompanyDialog } from "./create-company-dialog";
 import { Breadcrumbs } from "./breadcrumbs";
-import { NAV, allowed } from "./nav";
+import { NAV, NAV_ITEMS, allowed } from "./nav";
 import { QuickJump } from "./quick-jump";
 
 export function AppShell({ company, children }: { company: MeCompany; children: ReactNode }) {
   const pathname = usePathname();
-  // The mobile menu stays open only on the page where it was opened, so navigating closes it.
+  // Navigation closes the mobile menu.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const mobileOpen = openedOn === pathname;
   const approvals = useApprovalCount();
   const setMobileOpen = (open: boolean) => setOpenedOn(open ? pathname : null);
 
+  const base = `/c/${company.id}`;
+  const activePage = (slug: string) =>
+    pathname.startsWith(`${base}/${slug}`) || (slug === "projects" && pathname.startsWith(`${base}/p/`));
+  const shortcuts = NAV_ITEMS
+    .filter((item) => ["dashboard", "projects", "approvals", "team-schedule"].includes(item.href))
+    .filter((item) => allowed(company, item.module, item.alsoFor));
+
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previous = document.activeElement;
+    closeButton.current?.focus();
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const close = () => setOpenedOn(null);
+    desktop.addEventListener("change", close);
+    return () => {
+      desktop.removeEventListener("change", close);
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, [mobileOpen]);
+
   return (
-    <div className="min-h-screen lg:pl-60">
+    <div className={cn("workspace min-h-screen lg:pl-[var(--sidebar-width)]", collapsed ? "[--sidebar-width:0px]" : "[--sidebar-width:15rem]")}>
       {/* Sidebar */}
       <aside
+        id="workspace-navigation"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && mobileOpen) setMobileOpen(false);
+        }}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-ink-950 text-ink-300 transition-transform lg:translate-x-0",
-          mobileOpen ? "translate-x-0" : "-translate-x-full",
+          "workspace-sidebar fixed inset-y-0 left-0 z-40 flex w-72 max-w-[90%] flex-col bg-sidebar lg:w-60 text-ink-300 transition-transform",
+          mobileOpen ? "translate-x-0" : "invisible -translate-x-full",
+          collapsed ? "lg:hidden" : "lg:visible lg:translate-x-0",
         )}
       >
-        <div className="flex h-16 items-center justify-between px-5">
+        <div className="flex h-[72px] shrink-0 items-center justify-between px-5">
           <Logo inverted />
-          <button className="lg:hidden text-ink-300" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+          <button ref={closeButton} className="rounded-lg p-2 lg:hidden text-ink-300" onClick={() => setMobileOpen(false)} aria-label="Close menu">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -46,35 +73,34 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
             if (!items.length) return null;
             return (
               <div key={i} className={i ? "mt-6" : "mt-2"}>
-                {section.group && <p className="mb-2 px-3 text-xs font-medium text-ink-400">{section.group}</p>}
-                <div className="space-y-0.5">
-                {items.map((it) => {
-                  const href = `/c/${company.id}/${it.href}`;
-                  const active =
-                    pathname.startsWith(href) || (it.href === "projects" && pathname.startsWith(`/c/${company.id}/p/`));
-                  return (
-                    <Link
-                      key={it.href}
-                      href={href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "group relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
-                        active
-                          ? "bg-white/[0.07] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]"
-                          : "text-ink-300 hover:bg-white/[0.04] hover:text-white",
-                      )}
-                    >
-                      {active && <span className="absolute inset-y-2 -left-3 w-[3px] rounded-r-full bg-brand-400" aria-hidden />}
-                      <it.icon className={cn("h-4 w-4 shrink-0 transition-colors", active ? "text-brand-300" : "text-ink-400 group-hover:text-ink-200")} strokeWidth={1.75} aria-hidden />
-                      <span className="flex-1">{it.label}</span>
-                      {it.badge === "approvals" && !!approvals.data?.pending && (
-                        <span className="num min-w-5 rounded-md bg-amber-accent/90 px-1.5 text-center text-[11px] font-semibold leading-5 text-ink-950" aria-label={`${approvals.data.pending} waiting`}>
-                          {approvals.data.pending}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
+                {section.group && <p className="mb-1.5 px-3 text-xs font-medium text-ink-300/90">{section.group}</p>}
+                <div className="space-y-1">
+                  {items.map((it) => {
+                    const href = `/c/${company.id}/${it.href}`;
+                    const active = activePage(it.href);
+                    return (
+                      <Link
+                        key={it.href}
+                        href={href}
+                        onClick={() => setMobileOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "group relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
+                          active
+                            ? "font-semibold text-white"
+                            : "text-ink-200/95 hover:bg-white/[0.06] hover:text-white",
+                        )}
+                      >
+                        <it.icon className={cn("size-[18px] shrink-0 transition-colors", active ? "text-white" : "text-ink-300 group-hover:text-white")} strokeWidth={1.75} aria-hidden />
+                        <span className="flex-1">{it.label}</span>
+                        {it.badge === "approvals" && !!approvals.data?.pending && (
+                          <span className="num min-w-5 rounded-full bg-highlight px-1.5 text-center text-[11px] font-semibold leading-5 text-ink-950" aria-label={`${approvals.data.pending} waiting`}>
+                            {approvals.data.pending}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -85,22 +111,48 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
       {mobileOpen && <div className="fade-enter fixed inset-0 z-30 bg-ink-950/50 lg:hidden" onClick={() => setMobileOpen(false)} />}
 
       {/* Top bar */}
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/85 px-4 backdrop-blur-md lg:px-8">
-        <button className="-ml-1 rounded-md p-1 text-muted hover:text-text lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+      <header inert={mobileOpen} className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur-md lg:px-8">
+        <button
+          className="-ml-2 hidden rounded-lg p-2 text-muted hover:bg-surface hover:text-text lg:block"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+          aria-expanded={!collapsed}
+          aria-controls="workspace-navigation"
+        >
+          <PanelLeft className="size-[18px]" />
+        </button>
+        <span aria-hidden className="hidden h-5 w-px bg-line lg:block" />
+        <button className="-ml-2 rounded-md p-2 text-muted hover:text-text lg:hidden" aria-expanded={mobileOpen} aria-controls="workspace-navigation" onClick={() => setMobileOpen(true)} aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
           <Breadcrumbs companyId={company.id} />
         </div>
-        <div className="hidden w-64 sm:block">
+        <div className="sm:w-72">
           <QuickJump company={company} />
         </div>
         <NotificationBell />
       </header>
 
-      <main key={pathname.split("/").slice(0, 4).join("/")} className="page-enter mx-auto max-w-[1600px] px-4 py-6 lg:px-8 lg:py-8">
+      <main inert={mobileOpen} key={pathname.split("/").slice(0, 4).join("/")} className="page-enter mx-auto max-w-[1600px] px-4 py-6 lg:px-8 lg:py-8">
         {children}
       </main>
+      <nav inert={mobileOpen} aria-label="Shortcuts" className="mobile-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-white/95 shadow-[0_-6px_20px_rgb(17_34_63/0.04)] backdrop-blur-lg lg:hidden">
+        {shortcuts.map(({ href, icon: Icon, label }) => (
+          <Link
+            key={href}
+            href={`${base}/${href}`}
+            aria-current={activePage(href) ? "page" : undefined}
+            className="flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-muted aria-[current=page]:font-semibold aria-[current=page]:text-brand-600"
+          >
+            <Icon size={20} strokeWidth={activePage(href) ? 2.25 : 1.75} />
+            {href === "team-schedule" ? "Team" : label}
+          </Link>
+        ))}
+        <button onClick={() => setMobileOpen(true)} aria-controls="workspace-navigation" className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-muted">
+          <Ellipsis size={20} /> More
+        </button>
+      </nav>
     </div>
   );
 }
@@ -123,14 +175,14 @@ function CompanySwitcher({ company }: { company: MeCompany }) {
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06]"
+        className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2.5 text-left transition-colors hover:bg-white/10"
       >
-        <Avatar name={company.name} src={company.logoUrl} size="sm" color="#1b263b" />
+        <Avatar name={company.name} src={company.logoUrl} size="sm" color="var(--color-blueprint)" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-white">{company.name}</span>
-          <span className="block truncate text-xs text-ink-400">{company.role.name}</span>
+          <span title={company.name} className="line-clamp-2 text-[13px] font-semibold leading-5 text-white">{company.name}</span>
+          <span className="block truncate text-xs text-ink-300">{company.role.name}</span>
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink-400" aria-hidden />
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink-300" aria-hidden />
       </button>
       {open && (
         <div className="menu-enter absolute left-3 right-3 z-50 mt-1 rounded-xl border border-line bg-white p-1 text-text shadow-pop">
@@ -170,12 +222,12 @@ function UserBlock({ companyId }: { companyId: string }) {
   const router = useRouter();
   if (!me) return null;
   return (
-    <div className="border-t border-white/[0.06] p-3">
-      <div className="flex items-center gap-2.5 px-1">
-        <Avatar name={me.user.name} size="sm" color="#0f766e" />
+    <div className="border-t border-white/10 p-4">
+      <div className="flex items-center gap-2.5">
+        <Avatar name={me.user.name} color="var(--color-brand-600)" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium text-white">{me.user.name}</p>
-          <p className="truncate text-xs text-ink-400">{me.user.email}</p>
+          <p className="truncate text-xs text-ink-300">{me.user.email}</p>
         </div>
       </div>
       <div className="mt-2 grid grid-cols-2 gap-1">

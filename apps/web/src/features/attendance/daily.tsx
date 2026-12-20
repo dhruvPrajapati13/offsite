@@ -292,7 +292,7 @@ export function DailyAttendance({
       </Card>
 
       {changed.length > 0 && (
-        <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
+        <div className="sticky bottom-[var(--shortcut-height,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
           <p className="text-sm">
             <span className="font-medium">{changed.length}</span> unsaved change{changed.length > 1 ? "s" : ""} for {formatDate(date)}
           </p>

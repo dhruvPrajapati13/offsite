@@ -2,21 +2,20 @@
 
 /**
  * Small chart kit (no chart library). Rules it follows:
- * - categorical colours in fixed order (SERIES), validated for colour-blind separation; colour follows the entity;
+ * - categorical colours in fixed order (SERIES), colour follows the entity;
  * - thin marks: bars ≤ 24px with a 4px rounded data end and square baseline, 2px lines, 8px end dots with a 2px ring;
  * - hairline solid grid, one value axis, values in text colours (never the series colour);
  * - a legend for two or more series, a hover/focus tooltip listing every series, and a table view in ChartCard
  *   (the light slots sit under 3:1 contrast, so the table view and legend are required, not optional).
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/misc";
 
 /**
- * Fixed categorical order in Offsite's colours: 1 teal (brand), 2 amber, 3 indigo. Past three series, fold into "Other".
- * Validated for the light card surface (CVD ΔE ≥ 12, normal-vision ΔE ≥ 25); amber sits under 3:1, so legend + table view stay.
+ * Cobalt, orange and green. Keep the same order for the legend and the accessible data table.
  */
-export const SERIES = ["#0f8f80", "#e0811f", "#5b62d6"] as const;
+export const SERIES = ["#2859cf", "#ce7017", "#158978"] as const;
 const GRID = "#edf0f4";
 const AXIS = "#d3d9e3";
 const INK_2 = "#5f6b80";
@@ -139,7 +138,7 @@ export function ColumnChart({
   return (
     <div ref={ref} className="relative" style={{ height }} onMouseLeave={() => setHover(null)}>
       {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label={`Column chart of ${series.map((s) => s.name).join(", ")}`}>
+        <svg className="max-w-full" width={width} height={height} role="img" aria-label={`Column chart of ${series.map((s) => s.name).join(", ")}`}>
           {ticks.map((t) => (
             <g key={t}>
               <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? AXIS : GRID} strokeWidth={1} shapeRendering="crispEdges" />
@@ -206,13 +205,14 @@ export function LineChart({
   format: (n: number) => string;
   axisFormat?: (n: number) => string;
   height?: number;
-  /** A ~10% wash under a single series. */
+  /** Shade the first series down to the baseline. */
   area?: boolean;
   /** Fixed value range, e.g. [0, 100] for percentages. */
   domain?: [number, number];
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const gradient = useId();
   const all = series.flatMap((s) => s.values);
   const ticks = domain ? niceTicks(domain[0], domain[1]) : niceTicks(Math.min(0, ...all), Math.max(0, ...all));
   const lo = ticks[0];
@@ -248,7 +248,7 @@ export function LineChart({
       }}
     >
       {width > 0 && (
-        <svg width={width} height={height} role="img" aria-hidden>
+        <svg className="max-w-full" width={width} height={height} role="img" aria-hidden>
           {ticks.map((t) => (
             <g key={t}>
               <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? AXIS : GRID} strokeWidth={1} shapeRendering="crispEdges" />
@@ -264,12 +264,19 @@ export function LineChart({
               </text>
             ) : null,
           )}
-          {area && series.length === 1 && n > 1 && (
-            <path
-              d={`M${x(0)},${y(Math.max(lo, 0))} ${series[0].values.map((v, i) => `L${x(i)},${y(v)}`).join(" ")} L${x(n - 1)},${y(Math.max(lo, 0))} Z`}
-              fill={series[0].color}
-              opacity={0.1}
-            />
+          {area && series.length > 0 && n > 1 && (
+            <g>
+              <defs>
+                <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor={series[0].color} stopOpacity={0.18} />
+                  <stop offset="100%" stopColor={series[0].color} stopOpacity={0.01} />
+                </linearGradient>
+              </defs>
+              <path
+                d={`M${x(0)},${y(Math.max(lo, 0))} ${series[0].values.map((v, i) => `L${x(i)},${y(v)}`).join(" ")} L${x(n - 1)},${y(Math.max(lo, 0))} Z`}
+                fill={`url(#${gradient})`}
+              />
+            </g>
           )}
           {series.map((s) => (
             <g key={s.name}>
@@ -401,10 +408,10 @@ export function ChartCard({
 }) {
   const [view, setView] = useState<"chart" | "table">("chart");
   return (
-    <Card className={cn("p-5 lg:p-6", className)}>
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <Card className={cn("min-w-0 p-4 sm:p-5 lg:p-6", className)}>
+      <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em]">{title}</h3>
+          <h3 className="text-base font-semibold tracking-[-0.015em]">{title}</h3>
           {subtitle && <p className="mt-1 max-w-xl text-xs leading-5 text-muted">{subtitle}</p>}
         </div>
         {table && (
@@ -415,7 +422,7 @@ export function ChartCard({
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={cn("rounded-md px-2.5 py-1 transition-colors", view === v ? "bg-white font-medium text-text shadow-xs" : "text-muted hover:text-text")}
+                className={cn("rounded-md px-2.5 py-1 transition-colors", view === v ? "bg-white font-semibold text-brand-700 shadow-xs" : "text-muted hover:text-text")}
               >
                 {v === "chart" ? "Chart" : "Table"}
               </button>

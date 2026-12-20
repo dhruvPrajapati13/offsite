@@ -4,38 +4,43 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono-face), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Offsite palette: deep ink navigation, teal brand, warm amber for highlights.
-     Surfaces stay near-neutral (a faint ink tint); colour lives in the accent, charts and status. */
-  --color-ink-950: #0a101c;
-  --color-ink-900: #101827;
-  --color-ink-800: #1a2436;
-  --color-ink-700: #283449;
-  --color-ink-600: #3b475d;
-  --color-ink-400: #7d889c;
-  --color-ink-300: #a3adbf;
-  --color-ink-200: #d3d9e3;
-  --color-ink-100: #e9edf3;
-  --color-ink-50: #f3f5f9;
+  /* Navy frames the workspace. Cobalt marks actions and amber draws attention to pending items. */
+  --color-ink-950: #101828;
+  --color-ink-900: #192438;
+  --color-ink-800: #29364b;
+  --color-ink-700: #38465c;
+  --color-ink-600: #465368;
+  --color-ink-400: #778498;
+  --color-ink-300: #b1bccd;
+  --color-ink-200: #cfd6e1;
+  --color-ink-100: #e8ecf2;
+  --color-ink-50: #f2f4f8;
 
-  --color-brand-50: #eefaf7;
-  --color-brand-100: #d3f1e9;
-  --color-brand-200: #a6e1d2;
-  --color-brand-300: #6ec9b5;
-  --color-brand-400: #34ad97;
-  --color-brand-500: #14907e;
-  --color-brand-600: #0f766e;
-  --color-brand-700: #115e59;
-  --color-brand-800: #134e4a;
-  --color-brand-900: #0f3b38;
+  --color-brand-50: #eff5ff;
+  --color-brand-100: #dfebff;
+  --color-brand-200: #bfd6ff;
+  --color-brand-300: #94b8fb;
+  --color-brand-400: #6796ee;
+  --color-brand-500: #4077df;
+  --color-brand-600: #2459ca;
+  --color-brand-700: #1947ac;
+  --color-brand-800: #183b88;
+  --color-brand-900: #172f65;
 
+  --color-sidebar: #11223f;
+  --color-shell-top: #101f39;
+  --color-shell-bottom: #081427;
+  --color-blueprint: #2d518c;
+  --color-highlight: #ffd083;
+  --color-progress: #4271c6;
   --color-amber-accent: #d97706;
 
-  --color-surface: #f5f7fa;
-  --color-line: #e4e8ee;
-  --color-line-strong: #d3d9e3;
-  --color-text: #111827;
-  --color-text-2: #3b475d;
-  --color-muted: #5f6b80;
+  --color-surface: #f5f7fb;
+  --color-line: #e1e5ec;
+  --color-line-strong: #cfd6e1;
+  --color-text: #182234;
+  --color-text-2: #465368;
+  --color-muted: #606e82;
 
   /* Money: inflow reads green; outflow stays in text ink (it's normal, not an error). */
   --color-money-in: #047857;
@@ -43,7 +48,7 @@
   --radius-control: 8px;
 
   --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.04);
-  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 3px rgb(16 24 40 / 0.04);
+  --shadow-sm: 0 4px 12px -5px rgb(22 34 53 / .065), 0 1px 2px rgb(22 34 53 / .025);
   --shadow-pop: 0 12px 32px -4px rgb(16 24 40 / 0.14), 0 4px 8px -2px rgb(16 24 40 / 0.06);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -88,9 +93,28 @@ body {
   white-space: nowrap;
 }
 
+/* The cash summary uses the same drafting grid as the sign-in panel. */
+.cash-summary {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(110deg, var(--color-sidebar), transparent 95%),
+    linear-gradient(#dbe8ff10 1px, transparent 1px) 0 0 / 30px 30px,
+    linear-gradient(90deg, #dbe8ff10 1px, transparent 1px) 0 0 / 30px 30px,
+    #234e9c;
+}
+.cash-summary::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url(/site-elevation.svg) right -4rem top 5% / auto 115% no-repeat;
+  mask-image: linear-gradient(120deg, transparent 32%, #0004 85%);
+  border-radius: inherit;
+}
+
 /* Small keyboard hint, e.g. ⌘K */
 .keycap {
-  display: inline-flex;
   min-width: 20px;
   height: 20px;
   align-items: center;
@@ -110,6 +134,23 @@ body {
 }
 
 @layer base {
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  thead {
+    background-color: var(--color-ink-50);
+  }
+
+  tbody tr {
+    transition: background-color 140ms;
+  }
+
+  nav[aria-label$="sections"] a[aria-current="page"] {
+    color: var(--color-brand-700);
+    font-weight: 600;
+  }
+
   /* One chevron for every native select, so dropdowns match the inputs on every browser. */
   select:not([multiple]):not([size]) {
     appearance: none;
@@ -232,6 +273,12 @@ body {
   animation: page-in 320ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
   .drawer-enter,
   .pop-enter,
   .menu-enter,
@@ -239,4 +286,40 @@ body {
   .page-enter {
     animation: none;
   }
+}
+
+.primary-button {
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / 9%), transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 2px 4px rgb(25 71 172 / 16%);
+}
+.primary-button:hover { box-shadow: 0 3px 10px rgb(25 71 172 / 22%); }
+.workspace-sidebar {
+  background: linear-gradient(160deg, var(--color-shell-top), var(--color-shell-bottom));
+  box-shadow: inset -1px 0 0 rgb(15 25 45 / 7%);
+}
+.workspace-sidebar a[aria-current="page"] {
+  background: linear-gradient(100deg, var(--color-brand-600), var(--color-brand-700));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 13%), 0 2px 8px rgb(0 0 0 / 8%);
+}
+.workspace-sidebar :focus-visible { outline-color: var(--color-highlight); }
+
+@media (min-width: 64rem) and (max-height: 52rem) {
+  .workspace-sidebar nav > div + div { margin-top: .875rem; }
+  .workspace-sidebar nav a { height: 2.375rem; }
+}
+
+@media (max-width: 63.999rem) {
+  .workspace {
+    --shortcut-height: calc(4rem + env(safe-area-inset-bottom));
+    padding-bottom: var(--shortcut-height);
+  }
+  html:has(.mobile-nav) { scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  .mobile-nav { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 40rem) {
+  input:not([type="checkbox"],[type="radio"],[type="file"]), textarea, select { font-size: 1rem; }
+}
+@media print {
+  .mobile-nav, .workspace-sidebar, .workspace > header { display: none; }
+  .workspace { padding: 0; }
 }

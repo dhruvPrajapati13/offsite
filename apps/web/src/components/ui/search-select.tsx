@@ -156,7 +156,7 @@ export function SearchSelect({
           }
         }}
         className={cn(
-          "flex h-9 w-full items-center gap-2 rounded-lg border border-line-strong/80 bg-white px-3 text-left text-sm shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-line-strong focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:bg-ink-50 disabled:text-muted aria-[invalid=true]:border-red-400",
+          "flex h-10 w-full items-center gap-2 rounded-lg border border-line-strong bg-white px-3 text-left text-sm shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-ink-400 focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:bg-ink-50 disabled:text-muted aria-[invalid=true]:border-red-400",
           className,
         )}
         {...aria}

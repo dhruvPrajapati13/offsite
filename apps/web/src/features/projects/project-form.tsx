@@ -1,6 +1,6 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import {
@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { useMasters } from "@/features/settings/api";
+import { ProjectIllustration } from "./project-illustration";
 import { useInvalidateProjects, type ProjectDetail } from "./api";
 
 const empty: ProjectInput = {
@@ -78,6 +79,7 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
   const invalidate = useInvalidateProjects();
   const branches = useMasters("branches");
   const form = useForm({ resolver: zodResolver(projectSchema), defaultValues: project ? fromProject(project) : empty });
+  const category = useWatch({ control: form.control, name: "category" }) ?? "residential";
   const { errors, isSubmitting } = form.formState;
   const editing = !!project;
 
@@ -102,7 +104,7 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
       open={open}
       onClose={onClose}
       title={editing ? "Edit project" : "New project"}
-      description={editing ? project!.name : "Set up a site. You can add BOQ, tasks and team later."}
+      description={editing ? project!.name : "Start with a name. You can fill in the rest later."}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -114,8 +116,15 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
         </>
       }
     >
-      <form onSubmit={onSubmit} className="space-y-6" noValidate>
+      <form onSubmit={onSubmit} className="space-y-6 max-[420px]:[&_section>*]:col-span-2" noValidate>
         <section className="grid grid-cols-2 gap-4">
+          <div className="col-span-2 flex items-center gap-3 rounded-xl bg-brand-50 px-3 py-1">
+            <ProjectIllustration category={category} className="size-16 mix-blend-multiply brightness-110" />
+            <div>
+              <h3 className="text-sm font-semibold">Project details</h3>
+              <p className="text-xs text-muted">{PROJECT_CATEGORY_LABELS[category]}</p>
+            </div>
+          </div>
           <Field label="Project name" required error={errors.name?.message} className="col-span-2">
             {(p) => <Input {...p} placeholder="e.g. Green Valley Residency" {...r("name")} />}
           </Field>
@@ -175,6 +184,7 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
         </section>
 
         <section className="grid grid-cols-2 gap-4 border-t border-line pt-5">
+          <h3 className="col-span-2 text-sm font-semibold">Schedule and budget</h3>
           <Field label="Start date" error={errors.startDate?.message}>
             {(p) => <Input {...p} type="date" {...r("startDate")} />}
           </Field>
@@ -187,6 +197,7 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
         </section>
 
         <section className="grid grid-cols-2 gap-4 border-t border-line pt-5">
+          <h3 className="col-span-2 text-sm font-semibold">Site location</h3>
           <Field label="Site address" error={errors.address?.message} className="col-span-2">
             {(p) => <Textarea {...p} rows={2} {...r("address")} />}
           </Field>

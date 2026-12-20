@@ -105,7 +105,7 @@ export function TaskTimeline({ tasks, onOpen }: { tasks: Task[]; onOpen: (t: Tas
                     <span
                       className={cn(
                         "absolute inset-y-0 left-0",
-                        t.isGroup ? "bg-ink-700" : delayed ? "bg-red-500" : t.status === "completed" ? "bg-emerald-500" : "bg-brand-500",
+                        t.isGroup ? "bg-ink-700" : delayed ? "bg-red-500" : t.status === "completed" ? "bg-emerald-500" : "bg-progress",
                       )}
                       style={{ width: `${Math.min(100, t.progress)}%` }}
                     />

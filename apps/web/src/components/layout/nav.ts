@@ -39,7 +39,7 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
     ],
   },
   {
-    group: "Money",
+    group: "Financials",
     items: [
       // Site engineers can only add entries and payment requests, which also live under Finance.
       { label: "Finance", href: "finance", icon: Wallet, module: "finance", alsoFor: "create" },
