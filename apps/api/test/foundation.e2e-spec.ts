@@ -25,6 +25,49 @@ describe('Milestone 1 foundation (e2e)', () => {
   const createProject = (s: Session, name: string) =>
     request(http).post(`/companies/${s.companyId}/projects`).set(auth(s.token)).send({ name, city: 'Indore' });
 
+  describe('form validation', () => {
+    const base = () => `/companies/${owner.companyId}`;
+
+    it('rejects all-space passwords when registering and changing passwords', async () => {
+      const password = ' '.repeat(8);
+      await request(http).post('/auth/register')
+        .send({ name: 'Owner', companyName: 'Test Company', email: uniqueEmail(), password }).expect(400);
+      await request(http).post('/auth/change-password').set(auth(owner.token))
+        .send({ currentPassword: 'Password123', newPassword: password }).expect(400);
+    });
+
+    it('reports all invalid company identifiers and rejects malformed worker and party contacts', async () => {
+      const res = await request(http).patch(base()).set(auth(owner.token))
+        .send({ name: 'Company', phone: 'abc', pan: 'xyz', gstin: 'abc' }).expect(400);
+      expect(res.body.errors.map((e: { path: string }) => e.path).sort()).toEqual(['gstin', 'pan', 'phone']);
+      await request(http).post(base() + '/workers').set(auth(owner.token))
+        .send({ name: 'Worker', dailyWage: 100, phone: 'abc' }).expect(400);
+      await request(http).post(base() + '/parties').set(auth(owner.token))
+        .send({ type: 'vendor', name: 'Supplier', phone: '+91 123', gstin: 'XXXXXXXXXXXXXXX' }).expect(400);
+    });
+
+    it('returns budget, date and name errors together and saves blank budgets as null', async () => {
+      const url = base() + '/projects';
+      const res = await request(http).post(url).set(auth(owner.token))
+        .send({ name: ' ', estimatedBudget: -1, startDate: '2026-03-02', endDate: '2026-03-01' }).expect(400);
+      expect(res.body.errors.map((e: { path: string }) => e.path).sort()).toEqual(['endDate', 'estimatedBudget', 'name']);
+      const saved = await request(http).post(url).set(auth(owner.token)).send({ name: 'No budget', estimatedBudget: '   ' }).expect(201);
+      expect(saved.body.estimatedBudget).toBeNull();
+    });
+
+    it('rejects malformed payments and bank accounts before saving', async () => {
+      const url = base() + '/finance';
+      for (const amount of ['1,,2', '0x10', '100.9999', '1e10']) {
+        const res = await request(http).post(url + '/payment-requests').set(auth(owner.token))
+          .send({ purpose: 'Site materials', amount }).expect(400);
+        expect(res.body.errors[0].path).toBe('amount');
+      }
+      const bank = await request(http).post(url + '/accounts').set(auth(owner.token))
+        .send({ type: 'bank', name: 'Bank', accountNumber: '!!!', openingBalance: '1,,2' }).expect(400);
+      expect(bank.body.errors.map((e: { path: string }) => e.path).sort()).toEqual(['accountNumber', 'openingBalance']);
+    });
+  });
+
   describe('auth', () => {
     it('registers a company with the five built-in roles and starter masters', async () => {
       const roles = await request(http).get(`/companies/${owner.companyId}/roles`).set(auth(owner.token)).expect(200);
@@ -227,6 +270,8 @@ describe('Milestone 1 foundation (e2e)', () => {
       const p = await createProject(owner, 'Files project').expect(201);
       const base = `/companies/${owner.companyId}/projects/${p.body.id}`;
       const folder = await request(http).post(`${base}/folders`).set(auth(owner.token)).send({ name: 'Drawings' }).expect(201);
+      await request(http).post(`${base}/files`).set(auth(owner.token))
+        .field('folderId', folder.body.id).attach('file', Buffer.alloc(0), 'empty.txt').expect(400);
       const up = await request(http)
         .post(`${base}/files`)
         .set(auth(owner.token))

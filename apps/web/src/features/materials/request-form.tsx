@@ -10,7 +10,7 @@ import { Input, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { projectBase, todayIso, useInvalidateMaterials, type MaterialView } from "./api";
-import { Labelled, LineCard, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
+import { Labelled, LineCard, OptionalField, QtyInput, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 
 interface Line {
@@ -47,7 +47,7 @@ function RequestForm({ open, onClose, projectId, initial = [] }: Parameters<type
           number: number.trim() || null,
           date,
           notes: notes?.trim() || null,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), specs: l.specs?.trim() || null })),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: l.quantity, specs: l.specs?.trim() || null })),
           attachmentIds: files.map((f) => f.id),
         },
       });

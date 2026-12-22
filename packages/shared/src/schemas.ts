@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { gstinField, optionalPhone, panField, parseDecimal, parseMoney, phoneField } from './validation.js';
 import { ACTIONS, MODULES } from './permissions.js';
 
 export const trimmed = (max = 200) => z.string().trim().max(max);
@@ -10,23 +11,26 @@ export const optionalDate = z
   .transform((v) => (v ? new Date(v) : null));
 
 // ---------- Auth ----------
+const password = z.string().min(1, 'Enter your password').refine((v) => v.trim().length > 0, 'Password cannot contain only spaces');
+const newPassword = password.min(8, 'Use at least 8 characters').max(128);
+
 export const registerSchema = z.object({
   name: trimmed(100).min(2, 'Enter your name'),
   email: z.email('Enter a valid email').trim().toLowerCase(),
-  password: z.string().min(8, 'Use at least 8 characters').max(128),
+  password: newPassword,
   companyName: trimmed(150).min(2, 'Enter your company name'),
 });
 export type RegisterInput = z.input<typeof registerSchema>;
 
 export const loginSchema = z.object({
   email: z.email('Enter a valid email').trim().toLowerCase(),
-  password: z.string().min(1, 'Enter your password'),
+  password,
 });
 export type LoginInput = z.input<typeof loginSchema>;
 
 export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+  currentPassword: password,
+  newPassword,
 });
 
 export const createCompanySchema = z.object({ name: trimmed(150).min(2) });
@@ -34,11 +38,11 @@ export const createCompanySchema = z.object({ name: trimmed(150).min(2) });
 // ---------- Company settings ----------
 export const updateCompanySchema = z.object({
   name: trimmed(150).min(2),
-  phone: optionalText(30),
+  phone: phoneField,
   email: z.union([z.email(), z.literal(''), z.null()]).optional().transform((v) => v || null),
   address: optionalText(500),
-  gstin: optionalText(20),
-  pan: optionalText(15),
+  gstin: gstinField,
+  pan: panField,
 });
 export type UpdateCompanyInput = z.input<typeof updateCompanySchema>;
 
@@ -60,7 +64,7 @@ export type RoleInput = z.input<typeof roleSchema>;
 export const inviteMemberSchema = z.object({
   name: trimmed(100).min(2, 'Enter a name'),
   email: z.email('Enter a valid email').trim().toLowerCase(),
-  phone: optionalText(30),
+  phone: phoneField,
   roleId: z.uuid('Pick a role'),
   allProjects: z.boolean().default(false),
   projectIds: z.array(z.uuid()).default([]),
@@ -72,7 +76,7 @@ export const updateMemberSchema = z.object({
   name: trimmed(100).min(2, 'Enter a name').optional(),
   email: z.email('Enter a valid email').trim().toLowerCase().optional(),
   /** Mobile number: links staff and worker parties with the same number to this login (their petty cash). Empty clears it. */
-  phone: z.union([z.string().trim().max(30, 'Up to 30 characters'), z.null()]).optional(),
+  phone: optionalPhone,
   roleId: z.uuid().optional(),
   allProjects: z.boolean().optional(),
   projectIds: z.array(z.uuid()).optional(),
@@ -116,20 +120,22 @@ export const PROJECT_CATEGORY_LABELS: Record<(typeof PROJECT_CATEGORIES)[number]
   other: 'Other',
 };
 
-export const optionalNumber = (min: number, max: number) =>
+export const optionalNumber = (min: number, max: number, parse = parseDecimal) =>
   z
     .union([z.number(), z.string()])
     .optional()
     .nullable()
     .transform((v, ctx) => {
-      if (v === undefined || v === null || v === '') return null;
-      const n = Number(v);
+      if (v == null || (typeof v === 'string' && !v.trim())) return null;
+      const n = parse(v);
       if (Number.isNaN(n) || n < min || n > max) {
         ctx.addIssue({ code: 'custom', message: `Enter a number between ${min} and ${max}` });
         return z.NEVER;
       }
       return n;
     });
+
+const projectDates = z.object({ startDate: z.date(), endDate: z.date() });
 
 export const projectSchema = z.object({
   name: trimmed(150).min(2, 'Enter a project name'),
@@ -145,11 +151,13 @@ export const projectSchema = z.object({
   stage: z.enum(PROJECT_STAGES).default('planning'),
   category: z.enum(PROJECT_CATEGORIES).default('residential'),
   status: z.enum(PROJECT_STATUSES).default('ongoing'),
-  estimatedBudget: optionalNumber(0, 1e13),
+  estimatedBudget: optionalNumber(0, 1e13, parseMoney),
   branchId: z.union([z.uuid(), z.literal(''), z.null()]).optional().transform((v) => v || null),
 }).refine((p) => !p.startDate || !p.endDate || p.endDate >= p.startDate, {
   message: 'End date must be on or after the start date',
   path: ['endDate'],
+  // Check the schedule even if an unrelated transform (e.g. budget) failed.
+  when: ({ value }) => projectDates.safeParse(value).success,
 });
 export type ProjectInput = z.input<typeof projectSchema>;
 

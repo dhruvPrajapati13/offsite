@@ -3,6 +3,7 @@
  * and material purchase bills. Schemas validate on the API and in the web forms.
  */
 import { z } from 'zod';
+import { parseDecimal, parseMoney } from './validation.js';
 import { optionalText, trimmed } from './schemas.js';
 import { amount, attachmentIds, GST_RATES, optionalId, PAYMENT_MODES, requiredDate, round2 } from './site.js';
 
@@ -47,7 +48,7 @@ const optionalMoney = z
   .optional()
   .transform((v, ctx) => {
     if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 0;
-    const n = typeof v === 'number' ? v : Number(v.replace(/,/g, ''));
+    const n = parseMoney(v);
     if (Number.isNaN(n) || Math.abs(n) > 1e12) {
       ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
       return z.NEVER;
@@ -59,7 +60,7 @@ const percent = z
   .optional()
   .transform((v, ctx) => {
     if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 0;
-    const n = Number(v);
+    const n = parseDecimal(v);
     if (Number.isNaN(n) || n < 0 || n > 100) {
       ctx.addIssue({ code: 'custom', message: 'Enter 0 to 100' });
       return z.NEVER;
@@ -258,7 +259,7 @@ export interface MaterialBillTotals {
 }
 
 const n = (v: unknown) => {
-  const x = typeof v === 'string' ? Number(v.replace(/,/g, '')) : Number(v);
+  const x = typeof v === 'string' ? parseDecimal(v) : Number(v);
   return Number.isFinite(x) ? x : 0;
 };
 

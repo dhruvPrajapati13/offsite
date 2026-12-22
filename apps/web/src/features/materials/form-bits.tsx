@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2, X } from "lucide-react";
+import { parseDecimal } from "@offsite/shared";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/form";
@@ -125,6 +126,6 @@ export function OptionalField({
 /** Number typed in a form → number (blank → 0). */
 export const toNum = (v: string | number | null | undefined) => {
   if (v === null || v === undefined) return 0;
-  const n = Number(String(v).replace(/,/g, ""));
+  const n = parseDecimal(v);
   return Number.isFinite(n) ? n : 0;
 };

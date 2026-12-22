@@ -55,8 +55,12 @@ async function request(path: string, opts: Options = {}): Promise<Response> {
   const headers = new Headers(opts.headers);
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   let body: BodyInit | undefined;
-  if (opts.body instanceof FormData) body = opts.body;
-  else if (opts.body !== undefined) {
+  if (opts.body instanceof FormData) {
+    for (const value of opts.body.values()) {
+      if (value instanceof File && value.size === 0) throw new ApiError(400, "Choose a non-empty file");
+    }
+    body = opts.body;
+  } else if (opts.body !== undefined) {
     headers.set("Content-Type", "application/json");
     body = JSON.stringify(opts.body);
   }

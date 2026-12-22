@@ -1,0 +1,112 @@
+[
+  {
+    "label": "8 spaces as password",
+    "status": 201
+  },
+  {
+    "label": "Login with spaces",
+    "status": 200
+  },
+  {
+    "label": "Invalid tax IDs and phone",
+    "status": 200,
+    "name": "Audit Company",
+    "phone": "abc",
+    "pan": "xyz",
+    "gstin": "abc"
+  },
+  {
+    "label": "Company readback",
+    "status": 200,
+    "name": "Audit Company",
+    "phone": "abc",
+    "pan": "xyz",
+    "gstin": "abc"
+  },
+  {
+    "label": "Party invalid contact and GSTIN",
+    "status": 201,
+    "name": "Vendor QA",
+    "phone": "+91 123",
+    "gstin": "XXXXXXXXXXXXXXX",
+    "openingBalance": "0"
+  },
+  {
+    "label": "Spaces for budget",
+    "status": 201,
+    "name": "Test build",
+    "estimatedBudget": 0
+  },
+  {
+    "label": "Reversed dates with budget -1",
+    "status": 400,
+    "message": "Enter a number between 0 and 10000000000000"
+  },
+  {
+    "label": "Reversed dates with budget 1",
+    "status": 400,
+    "message": "End date must be on or after the start date"
+  },
+  {
+    "label": "Bank punctuation and malformed balance",
+    "status": 201
+  },
+  {
+    "label": "Payment 0x10",
+    "status": 201,
+    "amount": 16
+  },
+  {
+    "label": "Payment 1,,2",
+    "status": 201,
+    "amount": 12
+  },
+  {
+    "label": "Payment 100.9999",
+    "status": 201,
+    "amount": 101
+  },
+  {
+    "label": "Payment 1e10",
+    "status": 201,
+    "amount": 10000000000
+  },
+  {
+    "label": "Payment 10..5",
+    "status": 400,
+    "message": "Enter an amount"
+  },
+  {
+    "label": "Payment -1",
+    "status": 400,
+    "message": "Must be more than 0"
+  },
+  {
+    "label": "Worker invalid contact",
+    "status": 201,
+    "name": "Team Worker",
+    "phone": "abc"
+  },
+  {
+    "label": "Upload empty.txt",
+    "status": 201,
+    "name": "empty.txt",
+    "sizeBytes": 0
+  },
+  {
+    "label": "Upload blocked.exe",
+    "status": 400,
+    "message": "This file type is not allowed"
+  },
+  {
+    "label": "Upload site records.txt",
+    "status": 201,
+    "name": "site records.txt",
+    "sizeBytes": 30
+  },
+  {
+    "label": "Upload large.txt",
+    "status": 413,
+    "message": "File too large"
+  }
+]

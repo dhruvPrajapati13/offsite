@@ -10,7 +10,7 @@ import { Input, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { fmtQty, projectBase, todayIso, useInvalidateMaterials } from "./api";
-import { Labelled, LineCard, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
+import { Labelled, LineCard, OptionalField, QtyInput, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 import { PartySelect } from "./party-select";
 
@@ -57,7 +57,7 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
           deliveryChallan: challan?.trim() || null,
           vehicleNo: vehicle?.trim() || null,
           notes: notes?.trim() || null,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), specs: l.specs?.trim() || null, requestLineId: l.requestLine?.lineId ?? null })),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: l.quantity, specs: l.specs?.trim() || null, requestLineId: l.requestLine?.lineId ?? null })),
           attachmentIds: files.map((f) => f.id),
         },
       });

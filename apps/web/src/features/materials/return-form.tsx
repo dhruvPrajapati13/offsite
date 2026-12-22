@@ -12,7 +12,7 @@ import { Input, Select, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { projectBase, todayIso, useInvalidateMaterials, type MaterialView } from "./api";
-import { Labelled, OptionalField, toNum, useApiErrors } from "./form-bits";
+import { Labelled, OptionalField, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 import { PartySelect } from "./party-select";
 
@@ -55,10 +55,10 @@ function ReturnForm({ open, onClose, projectId }: Parameters<typeof MaterialRetu
           number: number.trim() || null,
           date,
           partyId,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), rate: toNum(l.rate) })),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: l.quantity, rate: l.rate || 0 })),
           gstRate: gstRate ?? 0,
-          discount: toNum(discount),
-          charges: toNum(charges),
+          discount,
+          charges,
           reference: reference?.trim() || null,
           notes: notes.trim() || null,
           attachmentIds: files.map((f) => f.id),

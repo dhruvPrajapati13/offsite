@@ -26,6 +26,26 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
   const setMobileOpen = (open: boolean) => setOpenedOn(open ? pathname : null);
 
   const base = `/c/${company.id}`;
+  // Dashboard is first in the sidebar. Use Approvals only if no permitted module exists.
+  const home = NAV_ITEMS.find((item) => item.module && allowed(company, item.module, item.alsoFor));
+  const homeHref = `${base}/${home?.href ?? "approvals"}`;
+  const homeLogo = (compact: boolean) => (
+    <Link
+      href={homeHref}
+      aria-label="Offsite home"
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-md", compact ? "size-10" : "min-h-11", compact && !collapsed && "lg:hidden")}
+      onNavigate={(event) => {
+        setMobileOpen(false);
+        if (pathname === homeHref) {
+          event.preventDefault();
+          window.scrollTo({ top: 0 });
+        }
+      }}
+    >
+      <Logo inverted={!compact} compact={compact} />
+    </Link>
+  );
+
   const activePage = (slug: string) =>
     pathname.startsWith(`${base}/${slug}`) || (slug === "projects" && pathname.startsWith(`${base}/p/`));
   const shortcuts = NAV_ITEMS
@@ -61,7 +81,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
         )}
       >
         <div className="flex h-[72px] shrink-0 items-center justify-between px-5">
-          <Logo inverted />
+          {homeLogo(false)}
           <button ref={closeButton} className="rounded-lg p-2 lg:hidden text-ink-300" onClick={() => setMobileOpen(false)} aria-label="Close menu">
             <X className="h-5 w-5" />
           </button>
@@ -125,6 +145,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
         <button className="-ml-2 rounded-md p-2 text-muted hover:text-text lg:hidden" aria-expanded={mobileOpen} aria-controls="workspace-navigation" onClick={() => setMobileOpen(true)} aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
+        {!mobileOpen && homeLogo(true)}
         <div className="min-w-0 flex-1">
           <Breadcrumbs companyId={company.id} />
         </div>

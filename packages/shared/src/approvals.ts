@@ -1,5 +1,6 @@
 /** Milestone 3: multi-level approval rules, the approvals inbox, and notifications. */
 import { z } from 'zod';
+import { parseMoney } from './validation.js';
 import { trimmed } from './schemas.js';
 
 export const APPROVAL_DOC_TYPES = ['transaction', 'payment_request', 'leave_request', 'payroll_run', 'material_request'] as const;
@@ -22,7 +23,7 @@ const money = z
   .optional()
   .transform((v, ctx) => {
     if (v === null || v === undefined || v === '') return null;
-    const n = Number(v);
+    const n = parseMoney(v);
     if (Number.isNaN(n) || n < 0 || n > 1e13) {
       ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
       return z.NEVER;

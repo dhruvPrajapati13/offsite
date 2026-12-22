@@ -14,7 +14,7 @@ import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useMasters } from "@/features/settings/api";
 import { useProjectOptions } from "@/features/finance/api";
 import { fmtQty, projectBase, todayIso, useInvalidateMaterials, useProjectMaterials, type MaterialView } from "./api";
-import { Labelled, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
+import { Labelled, OptionalField, QtyInput, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
 
 interface Line {
@@ -63,8 +63,8 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
           number: number.trim() || null,
           date,
           toProjectId,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), rate: toNum(l.rate), gstRate: l.gstRate, discount: toNum(l.discount) })),
-          charges: toNum(charges),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: l.quantity, rate: l.rate || 0, gstRate: l.gstRate, discount: l.discount })),
+          charges,
           reference: reference.trim() || null,
           eWayBillNo: eWay.trim() || null,
           vehicleNo: vehicle.trim() || null,
@@ -259,7 +259,7 @@ function TransferIn({ open, onClose, projectId, transfer }: Parameters<typeof Tr
         method: "POST",
         body: {
           date,
-          lines: transfer.lines.map((l) => ({ materialId: l.material.id, defectQty: toNum(defect[l.material.id]) })),
+          lines: transfer.lines.map((l) => ({ materialId: l.material.id, defectQty: defect[l.material.id] || 0 })),
           costCodeId: costCodeId || null,
           notes: notes?.trim() || null,
           attachmentIds: files.map((f) => f.id),

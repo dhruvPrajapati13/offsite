@@ -52,6 +52,7 @@ export class FilesService {
   }) {
     const { file } = params;
     if (!file) throw new BadRequestException('Choose a file to upload');
+    if (!file.size || !file.buffer.length) throw new BadRequestException('Choose a non-empty file');
     const ext = extname(file.originalname).toLowerCase();
     if (BLOCKED_EXT.has(ext)) throw new BadRequestException('This file type is not allowed');
     if (params.imagesOnly && !/^image\/(png|jpe?g|webp|gif)$/.test(file.mimetype)) {

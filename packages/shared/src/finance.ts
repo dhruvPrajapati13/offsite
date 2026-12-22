@@ -3,6 +3,7 @@
  * and the company-wide transaction list. Schemas validate on the API and in the web forms.
  */
 import { z } from 'zod';
+import { bankAccountField, parseMoney } from './validation.js';
 import { optionalDate, optionalText, trimmed } from './schemas.js';
 import { amount, PAYMENT_MODES, SYSTEM_TRANSACTION_TYPES, TRANSACTION_TYPES } from './site.js';
 
@@ -23,7 +24,7 @@ export const accountSchema = z.object({
   name: trimmed(80).min(2, 'Name the account'),
   type: z.enum(ACCOUNT_TYPES, 'Pick bank or cash'),
   bankName: optionalText(80),
-  accountNumber: optionalText(30),
+  accountNumber: bankAccountField,
   ifsc: z
     .union([z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'IFSC looks like HDFC0001234'), z.literal(''), z.null()])
     .optional()
@@ -34,7 +35,7 @@ export const accountSchema = z.object({
     .optional()
     .transform((v, ctx) => {
       if (v === null || v === undefined || v === '') return 0;
-      const n = Number(String(v).replace(/,/g, ''));
+      const n = parseMoney(v);
       if (Number.isNaN(n) || Math.abs(n) > 1e13) {
         ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
         return z.NEVER;
@@ -48,7 +49,7 @@ export const transferSchema = z
   .object({
     fromAccountId: z.uuid('Pick the account money leaves'),
     toAccountId: z.uuid('Pick the account money goes to'),
-    amount: amount(0.01, 1e12, 'an amount'),
+    amount: amount(0.01, 1e12, 'an amount', parseMoney),
     date: requiredDate,
     reference: optionalText(60),
     notes: optionalText(500),
@@ -86,7 +87,7 @@ export const PAYMENT_REQUEST_STATUS_LABELS: Record<PaymentRequestStatus, string>
 
 export const paymentRequestSchema = z
   .object({
-    amount: amount(1, 1e12, 'an amount'),
+    amount: amount(1, 1e12, 'an amount', parseMoney),
     purpose: trimmed(300).min(3, 'Say what the money is for'),
     projectId: optionalId,
     partyId: optionalId,

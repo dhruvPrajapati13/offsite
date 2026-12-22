@@ -45,7 +45,8 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
     await expect(page.getByRole("menuitem", { name: /Purchase bill/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
   await page.getByRole("menuitem", { name: /Purchase bill/ }).click();
-  await page.getByLabel("Party").selectOption({ label: "Shree Cement Traders" });
+  await page.getByLabel("Party").click();
+  await page.getByRole("option", { name: "Shree Cement Traders" }).first().click();
   await page.getByLabel("Item 1 description").fill("OPC cement 53 grade");
   await page.getByLabel("Item 1 quantity").fill("100");
   await page.getByLabel("Item 1 unit").fill("bags");

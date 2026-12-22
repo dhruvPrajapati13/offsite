@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Upload } from "lucide-react";
@@ -62,7 +63,9 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
   const [panFiles, setPanFiles] = useState<FileDto[]>(party?.panFiles ?? []);
   const [moreOpen, setMoreOpen] = useState(!!party && (!!party.gstin || !!opening));
   const form = useForm({
-    resolver: zodResolver(partySchema),
+    resolver: zodResolver(partySchema.extend({
+      phone: z.preprocess((number: string) => joinPhone(phoneCode, number), partySchema.shape.phone),
+    })),
     defaultValues: {
       // A new party starts with no type picked; the form asks for one.
       type: (party?.type ?? defaultType ?? "") as PartyType,
@@ -127,7 +130,6 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
         method: party ? "PATCH" : "POST",
         body: {
           ...values,
-          phone: joinPhone(phoneCode, values.phone),
           openingBalance: side === "minus" ? -amount : amount,
           // Someone who has left the company can't stay picked.
           memberId: directory.data && !members.some((m) => m.id === values.memberId) ? null : values.memberId,

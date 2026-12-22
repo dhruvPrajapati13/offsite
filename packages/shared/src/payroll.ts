@@ -3,6 +3,7 @@
  * The API and the seed use these functions, and the web uses them for live previews, so the numbers match.
  */
 import { z } from 'zod';
+import { bankAccountField, panField, parseMoney } from './validation.js';
 import { optionalDate, optionalText, trimmed } from './schemas.js';
 import { PAYMENT_MODES, round2 } from './site.js';
 
@@ -30,7 +31,7 @@ const optionalLimit = z
   .optional()
   .transform((v, ctx) => {
     if (v === null || v === undefined || v === '') return null;
-    const n = Number(v);
+    const n = parseMoney(v);
     if (Number.isNaN(n) || n <= 0) {
       ctx.addIssue({ code: 'custom', message: 'Enter an amount more than 0, or leave it empty' });
       return z.NEVER;
@@ -400,7 +401,7 @@ const signedMoney = (label: string) =>
     .optional()
     .transform((v, ctx) => {
       if (v === null || v === undefined || v === '') return 0;
-      const n = Number(v);
+      const n = parseMoney(v);
       if (Number.isNaN(n) || Math.abs(n) > 1e8) {
         ctx.addIssue({ code: 'custom', message: `Enter ${label}` });
         return z.NEVER;
@@ -430,7 +431,7 @@ const optionalMoney = z
   .optional()
   .transform((v, ctx) => {
     if (v === null || v === undefined || v === '') return null;
-    const n = Number(v);
+    const n = parseMoney(v);
     if (Number.isNaN(n) || n < 0 || n > 1e8) {
       ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
       return z.NEVER;
@@ -446,15 +447,12 @@ export const staffPaySchema = z
     overtimeRate: optionalMoney.transform((v) => v ?? 0),
     salaryTemplateId: z.union([z.uuid(), z.literal(''), z.null()]).optional().transform((v) => v || null),
     bankName: optionalText(80),
-    bankAccount: optionalText(30),
+    bankAccount: bankAccountField,
     ifsc: z
       .union([z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'IFSC looks like HDFC0001234'), z.literal(''), z.null()])
       .optional()
       .transform((v) => v || null),
-    pan: z
-      .union([z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN looks like ABCDE1234F'), z.literal(''), z.null()])
-      .optional()
-      .transform((v) => v || null),
+    pan: panField,
     uan: optionalText(20),
     esiNumber: optionalText(20),
   })
@@ -464,12 +462,16 @@ export const staffPaySchema = z
   });
 export type StaffPayInput = z.input<typeof staffPaySchema>;
 
+const advanceAmount = (message: string) =>
+  z.union([z.number(), z.string()]).transform(parseMoney)
+    .pipe(z.number({ message }).positive('Must be more than 0').max(1e8));
+
 export const salaryAdvanceSchema = z
   .object({
     memberId: z.uuid('Pick a person'),
     date: z.iso.date('Pick a date').transform((v) => new Date(v)),
-    amount: z.coerce.number({ message: 'Enter the amount' }).positive('Must be more than 0').max(1e8),
-    monthlyRecovery: z.coerce.number({ message: 'Enter the monthly recovery' }).positive('Must be more than 0').max(1e8),
+    amount: advanceAmount('Enter the amount'),
+    monthlyRecovery: advanceAmount('Enter the monthly recovery'),
     accountId: z.union([z.uuid(), z.literal(''), z.null()]).optional().transform((v) => v || null),
     note: optionalText(500),
   })

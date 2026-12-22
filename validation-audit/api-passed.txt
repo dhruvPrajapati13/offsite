@@ -1,0 +1,128 @@
+﻿approvals.e2e-spec.ts > Approvals and notifications (e2e) > approves at once when no rule applies
+approvals.e2e-spec.ts > Approvals and notifications (e2e) > validates rules and only lets Settings editors manage them
+approvals.e2e-spec.ts > Approvals and notifications (e2e) > walks a large expense through two levels; pending entries do not count
+approvals.e2e-spec.ts > Approvals and notifications (e2e) > rejects, and an admin approval completes every level
+approvals.e2e-spec.ts > Approvals and notifications (e2e) > lets a higher level skip ahead when the rule allows it
+dashboard.e2e-spec.ts > Dashboards (e2e) > defaults to the last six months and fills the KPI and money blocks for an admin
+dashboard.e2e-spec.ts > Dashboards (e2e) > narrows charts and the projects table to a project
+dashboard.e2e-spec.ts > Dashboards (e2e) > gives a site engineer no money, payroll or company-wide numbers, and only their projects
+dashboard.e2e-spec.ts > Dashboards (e2e) > refuses roles without dashboard access and other companies' members
+dashboard.e2e-spec.ts > Dashboards (e2e) > builds the project dashboard: expense by cost code and cumulative progress
+dashboard.e2e-spec.ts > Dashboards (e2e) > hides the financial block from a site engineer
+finance.e2e-spec.ts > Company Finance (e2e) > accounts and transfers > creates accounts and validates IFSC
+finance.e2e-spec.ts > Company Finance (e2e) > accounts and transfers > moves balances with payments and transfers, and keeps a statement
+finance.e2e-spec.ts > Company Finance (e2e) > company transactions > records an office expense and lists it with project entries
+finance.e2e-spec.ts > Company Finance (e2e) > company transactions > keeps pending entries out of balances until approved
+finance.e2e-spec.ts > Company Finance (e2e) > company transactions > limits create-only members to their own entries and accessible projects
+finance.e2e-spec.ts > Company Finance (e2e) > payment requests > raises a request that goes through approval
+finance.e2e-spec.ts > Company Finance (e2e) > payment requests > records the payment when paid, once, and tells the requester
+finance.e2e-spec.ts > Company Finance (e2e) > payment requests > shows requesters only their own, and lets them withdraw a pending one
+finance.e2e-spec.ts > Company Finance (e2e) > parties and overview > totals party balances across projects and shows a ledger
+finance.e2e-spec.ts > Company Finance (e2e) > parties and overview > summarises cash, receivables and payables
+finance.e2e-spec.ts > Company Finance (e2e) > parties and overview > hides another company's finance
+finance.e2e-spec.ts > Company Finance (e2e) > Others (no party record) > records payments and expenses with Others without keeping a balance
+finance.e2e-spec.ts > Company Finance (e2e) > Others (no party record) > counts a payment out to Others as project cost, once, everywhere
+finance.e2e-spec.ts > Company Finance (e2e) > Others (no party record) > needs a party or Others for a payment, and a named party for a bill
+finance.e2e-spec.ts > Company Finance (e2e) > Others (no party record) > pays a request for Others as an expense marked Others
+finance.e2e-spec.ts > Company Finance (e2e) > team roles on parties > adds a staff party with a company role, linked to the picked team member
+finance.e2e-spec.ts > Company Finance (e2e) > team roles on parties > rejects a role or team member of another company
+finance.e2e-spec.ts > Company Finance (e2e) > party details and payment numbers > saves department, joining date, Aadhaar and PAN, and shows identity numbers only to those who can edit
+finance.e2e-spec.ts > Company Finance (e2e) > party details and payment numbers > numbers parties itself, takes a typed ID, and refuses one in use
+finance.e2e-spec.ts > Company Finance (e2e) > party details and payment numbers > marks a party inactive without losing its ledger
+finance.e2e-spec.ts > Company Finance (e2e) > party details and payment numbers > numbers payments in and out in one series, editable but unique
+finance.e2e-spec.ts > Company Finance (e2e) > party details and payment numbers > shows which site expenses the petty cash given has covered, oldest first
+finance.e2e-spec.ts > Company Finance (e2e) > staff and worker parties > pays staff petty cash or salary and shows both balances on the ledger
+finance.e2e-spec.ts > Company Finance (e2e) > petty cash held by a supervisor > links a staff party to the login with the same mobile number
+finance.e2e-spec.ts > Company Finance (e2e) > petty cash held by a supervisor > tells the supervisor when petty cash is given
+finance.e2e-spec.ts > Company Finance (e2e) > petty cash held by a supervisor > lets the supervisor spend their own petty cash, tells the admin, and moves no company account
+finance.e2e-spec.ts > Company Finance (e2e) > petty cash held by a supervisor > links an existing member when an Admin adds their mobile number later
+finance.e2e-spec.ts > Company Finance (e2e) > petty cash held by a supervisor > keeps another member out of petty cash that isn’t theirs
+finance.e2e-spec.ts > Company Finance (e2e) > opening balances and export > starts a party from its opening balance
+finance.e2e-spec.ts > Company Finance (e2e) > opening balances and export > exports parties and a ledger to Excel
+finance.e2e-spec.ts > Company Finance (e2e) > counts petty cash as money out once, when it is given
+finance.e2e-spec.ts > Company Finance (e2e) > shows money given to a project member as a payment in on their side
+finance.e2e-spec.ts > Company Finance (e2e) > reads payment out to whoever gives and payment in to whoever receives, whatever their role
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > auth > registers a company with the five built-in roles and starter masters
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > auth > rejects a duplicate email and a wrong password
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > auth > requires a token on protected routes
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > auth > rotates refresh tokens and rejects a reused one
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > tenant isolation > hides another company's data behind 404
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > shows a limited member only the projects they are assigned to
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > blocks actions the member's role doesn't allow
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > applies permission changes to a role immediately
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > changes a member's name and sign-in email
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > refuses to change the email of a login that belongs to another company too
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > keeps at least one Admin
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > cuts off a removed member
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > roles, members and project access > refuses to edit the Admin role
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > projects > validates input with field errors
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > projects > pins a project to the top of the list
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > projects > archives a project out of the default list
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > projects > exports projects as Excel
+foundation.e2e-spec.ts > Milestone 1 foundation (e2e) > files > uploads a file and serves it only through a valid signed link
+materials.e2e-spec.ts > Material section (e2e) > library > creates categories and materials, searchable
+materials.e2e-spec.ts > Material section (e2e) > library > refuses duplicates and deleting a category in use, and hides other companies
+materials.e2e-spec.ts > Material section (e2e) > project materials and estimate > adds materials to the project and sets an estimate
+materials.e2e-spec.ts > Material section (e2e) > material requests > site engineer raises a request that waits in Pending
+materials.e2e-spec.ts > Material section (e2e) > material requests > only approvers decide; the owner approves with a comment
+materials.e2e-spec.ts > Material section (e2e) > material requests > follows an approval rule when one exists, and rejects
+materials.e2e-spec.ts > Material section (e2e) > material requests > marks approved lines ordered
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > lists approved request items as pending to receive
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > receives part of a request (GRN)
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > uses material against a task and refuses more than in stock
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > transfers to another project with a money entry, received there once
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > records wastage and shows the material history
+materials.e2e-spec.ts > Material section (e2e) > receive, use, transfer > refuses deleting a receipt that later movements depend on
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > lists unbilled received items by vendor and bills them
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > a bill line added directly also receives the material
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > material bills are changed only from the Material section
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > returns material to the vendor, lowering what we owe and the stock
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > raises a payment request against the bill
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > payments out settle the bill: unpaid → partly paid → paid, with its hisab
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > a material bill with a paid amount settles itself
+materials.e2e-spec.ts > Material section (e2e) > bills and returns > deleting a bill frees its received lines
+materials.e2e-spec.ts > Material section (e2e) > reports > lists the Materials & inventory reports and runs each
+materials.e2e-spec.ts > Material section (e2e) > reports > stock report matches the project stock
+payroll.e2e-spec.ts > Payroll (e2e) > setup > creates the Standard (PF + ESI) template on first use and validates templates
+payroll.e2e-spec.ts > Payroll (e2e) > setup > saves pay details
+payroll.e2e-spec.ts > Payroll (e2e) > setup > records a salary advance as money out
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > refuses future months
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > works out pay from attendance, week-offs, holidays and leave
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > takes TDS and adjustments, and keeps them on recalculation
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > needs approval when a rule applies, then pays and charges projects
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > shows payslips to payroll viewers, and each person only their own
+payroll.e2e-spec.ts > Payroll (e2e) > a monthly run > exports the salary register and locks the paid run
+payroll.e2e-spec.ts > Payroll (e2e) > permissions and isolation > keeps payroll to payroll roles and to the company
+payroll.e2e-spec.ts > Payroll (e2e) > labour contractor settlement > bills unbilled labour wages once
+payroll.e2e-spec.ts > Payroll (e2e) > labour contractor settlement > frees the days again when the labour bill is deleted
+reports.e2e-spec.ts > Reports (e2e) > lists only the reports each role may run
+reports.e2e-spec.ts > Reports (e2e) > builds the sales register and GST summary with CGST + SGST
+reports.e2e-spec.ts > Reports (e2e) > splits cost by cost code, and limits it to the projects a member can open
+reports.e2e-spec.ts > Reports (e2e) > ages receivables and payables FIFO into buckets
+reports.e2e-spec.ts > Reports (e2e) > needs a party for a statement, then shows a running balance
+reports.e2e-spec.ts > Reports (e2e) > builds the attendance register from entries, holidays and week-offs
+reports.e2e-spec.ts > Reports (e2e) > lists a payroll run in the salary register
+reports.e2e-spec.ts > Reports (e2e) > exports Excel and keeps other companies out
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > creates parties and validates GSTIN
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > computes a purchase bill with CGST + SGST and links the party to the project
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > rejects GST on payments and a bill without a party
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > keeps a running party ledger and project money totals
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > lets a site engineer record expenses but only see their own, without totals
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > updates a bill, recomputing totals, and exports to Excel
+site.e2e-spec.ts > Milestone 2 project work (e2e) > parties and transactions > hides another company's transactions
+site.e2e-spec.ts > Milestone 2 project work (e2e) > assignees > lists the project team plus admins, but not members of other projects
+site.e2e-spec.ts > Milestone 2 project work (e2e) > tasks and progress > builds a group with sub-tasks and rolls progress up to the project
+site.e2e-spec.ts > Milestone 2 project work (e2e) > tasks and progress > accepts dates sent as full ISO timestamps (what a parsed form date serialises to)
+site.e2e-spec.ts > Milestone 2 project work (e2e) > tasks and progress > flags delays and rejects bad structure
+site.e2e-spec.ts > Milestone 2 project work (e2e) > tasks and progress > updates project progress when progress is removed
+site.e2e-spec.ts > Milestone 2 project work (e2e) > labour attendance > adds named workers under a labour contractor
+site.e2e-spec.ts > Milestone 2 project work (e2e) > labour attendance > marks attendance with wages and overtime
+site.e2e-spec.ts > Milestone 2 project work (e2e) > labour attendance > refuses future dates and a worker on two projects the same day
+site.e2e-spec.ts > Milestone 2 project work (e2e) > labour attendance > summarises man-days and wages per contractor
+site.e2e-spec.ts > Milestone 2 project work (e2e) > labour attendance > clears an entry when status is null
+site.e2e-spec.ts > Milestone 2 project work (e2e) > drawings > uploads versions, reviews them and pins comments
+team.e2e-spec.ts > Team Schedule (e2e) > applies the day-status rule: entry, then holiday, then week-off
+team.e2e-spec.ts > Team Schedule (e2e) > plans a roster and copies a week, only with projects the planner can open
+team.e2e-spec.ts > Team Schedule (e2e) > marks a team in bulk and lets a supervisor punch in a crew
+team.e2e-spec.ts > Team Schedule (e2e) > keeps leave types and balances, with no self-service leave or punch routes
+team.e2e-spec.ts > Team Schedule (e2e) > enforces permissions and company isolation

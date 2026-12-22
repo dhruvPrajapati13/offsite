@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { CloudUpload, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   computeTransactionTotals,
+  parseMoney,
   GST_RATES,
   GST_TYPES,
   ITEMISED_TYPES,
@@ -196,7 +197,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   });
   const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
   const openBills = useOpenBills(scope, type === "payment_out" ? partyId ?? "" : "", { projectId: settleProject, excludePaymentId: transaction?.id });
-  const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, Number(amount) || 0), [openBills.data, billIds, amount]);
+  const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, parseMoney(amount) || 0), [openBills.data, billIds, amount]);
   // Attachments are uploaded against a project (or the company), so they follow the chosen project.
   const attachProjectId = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id ?? null : chosenProject || null;
 
@@ -473,7 +474,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
         const next = billIds.includes(id) ? billIds.filter((b) => b !== id) : [...billIds, id];
         setBillIds(next);
         // With no amount yet, pay what the picked bills owe.
-        if (!(Number(amount) > 0)) {
+        if (!(parseMoney(amount) > 0)) {
           const due = (openBills.data ?? []).filter((b) => next.includes(b.id)).reduce((s, b) => s + b.balanceDue, 0);
           if (due > 0) form.setValue("amount", String(Math.round(due * 100) / 100), { shouldValidate: true });
         }

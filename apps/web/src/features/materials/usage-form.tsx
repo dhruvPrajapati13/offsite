@@ -57,7 +57,7 @@ function UsageForm({ open, onClose, projectId, type, initial = [] }: Parameters<
           taskId: used ? taskId : null,
           equipment: used ? equipment?.trim() || null : null,
           notes: notes.trim() || null,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity) })),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: l.quantity })),
           attachmentIds: files.map((f) => f.id),
         },
       });

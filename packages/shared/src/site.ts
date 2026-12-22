@@ -3,6 +3,7 @@
  * labour attendance and drawings. Schemas validate on the API and in the web forms.
  */
 import { z } from 'zod';
+import { gstinField, panField, parseDecimal, parseMoney, phoneField } from './validation.js';
 import { optionalDate, optionalText, trimmed } from './schemas.js';
 
 /** Accepts "YYYY-MM-DD" or a full ISO timestamp (what a parsed form Date serialises to); stored as a date. */
@@ -16,11 +17,11 @@ export const optionalId = z
 export const attachmentIds = z.array(z.uuid()).max(10, 'Attach up to 10 files').default([]);
 
 /** A number typed into a form (string or number), required, within a range. */
-export const amount = (min: number, max: number, label = 'a number') =>
+export const amount = (min: number, max: number, label = 'a number', parse = parseDecimal) =>
   z.union([z.number(), z.string()]).transform((v, ctx) => {
-    const n = typeof v === 'number' ? v : v.trim() === '' ? Number.NaN : Number(v.replace(/,/g, ''));
+    const n = parse(v);
     if (Number.isNaN(n)) {
-      ctx.addIssue({ code: 'custom', message: `Enter ${label}` });
+      ctx.addIssue({ code: 'custom', message: parse === parseMoney ? 'Enter a valid amount with up to two decimal places' : `Enter ${label}` });
       return z.NEVER;
     }
     if (n < min || n > max) {
@@ -72,19 +73,13 @@ export const partySchema = z.object({
       }
       return digits || null;
     }),
-  pan: z
-    .union([z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN looks like ABCDE1234F'), z.literal(''), z.null()])
-    .optional()
-    .transform((v) => v || null),
+  pan: panField,
   /** Scans of the Aadhaar and PAN cards (uploaded first, like other attachments). */
   aadhaarFileIds: identityFileIds,
   panFileIds: identityFileIds,
-  phone: optionalText(30),
+  phone: phoneField,
   email: z.union([z.email('Enter a valid email'), z.literal(''), z.null()]).optional().transform((v) => v || null),
-  gstin: z
-    .union([z.string().trim().toUpperCase().regex(/^[0-9A-Z]{15}$/, 'GSTIN has 15 letters and digits'), z.literal(''), z.null()])
-    .optional()
-    .transform((v) => v || null),
+  gstin: gstinField,
   address: optionalText(500),
   /** Staff only: their role in the company (one of the roles in Settings). */
   roleId: optionalId,
@@ -98,7 +93,7 @@ export const partySchema = z.object({
     .union([z.number(), z.string(), z.null()])
     .optional()
     .transform((v, ctx) => {
-      const n = v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ? 0 : Number(String(v).replace(/,/g, ''));
+      const n = v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ? 0 : parseMoney(v);
       if (Number.isNaN(n) || Math.abs(n) > 1e12) {
         ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
         return z.NEVER;
@@ -219,7 +214,9 @@ const transactionFields = {
   reference: optionalText(60),
   notes: optionalText(1000),
   /** Entered amount for payments and expenses (before GST). Ignored for itemised types. */
-  amount: z.union([z.number(), z.string(), z.null()]).optional(),
+  amount: z.union([z.number(), z.string()]).nullish()
+    .transform((v) => v == null || v === '' ? null : parseMoney(v))
+    .refine((v) => v === null || Number.isFinite(v), 'Enter an amount with up to two decimal places'),
   gstRate: z.coerce
     .number()
     .refine((r) => (GST_RATES as readonly number[]).includes(r), 'Pick a GST rate')
@@ -232,7 +229,7 @@ const transactionFields = {
   /** Expense or payment out paid from the petty cash of this staff/worker party (instead of a company account). */
   chargedToPartyId: optionalId,
   /** Payment out: the purchase bills of the party it settles, and how much of each. */
-  settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
+  settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount', parseMoney) })).max(100).default([]),
   attachmentIds,
 };
 
@@ -243,7 +240,7 @@ function checkTransaction(
     otherParty: boolean;
     chargedToPartyId?: string | null;
     items: unknown[];
-    amount?: number | string | null;
+    amount?: number | null;
     gstRate: number;
     settlements?: { billId: string; amount: number | string }[];
   },
@@ -266,7 +263,7 @@ function checkTransaction(
   if (ITEMISED_TYPES.includes(t.type)) {
     if (!t.items.length) ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add at least one item' });
   } else {
-    const n = t.amount === null || t.amount === undefined || t.amount === '' ? Number.NaN : Number(t.amount);
+    const n = t.amount ?? 0;
     if (!(n > 0) || n > 1e12) ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Enter an amount more than 0' });
   }
   if (!GST_TYPES.includes(t.type) && t.gstRate !== 0) {
@@ -277,7 +274,7 @@ function checkTransaction(
     if (t.type !== 'payment_out') ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment out settles bills' });
     else {
       const settled = round2(settlements.reduce((s, x) => s + (Number(x.amount) || 0), 0));
-      if (settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the amount paid' });
+      if (settled > round2(t.amount || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the amount paid' });
       if (new Set(settlements.map((x) => x.billId)).size !== settlements.length) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Each bill can be picked once' });
     }
   }
@@ -318,8 +315,8 @@ export function computeTransactionTotals(t: {
   items?: { quantity: number | string; rate: number | string }[];
 }): TransactionTotals {
   const itemised = ITEMISED_TYPES.includes(t.type);
-  const items = itemised ? (t.items ?? []).map((i) => ({ amount: round2((Number(i.quantity) || 0) * (Number(i.rate) || 0)) })) : [];
-  const subtotal = itemised ? round2(items.reduce((s, i) => s + i.amount, 0)) : round2(Number(t.amount) || 0);
+  const items = itemised ? (t.items ?? []).map((i) => ({ amount: round2((parseDecimal(i.quantity) || 0) * (parseDecimal(i.rate) || 0)) })) : [];
+  const subtotal = itemised ? round2(items.reduce((s, i) => s + i.amount, 0)) : round2(parseMoney(t.amount) || 0);
   const rate = GST_TYPES.includes(t.type) ? Number(t.gstRate) || 0 : 0;
   const half = round2((subtotal * rate) / 200);
   return { items, subtotal, cgst: half, sgst: half, total: round2(subtotal + half * 2) };
@@ -384,16 +381,16 @@ export const TRADES = ['Mason', 'Helper', 'Carpenter', 'Bar bender', 'Electricia
 
 export const workerSchema = z.object({
   name: trimmed(100).min(2, 'Enter the worker’s name'),
-  phone: optionalText(30),
+  phone: phoneField,
   trade: optionalText(40),
   partyId: optionalId,
-  dailyWage: amount(0, 1e6, 'the daily wage'),
+  dailyWage: amount(0, 1e6, 'the daily wage', parseMoney),
   overtimeRate: z
     .union([z.number(), z.string(), z.null()])
     .optional()
     .transform((v, ctx) => {
       if (v === null || v === undefined || v === '') return 0;
-      const n = Number(v);
+      const n = parseMoney(v);
       if (Number.isNaN(n) || n < 0 || n > 1e5) {
         ctx.addIssue({ code: 'custom', message: 'Enter an hourly rate' });
         return z.NEVER;
