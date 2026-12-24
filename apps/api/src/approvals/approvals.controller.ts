@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { approvalDecisionSchema, approvalListQuerySchema, approvalRuleSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { num } from '../common/assert.js';
-import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ApprovalsService } from './approvals.service.js';
 import { NotificationsService } from './notifications.service.js';
@@ -23,10 +23,10 @@ export class ApprovalsController {
 
   // ---------- Inbox ----------
 
-  /** inbox: waiting for me · mine: raised by me · all: every request (Settings edit). */
+  /** inbox: waiting for me · mine: raised by me · all: every request. */
   @Get('approvals')
+  @RequireAdmin()
   async list(@CurrentMember() member: MemberContext, @Query({ schema: approvalListQuerySchema }) q: z.output<typeof approvalListQuerySchema>) {
-    if (q.view === 'all' && !hasPermission(member, 'settings', 'edit')) throw new ForbiddenException("Your role doesn't allow this action");
     const where: Prisma.ApprovalRequestWhereInput = {
       companyId: member.companyId,
       ...(q.docType ? { docType: q.docType } : {}),
@@ -39,6 +39,7 @@ export class ApprovalsController {
   }
 
   @Get('approvals/count')
+  @RequireAdmin()
   async count(@CurrentMember() member: MemberContext) {
     return { pending: await this.approvals.pendingCount(member) };
   }
@@ -66,6 +67,7 @@ export class ApprovalsController {
       orderBy: { createdAt: 'desc' },
       take: 1,
     });
+    if (rows[0]) await this.approvals.assertDocumentAccess(member, rows[0]);
     const [view] = await this.approvals.toViews(rows, member);
     return view ?? null;
   }
@@ -143,9 +145,11 @@ export class ApprovalsController {
   async notificationsList(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.notification.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 50 });
     const unread = await this.prisma.notification.count({ where: { memberId: member.id, readAt: null } });
+    const restricted = (link: string | null) =>
+      !member.isAdmin && link && /^\/c\/[^/]+\/(approvals|finance|dashboard)(?:[/?]|$)/.test(link);
     return {
       unread,
-      items: rows.map((n) => ({ id: n.id, type: n.type, title: n.title, body: n.body, link: n.link, read: !!n.readAt, createdAt: n.createdAt.toISOString() })),
+      items: rows.map((n) => ({ id: n.id, type: n.type, title: n.title, body: n.body, link: restricted(n.link) ? null : n.link, read: !!n.readAt, createdAt: n.createdAt.toISOString() })),
     };
   }
 

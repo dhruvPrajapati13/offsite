@@ -114,22 +114,34 @@ describe('Company Finance (e2e)', () => {
         .send({ docType: 'transaction', name: 'Big payments', minAmount: 50000, levels: [{ roleId: roles.accountant }] })
         .expect(201);
       const before = await balanceOf(bankId);
-      const big = await as(people.project_manager.token).post(`${c}/transactions`).send({ type: 'expense', date: today(), amount: 60000, projectId, accountId: bankId }).expect(201);
+      const big = await as(people.project_manager.token).post(`/companies/${owner.companyId}/projects/${projectId}/transactions`).send({ type: 'expense', date: today(), amount: 60000, projectId, accountId: bankId }).expect(201);
       expect(big.body.approvalStatus).toBe('pending');
       expect(await balanceOf(bankId)).toBe(before);
       const pending = (await as(owner.token).get(`${c}/transactions?status=pending`).expect(200)).body.items;
       expect(pending[0]).toMatchObject({ id: big.body.id, waitingOn: 'Accountant' });
 
-      const [req] = (await as(people.accountant.token).get(`/companies/${owner.companyId}/approvals`).expect(200)).body;
+      const req = (await as(people.accountant.token).get(`/companies/${owner.companyId}/approvals/for/transaction/${big.body.id}`).expect(200)).body;
       await as(people.accountant.token).post(`/companies/${owner.companyId}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
       expect(await balanceOf(bankId)).toBe(before - 60000);
     });
 
+    it('protects company finance even for roles with project finance permissions', async () => {
+      for (const { token } of Object.values(people)) {
+        for (const path of ['accounts', 'transfers', 'transactions', 'transactions/export', 'overview', 'parties', 'my-petty-cash', 'payment-requests']) {
+          await as(token).get(`${c}/${path}`).expect(403);
+        }
+        await as(token).post(`${c}/accounts`).send({ name: 'Office', type: 'cash' }).expect(403);
+        await as(token).post(`${c}/transactions`).send({ type: 'expense', date: today(), amount: 300 }).expect(403);
+        await as(token).post(`${c}/payment-requests`).send({ amount: 100, purpose: 'Office' }).expect(403);
+      }
+    });
+
     it('limits create-only members to their own entries and accessible projects', async () => {
       const site = people.site_engineer.token;
-      await as(site).post(`${c}/transactions`).send({ type: 'expense', date: today(), amount: 300, projectId }).expect(201);
-      await as(site).post(`${c}/transactions`).send({ type: 'expense', date: today(), amount: 300, projectId: hiddenProjectId }).expect(404);
-      const mine = (await as(site).get(`${c}/transactions`).expect(200)).body;
+      const tx = (id: string) => `/companies/${owner.companyId}/projects/${id}/transactions`;
+      await as(site).post(tx(projectId)).send({ type: 'expense', date: today(), amount: 300 }).expect(201);
+      await as(site).post(tx(hiddenProjectId)).send({ type: 'expense', date: today(), amount: 300 }).expect(404);
+      const mine = (await as(site).get(tx(projectId)).expect(200)).body;
       expect(mine.items).toHaveLength(1);
       expect(mine.summary).toBeNull();
       await as(site).get(`${c}/accounts`).expect(403);
@@ -149,39 +161,43 @@ describe('Company Finance (e2e)', () => {
         .send({ amount: '15000', purpose: 'Advance for shuttering material', projectId, partyId: vendorId, neededBy: today() })
         .expect(201);
       requestId = res.body.id;
-      expect(res.body).toMatchObject({ status: 'pending', waitingOn: 'Project Manager', amount: 15000 });
+      expect(res.body).toMatchObject({ status: 'pending', waitingOn: 'Admin', amount: 15000 });
       // Can't pay before approval.
       await as(owner.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(400);
-      const [req] = (await as(people.project_manager.token).get(`/companies/${owner.companyId}/approvals`).expect(200)).body;
-      await as(people.project_manager.token).post(`/companies/${owner.companyId}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
+      const approvals = `/companies/${owner.companyId}/approvals`;
+      const [req] = (await as(owner.token).get(approvals).expect(200)).body;
+      await as(people.project_manager.token).get(`${approvals}/for/payment_request/${requestId}`).expect(403);
+      await as(people.project_manager.token).post(`${approvals}/${req.id}/decision`).send({ decision: 'approve' }).expect(403);
+      await as(owner.token).post(`${approvals}/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
       expect((await as(owner.token).get(`${c}/payment-requests/${requestId}`).expect(200)).body.status).toBe('approved');
     });
 
     it('records the payment when paid, once, and tells the requester', async () => {
       const before = await balanceOf(bankId);
       await as(people.site_engineer.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(403);
-      const paid = await as(people.accountant.token)
+      await as(people.accountant.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(403);
+      const paid = await as(owner.token)
         .post(`${c}/payment-requests/${requestId}/pay`)
         .send({ date: today(), accountId: bankId, paymentMode: 'bank_transfer', reference: 'UTR123' })
         .expect(200);
       expect(paid.body.status).toBe('paid');
       expect(paid.body.transactionId).toBeTruthy();
-      await as(people.accountant.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(400);
+      await as(owner.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(400);
       expect(await balanceOf(bankId)).toBe(before - 15000);
 
       const t = (await as(owner.token).get(`${c}/transactions/${paid.body.transactionId}`).expect(200)).body;
       expect(t).toMatchObject({ type: 'payment_out', total: 15000, approvalStatus: 'approved', notes: 'Advance for shuttering material', project: { id: projectId } });
       const notes = (await as(people.site_engineer.token).get(`/companies/${owner.companyId}/notifications`).expect(200)).body.items;
       expect(notes.some((n: { type: string }) => n.type === 'payment_request_paid')).toBe(true);
-      await as(people.site_engineer.token).del(`${c}/payment-requests/${requestId}`).expect(400);
+      await as(owner.token).del(`${c}/payment-requests/${requestId}`).expect(400);
     });
 
-    it('shows requesters only their own, and lets them withdraw a pending one', async () => {
-      const r = await as(people.project_manager.token).post(`${c}/payment-requests`).send({ amount: 500, purpose: 'Diesel for generator' }).expect(201);
-      expect((await as(people.site_engineer.token).get(`${c}/payment-requests`).expect(200)).body.items).toHaveLength(1);
+    it('reserves listing and withdrawing pending requests for admins', async () => {
+      const r = await as(people.project_manager.token).post(`${c}/payment-requests`).send({ projectId, amount: 500, purpose: 'Diesel for generator' }).expect(201);
+      await as(people.site_engineer.token).get(`${c}/payment-requests`).expect(403);
       expect((await as(owner.token).get(`${c}/payment-requests`).expect(200)).body.items).toHaveLength(2);
-      await as(people.site_engineer.token).del(`${c}/payment-requests/${r.body.id}`).expect(404);
-      await as(people.project_manager.token).del(`${c}/payment-requests/${r.body.id}`).expect(204);
+      await as(people.project_manager.token).del(`${c}/payment-requests/${r.body.id}`).expect(403);
+      await as(owner.token).del(`${c}/payment-requests/${r.body.id}`).expect(204);
       expect((await as(owner.token).get(`/companies/${owner.companyId}/approvals?view=all&status=pending`).expect(200)).body).toHaveLength(0);
     });
   });
@@ -276,8 +292,8 @@ describe('Company Finance (e2e)', () => {
       const req = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 900, purpose: 'Day labour', projectId, otherParty: true }).expect(201)).body;
       expect(req).toMatchObject({ party: null, otherParty: true, status: 'pending' });
       const company = `/companies/${owner.companyId}`;
-      const approval = (await as(people.project_manager.token).get(`${company}/approvals`).expect(200)).body.find((a: { docId: string }) => a.docId === req.id);
-      await as(people.project_manager.token).post(`${company}/approvals/${approval.id}/decision`).send({ decision: 'approve' }).expect(200);
+      const approval = (await as(owner.token).get(`${company}/approvals`).expect(200)).body.find((a: { docId: string }) => a.docId === req.id);
+      await as(owner.token).post(`${company}/approvals/${approval.id}/decision`).send({ decision: 'approve' }).expect(200);
       const done = (await as(owner.token).post(`${c}/payment-requests/${req.id}/pay`).send({ date: today(), accountId: cashId }).expect(200)).body;
       const tx = (await as(owner.token).get(`${c}/transactions/${done.transactionId}`).expect(200)).body;
       expect(tx).toMatchObject({ type: 'expense', party: null, otherParty: true, total: 900 });
@@ -290,14 +306,14 @@ describe('Company Finance (e2e)', () => {
       const engineer = people.site_engineer;
       // Anyone who can add parties can read the role names, without access to Settings.
       const options = (await as(engineer.token).get(`${company}/roles/options`).expect(200)).body;
-      expect(options).toContainEqual({ id: roles.site_engineer, name: 'Site Engineer' });
+      expect(options).toContainEqual({ id: roles.site_engineer, name: 'Supervisor' });
 
       const body = { type: 'staff', name: 'Engineer', roleId: roles.site_engineer, memberId: engineer.memberId, openingBalance: 250 };
       const party = (await as(owner.token).post(`${company}/parties`).send(body).expect(201)).body;
       expect(party).toMatchObject({ roleId: roles.site_engineer, memberId: engineer.memberId });
       const listed = (await as(owner.token).get(`${c}/parties`).expect(200)).body.find((p: { id: string }) => p.id === party.id);
-      expect(listed).toMatchObject({ type: 'staff', role: { name: 'Site Engineer' }, member: { id: engineer.memberId } });
-      expect((await as(engineer.token).get(`${c}/my-petty-cash`).expect(200)).body.accounts.map((a: { party: { id: string } }) => a.party.id)).toContain(party.id);
+      expect(listed).toMatchObject({ type: 'staff', role: { name: 'Supervisor' }, member: { id: engineer.memberId } });
+      expect((await as(engineer.token).get(`${c}/my-petty-cash/options`).expect(200)).body.map((a: { id: string }) => a.id)).toContain(party.id);
 
       // The project's Party tab returns everything the edit form saves back.
       await as(owner.token).post(`${company}/projects/${projectId}/parties`).send({ partyId: party.id }).expect(204);
@@ -457,9 +473,9 @@ describe('Company Finance (e2e)', () => {
         .expect(201);
       const notes = (await as(sup.token).get(`/companies/${owner.companyId}/notifications`).expect(200)).body.items;
       expect(notes[0]).toMatchObject({ type: 'petty_cash_given', title: expect.stringContaining('petty cash given to you') });
-      const mine = (await as(sup.token).get(`${c}/my-petty-cash`).expect(200)).body;
-      expect(mine.accounts).toHaveLength(1);
-      expect(mine.accounts[0]).toMatchObject({ pettyCash: 5000, given: 5000, spent: 0 });
+      const mine = (await as(sup.token).get(`${c}/my-petty-cash/options`).expect(200)).body;
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toEqual({ id: staffId, name: 'Ramesh (site)', pettyCash: 5000 });
     });
 
     it('lets the supervisor spend their own petty cash, tells the admin, and moves no company account', async () => {
@@ -484,8 +500,8 @@ describe('Company Finance (e2e)', () => {
         expect.stringContaining('Ramesh (site) spent'),
       ]);
 
-      const mine = (await as(sup.token).get(`${c}/my-petty-cash`).expect(200)).body.accounts[0];
-      expect(mine).toMatchObject({ pettyCash: 3500, given: 5000, spent: 1500 });
+      const mine = (await as(sup.token).get(`${c}/my-petty-cash/options`).expect(200)).body[0];
+      expect(mine).toMatchObject({ pettyCash: 3500 });
       const ledger = (await as(owner.token).get(`${c}/parties/${staffId}/ledger`).expect(200)).body;
       expect(ledger.balance).toBe(3500);
       expect(ledger.status).toBe('advance_paid');
@@ -499,12 +515,12 @@ describe('Company Finance (e2e)', () => {
       const party = (await as(owner.token).post(`${company()}/parties`).send({ type: 'worker', name: 'PM Site Wallet', phone: '+91 91234 56789' }).expect(201)).body;
       expect(party.memberId).toBeNull();
       await as(owner.token).patch(`${company()}/members/${people.project_manager.memberId}`).send({ phone: '9123456789' }).expect(200);
-      const mine = (await as(people.project_manager.token).get(`${c}/my-petty-cash`).expect(200)).body.accounts;
-      expect(mine.map((a: { party: { id: string } }) => a.party.id)).toEqual([party.id]);
+      const mine = (await as(people.project_manager.token).get(`${c}/my-petty-cash/options`).expect(200)).body;
+      expect(mine.map((a: { id: string }) => a.id)).toEqual([party.id]);
     });
 
     it('keeps another member out of petty cash that isn’t theirs', async () => {
-      expect((await as(people.site_engineer.token).get(`${c}/my-petty-cash`).expect(200)).body.accounts).toEqual([]);
+      expect((await as(people.site_engineer.token).get(`${c}/my-petty-cash/options`).expect(200)).body).toEqual([]);
       await as(sup.token).get(`${c}/parties/${staffId}/ledger`).expect(403);
     });
   });
@@ -607,6 +623,10 @@ describe('Company Finance (e2e)', () => {
       // The Admin's books: out, in, out.
       const books = await list(boss.token);
       expect(books.find((t) => t.id === paid.id)).toMatchObject({ type: 'payment_out', myType: null });
+      if (url !== tx) {
+        await as(dhruv.token).get(url).expect(403);
+        continue;
+      }
       // Dhruv's side is the other way round, except for what he entered.
       const mine = await list(dhruv.token);
       expect(mine).toHaveLength(3);
@@ -620,15 +640,15 @@ describe('Company Finance (e2e)', () => {
       expect((await as(dhruv.token).get(`${url}/${paid.id}`).expect(200)).body).toMatchObject({ myType: 'payment_in', total: 2500 });
     }
     // Others on the team don't see it.
-    expect((await as(ansh.token).get(`${base}/finance/transactions`).expect(200)).body.items).toEqual([]);
-    await as(ansh.token).get(`${base}/finance/transactions/${paid.id}`).expect(404);
+    await as(ansh.token).get(tx).expect(404);
+    await as(ansh.token).get(`${tx}/${paid.id}`).expect(404);
 
     // With edit and delete rights but no finance "view", they still can't change what others entered.
     const custom = (await as(boss.token).get(`${base}/roles`).expect(200)).body.find((r: { key: string }) => r.key === 'site_engineer');
     await as(boss.token).patch(`${base}/roles/${custom.id}`).send({ name: custom.name, permissions: { ...custom.permissions, finance: ['create', 'edit', 'delete'] } }).expect(200);
     for (const url of [tx, `${base}/finance/transactions`]) {
-      await as(dhruv.token).patch(`${url}/${paid.id}`).send({ type: 'payment_out', date: today(), partyId, amount: 1 }).expect(404);
-      await as(dhruv.token).del(`${url}/${paid.id}`).expect(404);
+      await as(dhruv.token).patch(`${url}/${paid.id}`).send({ type: 'payment_out', date: today(), partyId, amount: 1 }).expect(url === tx ? 404 : 403);
+      await as(dhruv.token).del(`${url}/${paid.id}`).expect(url === tx ? 404 : 403);
     }
     await as(dhruv.token).del(`${tx}/${spent.id}`).expect(204);
   });
@@ -664,6 +684,11 @@ describe('Company Finance (e2e)', () => {
         const items = (await as(token).get(`${url}${q}`).expect(200)).body.items as { id: string; type: string; myType: string | null }[];
         return Object.fromEntries(items.map((t) => [t.id, t.myType ?? t.type]));
       };
+      if (url !== tx) {
+        await as(dhruv.token).get(url).expect(403);
+        await as(ansh.token).get(url).expect(403);
+        continue;
+      }
       expect(await reads(dhruv.token)).toEqual({ [bossToDhruv]: 'payment_in', [dhruvToAnsh]: 'payment_out', [dhruvToBoss]: 'payment_out', [anshFromDhruv]: 'payment_out' });
       expect(await reads(ansh.token)).toMatchObject({ [dhruvToAnsh]: 'payment_in', [anshFromDhruv]: 'payment_in' });
       expect(await reads(boss.token)).toMatchObject({ [bossToDhruv]: 'payment_out', [dhruvToBoss]: 'payment_in' });

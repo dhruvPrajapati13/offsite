@@ -15,10 +15,10 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   if (await prisma.account.count({ where: { companyId } })) return false;
 
   const member = (email: string) => prisma.companyMember.findFirstOrThrow({ where: { companyId, user: { email } }, include: { user: true } });
-  const pm = await member('pm@offsite.test');
+  const admin = await member('admin@offsite.test');
   const site = await member('site@offsite.test');
   const accounts = await member('accounts@offsite.test');
-  const pmRole = await prisma.role.findFirstOrThrow({ where: { companyId, key: 'project_manager' } });
+  const adminRole = await prisma.role.findFirstOrThrow({ where: { companyId, key: 'admin' } });
   const project = await prisma.project.findFirstOrThrow({ where: { companyId }, orderBy: { createdAt: 'asc' } });
   const costCode = async (code: string) => (await prisma.costCode.findFirst({ where: { companyId, code } }))?.id ?? null;
 
@@ -63,9 +63,9 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
     },
   });
 
-  // Payment requests from site go to the Project Manager.
+  // Payment requests from site go to the Admin.
   const rule = await prisma.approvalRule.create({
-    data: { companyId, docType: 'payment_request', name: 'Site payment requests', levels: { create: { level: 1, roleId: pmRole.id } } },
+    data: { companyId, docType: 'payment_request', name: 'Site payment requests', levels: { create: { level: 1, roleId: adminRole.id } } },
   });
   const vendor = await prisma.party.findFirst({ where: { companyId, name: 'Narmada Sand Suppliers' } });
   const electrician = await prisma.party.findFirst({ where: { companyId, name: 'Sai Electricals' } });
@@ -92,7 +92,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       title: 'Payment request ₹45,000.00 · Advance for 25 cum river sand',
       amount: 45000,
       ruleId: rule.id,
-      levels: [{ level: 1, roleId: pmRole.id, memberId: null, label: pmRole.name }],
+      levels: [{ level: 1, roleId: adminRole.id, memberId: null, label: adminRole.name }],
       link: `/c/${companyId}/finance/payment-requests?open=${pending.id}`,
       requestedById: site.id,
       actions: { create: { level: 0, action: 'submit', memberId: site.id } },
@@ -101,10 +101,10 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   await prisma.notification.create({
     data: {
       companyId,
-      memberId: pm.id,
+      memberId: admin.id,
       type: 'approval_needed',
       title: 'Approval needed: Payment request ₹45,000.00 · Advance for 25 cum river sand',
-      body: `Level 1 · ${pmRole.name}`,
+      body: `Level 1 · ${adminRole.name}`,
       link: `/c/${companyId}/approvals`,
     },
   });
@@ -131,7 +131,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       title: 'Payment request ₹22,000.00 · Cables and DBs for temporary site power',
       amount: 22000,
       ruleId: rule.id,
-      levels: [{ level: 1, roleId: pmRole.id, memberId: null, label: pmRole.name }],
+      levels: [{ level: 1, roleId: adminRole.id, memberId: null, label: adminRole.name }],
       link: `/c/${companyId}/finance/payment-requests?open=${approved.id}`,
       status: 'approved',
       decidedAt: day(-1),
@@ -139,7 +139,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       actions: {
         create: [
           { level: 0, action: 'submit', memberId: site.id },
-          { level: 1, action: 'approve', memberId: pm.id, comment: 'Needed before slab work' },
+          { level: 1, action: 'approve', memberId: admin.id, comment: 'Needed before slab work' },
         ],
       },
     },

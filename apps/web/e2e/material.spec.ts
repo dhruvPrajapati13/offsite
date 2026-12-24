@@ -74,7 +74,8 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByRole("checkbox", { name: /Vendor not set/ }).check();
   await page.getByRole("button", { name: /^Next/ }).click();
   const grn = page.getByRole("dialog", { name: "Material received" });
-  await grn.getByLabel("Party").selectOption({ label: "+ Create party…" });
+  await grn.getByLabel("Party").click();
+  await page.getByRole("option", { name: "+ Create party…" }).click();
   const party = page.getByRole("dialog", { name: "Add party" });
   await party.getByLabel("Party name").fill("Shree Ganesh Hardware");
   await party.getByRole("button", { name: "Save" }).click();
@@ -135,7 +136,8 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByRole("menuitem", { name: /Material purchase/ }).click();
   const fresh = page.getByRole("dialog", { name: "Material purchase" });
   await expect(fresh.getByRole("button", { name: "Select received items (0)" })).toBeDisabled();
-  await fresh.getByLabel("Party").selectOption({ label: "Shree Ganesh Hardware" });
+  await fresh.getByLabel("Party").click();
+  await page.getByRole("option", { name: "Shree Ganesh Hardware" }).click();
   await expect(fresh.getByRole("button", { name: "Select received items (1)" })).toBeEnabled();
   await expect(fresh.getByRole("button", { name: "+ Add material" })).toHaveCount(0);
   await fresh.getByRole("button", { name: "Cancel" }).click();
@@ -205,7 +207,8 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   }).toPass();
   await page.getByRole("menuitem", { name: /Material return/ }).click();
   const ret = page.getByRole("dialog", { name: "Material return" });
-  await ret.getByLabel("Party").selectOption({ label: "Shree Ganesh Hardware" });
+  await ret.getByLabel("Party").click();
+  await page.getByRole("option", { name: "Shree Ganesh Hardware" }).click();
   await ret.getByRole("button", { name: "Add materials" }).click();
   await page.getByRole("checkbox", { name: /PPC Cement/ }).check();
   await page.getByRole("button", { name: /^Next/ }).click();

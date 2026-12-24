@@ -116,6 +116,7 @@ export class AuthService {
         allProjects: m.allProjects || m.role.isAdmin,
         role: {
           id: m.role.id,
+          key: m.role.key,
           name: m.role.name,
           isAdmin: m.role.isAdmin,
           permissions: m.role.permissions as PermissionMatrix,

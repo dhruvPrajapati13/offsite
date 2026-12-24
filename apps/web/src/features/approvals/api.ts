@@ -13,9 +13,10 @@ export function useApprovals(view: "inbox" | "mine" | "all", status?: string) {
   });
 }
 
-export function useApprovalCount() {
+export function useApprovalCount(enabled: boolean) {
   const companyId = useCompanyId();
   return useQuery({
+    enabled,
     queryKey: ["approvals", companyId, "count"],
     queryFn: () => api<{ pending: number }>(`/companies/${companyId}/approvals/count`),
     refetchInterval: 60_000,

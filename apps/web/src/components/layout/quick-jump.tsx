@@ -58,7 +58,7 @@ function Finder({ company, onClose }: { company: MeCompany; onClose: () => void 
 
   const hits = useMemo<Hit[]>(() => {
     const term = q.trim().toLowerCase();
-    const pages: Hit[] = NAV_ITEMS.filter((i) => allowed(company, i.module, i.alsoFor))
+    const pages: Hit[] = NAV_ITEMS.filter((i) => allowed(company, i.module))
       .filter((i) => !term || i.label.toLowerCase().includes(term))
       .map((i) => ({ key: `page:${i.href}`, label: i.label, hint: "Page", href: `/c/${company.id}/${i.href}`, icon: i.icon }));
     const proj: Hit[] = canProjects

@@ -15,7 +15,7 @@ export interface ReportContext {
   q: ResolvedQuery;
   /** Projects the member may see (and, when a project filter is set, just that one). */
   projectIds: string[];
-  /** Transactions in scope: the company, visible projects plus office entries (none when a project is picked). */
+  /** Transactions in scope: visible projects, plus office entries only for admins without a project filter. */
   txScope: Prisma.TransactionWhereInput;
   /** Inclusive date filter for @db.Date columns. */
   dateWhere: { gte: Date; lte: Date };
@@ -43,6 +43,7 @@ export interface ReportDef {
   /** Month filter default: the current month, or none (the report picks, e.g. the latest payroll run). */
   monthDefault?: 'current' | 'none';
   /** Permissions on top of Reports "view" (the data's own module). */
+  adminOnly?: boolean;
   needs: { module: ModuleKey; action: ActionKey }[];
   run(ctx: ReportContext): Promise<ReportOutput>;
 }

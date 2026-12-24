@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
-import { isoDate, num } from '../common/assert.js';
-import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { isoDate } from '../common/assert.js';
+import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
 import { TransactionsService, TRANSACTION_INCLUDE } from '../transactions/transactions.service.js';
 import { userNames } from '../common/names.js';
@@ -15,6 +15,7 @@ const uuid = { schema: z.uuid() };
 
 /** Company money at a glance, and party balances across all projects. */
 @Controller('companies/:companyId/finance')
+@RequireAdmin()
 export class FinanceController {
   constructor(
     private readonly prisma: PrismaService,
@@ -23,7 +24,6 @@ export class FinanceController {
   ) {}
 
   @Get('overview')
-  @RequirePermission('finance', 'view')
   async overview(@CurrentMember() member: MemberContext) {
     const companyId = member.companyId;
     const now = new Date();
@@ -87,14 +87,12 @@ export class FinanceController {
   }
 
   @Get('parties')
-  @RequirePermission('finance', 'view')
   async parties(@CurrentMember() member: MemberContext) {
     return this.partyRows(member.companyId);
   }
 
   /** Excel sheet of every party with its type, balance and status. */
   @Get('parties/export')
-  @RequirePermission('finance', 'view')
   async exportParties(@CurrentMember() member: MemberContext, @Res({ passthrough: true }) res: Response) {
     const rows = await this.partyRows(member.companyId);
     const buffer = await partiesWorkbook(rows);
@@ -107,13 +105,11 @@ export class FinanceController {
    * (received, paid, purchases, expenses, sales). Pending entries are listed and marked; balances count approved entries only.
    */
   @Get('parties/:partyId/ledger')
-  @RequirePermission('finance', 'view')
   async ledger(@CurrentMember() member: MemberContext, @Param('partyId', uuid) partyId: string) {
     return this.buildLedger(member, partyId);
   }
 
   @Get('parties/:partyId/ledger/export')
-  @RequirePermission('finance', 'view')
   async exportLedger(@CurrentMember() member: MemberContext, @Param('partyId', uuid) partyId: string, @Res({ passthrough: true }) res: Response) {
     const ledger = await this.buildLedger(member, partyId);
     const buffer = await ledgerWorkbook(ledger);
@@ -122,10 +118,14 @@ export class FinanceController {
     return new StreamableFile(buffer, { type: XLSX, disposition: `attachment; filename="${name}-ledger.xlsx"` });
   }
 
-  /**
-   * The signed-in member's own petty cash: the staff and worker parties linked to them (by mobile number),
-   * with what they were given, what they spent and each entry. Needs no Finance permission: it is their own money.
-   */
+  /** Project expense forms need only the member's own spending options, never the ledger. */
+  @Get('my-petty-cash/options')
+  @RequirePermission('finance', 'create')
+  async pettyCashOptions(@CurrentMember() member: MemberContext) {
+    const { accounts } = await this.myPettyCash(member);
+    return accounts.map(({ party, pettyCash }) => ({ id: party.id, name: party.name, pettyCash }));
+  }
+
   @Get('my-petty-cash')
   async myPettyCash(@CurrentMember() member: MemberContext) {
     const parties = await this.prisma.party.findMany({

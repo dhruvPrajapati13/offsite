@@ -5,7 +5,7 @@ import { companyTransactionSchema, financeTransactionQuerySchema, SYSTEM_TRANSAC
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userNames } from '../common/names.js';
 import { nextPaymentNumber } from '../common/numbering.js';
-import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, hasPermission, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { seenBy } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -26,6 +26,7 @@ const isSystem = (type: string) => (SYSTEM_TRANSACTION_TYPES as readonly string[
  * Salary and salary-advance entries are posted by Payroll and can't be edited or deleted here.
  */
 @Controller('companies/:companyId/finance/transactions')
+@RequireAdmin()
 export class FinanceTransactionsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -47,7 +48,6 @@ export class FinanceTransactionsController {
   }
 
   @Get()
-  @RequirePermission('finance', 'create')
   async list(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query) {
     const where = this.where(member, q);
     const rows = await this.prisma.transaction.findMany({ where, include: TRANSACTION_INCLUDE, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 1000 });
@@ -67,7 +67,6 @@ export class FinanceTransactionsController {
   }
 
   @Get('export')
-  @RequirePermission('finance', 'view')
   async export(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query, @Res({ passthrough: true }) res: Response) {
     const buffer = await transactionsWorkbook(this.prisma, member.companyId, this.where(member, q));
     res.setHeader('Cache-Control', 'no-store');
@@ -79,7 +78,6 @@ export class FinanceTransactionsController {
 
   /** Purchase bills of a party with a balance due (on one project, or any the member can open), for a payment out. */
   @Get('open-bills')
-  @RequirePermission('finance', 'create')
   async openBills(@CurrentMember() member: MemberContext, @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>) {
     const scope = this.finance.transactionScope(member);
     return this.transactions.openBills(q.projectId ? { AND: [scope, { projectId: q.projectId }] } : scope, q.partyId, q.excludePaymentId);
@@ -93,14 +91,12 @@ export class FinanceTransactionsController {
   }
 
   @Get(':transactionId')
-  @RequirePermission('finance', 'create')
   async detail(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
     return this.transactions.detail(member, { AND: [this.finance.transactionScope(member), { id: transactionId }] });
   }
 
   /** An office entry when projectId is empty, otherwise on a project the member can open. */
   @Post()
-  @RequirePermission('finance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: companyTransactionSchema }) body: Body) {
     const { projectId, ...rest } = body;
     if (projectId) await getAccessibleProject(this.prisma, member, projectId);
@@ -110,7 +106,6 @@ export class FinanceTransactionsController {
 
   /** The project of an entry doesn't change on edit. */
   @Patch(':transactionId')
-  @RequirePermission('finance', 'edit')
   async update(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string, @Body({ schema: companyTransactionSchema }) body: Body) {
     const existing = await this.findEditable(member, transactionId);
     const { projectId: _ignored, ...rest } = body;
@@ -119,7 +114,6 @@ export class FinanceTransactionsController {
   }
 
   @Delete(':transactionId')
-  @RequirePermission('finance', 'delete')
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
     await this.findEditable(member, transactionId);

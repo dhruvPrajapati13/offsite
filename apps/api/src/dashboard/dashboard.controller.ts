@@ -2,7 +2,7 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { dashboardQuerySchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { DashboardService } from './dashboard.service.js';
 
@@ -17,7 +17,7 @@ export class DashboardController {
 
   /** Company dashboard. Filters: date range (default last 6 months), project, branch. */
   @Get('dashboard')
-  @RequirePermission('dashboard', 'view')
+  @RequireAdmin()
   company(@CurrentMember() member: MemberContext, @Query({ schema: dashboardQuerySchema }) q: z.output<typeof dashboardQuerySchema>) {
     return this.dashboard.company(member, q);
   }

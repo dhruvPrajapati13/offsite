@@ -15,18 +15,16 @@ export interface NavItem {
   label: string;
   href: string;
   icon: typeof Building2;
-  /** null: everyone sees it (own work and approvals). */
-  module: ModuleKey | null;
+  module: ModuleKey | "admin";
   badge?: "approvals";
-  alsoFor?: "create";
 }
 
 /** The sidebar, also used by the breadcrumbs and quick-jump. */
 export const NAV: { group?: string; items: NavItem[] }[] = [
   {
     items: [
-      { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "dashboard" },
-      { label: "Approvals", href: "approvals", icon: Stamp, module: null, badge: "approvals" },
+      { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "admin" },
+      { label: "Approvals", href: "approvals", icon: Stamp, module: "admin", badge: "approvals" },
       { label: "Reports", href: "reports", icon: FileBarChart2, module: "reports" },
     ],
   },
@@ -41,16 +39,15 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
   {
     group: "Financials",
     items: [
-      // Site engineers can only add entries and payment requests, which also live under Finance.
-      { label: "Finance", href: "finance", icon: Wallet, module: "finance", alsoFor: "create" },
+      { label: "Finance", href: "finance", icon: Wallet, module: "admin" },
       { label: "Payroll", href: "payroll", icon: IndianRupee, module: "payroll" },
     ],
   },
   { group: "Admin", items: [{ label: "Settings", href: "settings", icon: Settings, module: "settings" }] },
 ];
 
-export const allowed = (c: MeCompany, m: ModuleKey | null, alsoFor?: "create") =>
-  m === null || c.role.isAdmin || can(c.role.permissions, m, "view") || (!!alsoFor && can(c.role.permissions, m, alsoFor));
+export const allowed = (c: MeCompany, m: NavItem["module"]) =>
+  c.role.isAdmin || (m !== "admin" && can(c.role.permissions, m, "view"));
 
 export const NAV_ITEMS = NAV.flatMap((s) => s.items);
 

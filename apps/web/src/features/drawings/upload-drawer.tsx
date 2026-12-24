@@ -3,19 +3,19 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Upload } from "lucide-react";
-import { DRAWING_CATEGORIES, DRAWING_CATEGORY_LABELS, drawingSchema } from "@offsite/shared";
+import { drawingSchema } from "@offsite/shared";
 import { api, ApiError } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { formatFileSize } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { drawingsPath, useInvalidateDrawings, type DrawingDetail } from "./api";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
 /**
- * Upload a new drawing (name, category, notes) or a new version of an existing one (notes only).
+ * Upload a new drawing (name and notes) or a new version of an existing one (notes only).
  * Mounts fresh on each open.
  */
 export function DrawingUploadDrawer(props: {
@@ -48,7 +48,7 @@ function UploadForm({
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
-  const [category, setCategory] = useState(defaultCategory && defaultCategory !== "all" ? defaultCategory : "architectural");
+  const category = defaultCategory === "all" ? undefined : defaultCategory;
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -77,7 +77,7 @@ function UploadForm({
     if (notes.trim()) body.append("notes", notes.trim());
     if (!drawing) {
       body.append("name", name.trim());
-      body.append("category", category);
+      if (category) body.append("category", category);
     }
     setSaving(true);
     try {
@@ -140,22 +140,9 @@ function UploadForm({
           {errors.file && <p className="mt-1 text-xs text-red-600">{errors.file}</p>}
         </div>
         {!drawing && (
-          <>
-            <Field label="Drawing name" required error={errors.name}>
-              {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ground floor plan" />}
-            </Field>
-            <Field label="Category" error={errors.category}>
-              {(p) => (
-                <Select {...p} value={category} onChange={(e) => setCategory(e.target.value)}>
-                  {DRAWING_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {DRAWING_CATEGORY_LABELS[c]}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-          </>
+          <Field label="Drawing name" required error={errors.name}>
+            {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ground floor plan" />}
+          </Field>
         )}
         <Field label={drawing ? "What changed?" : "Notes"} error={errors.notes}>
           {(p) => <Textarea {...p} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />}

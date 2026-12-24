@@ -11,6 +11,10 @@ export const PROJECT_TABS = [
   { slug: "settings", label: "Settings" },
 ] as const;
 
+export function projectTabs(roleKey: string | null | undefined) {
+  return PROJECT_TABS.filter((tab) => tab.slug !== "boq" || roleKey !== "site_engineer");
+}
+
 /** Tabs still to be built, shown as "Under construction". */
 export const UPCOMING_TABS: Record<string, { milestone: string; features: string[] }> = {
   boq: {

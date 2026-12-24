@@ -28,10 +28,11 @@ export const IS_PUBLIC = 'offsite:isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 export const PERMISSION = 'offsite:permission';
-export interface RequiredPermission {
+export const RequireAdmin = () => SetMetadata(PERMISSION, 'admin');
+export type RequiredPermission = 'admin' | {
   module: ModuleKey;
   action: ActionKey;
-}
+};
 /** Route needs this permission in the company from the route's :companyId. */
 export const RequirePermission = (module: ModuleKey, action: ActionKey) =>
   SetMetadata(PERMISSION, { module, action } satisfies RequiredPermission);

@@ -72,14 +72,19 @@ describe('Approvals and notifications (e2e)', () => {
     let totals = (await as(owner.token).get(`${p}/transactions`).expect(200)).body.summary;
     expect(totals.moneyOut).toBe(500);
 
-    // The accountant is level 2 and can't jump ahead; the requester can't approve their own entry.
-    expect((await as(people.accountant.token).get(`${c}/approvals`).expect(200)).body).toHaveLength(0);
-    expect((await as(people.project_manager.token).get(`${c}/approvals/count`).expect(200)).body.pending).toBe(1);
+    // Only admins can open the inbox. Project approvers act on the transaction itself.
+    for (const { token } of Object.values(people)) {
+      await as(token).get(`${c}/approvals`).expect(403);
+      await as(token).get(`${c}/approvals?view=mine`).expect(403);
+      await as(token).get(`${c}/approvals/count`).expect(403);
+    }
+    expect((await as(owner.token).get(`${c}/approvals/count`).expect(200)).body.pending).toBe(1);
     const pmNote = (await as(people.project_manager.token).get(`${c}/notifications`).expect(200)).body;
     expect(pmNote.unread).toBeGreaterThan(0);
     expect(pmNote.items[0].title).toContain('Approval needed');
 
-    const [req] = (await as(people.project_manager.token).get(`${c}/approvals`).expect(200)).body;
+    expect(pmNote.items[0].link).toContain('/transaction?open=');
+    const req = (await as(people.project_manager.token).get(`${c}/approvals/for/transaction/${t.body.id}`).expect(200)).body;
     await as(people.accountant.token).post(`${c}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(403);
     const step1 = await as(people.project_manager.token).post(`${c}/approvals/${req.id}/decision`).send({ decision: 'approve', comment: 'OK from site' }).expect(200);
     expect(step1.body.status).toBe('pending');
@@ -98,7 +103,7 @@ describe('Approvals and notifications (e2e)', () => {
 
   it('rejects, and an admin approval completes every level', async () => {
     const t1 = await expense(people.site_engineer.token, 20000);
-    const [r1] = (await as(people.project_manager.token).get(`${c}/approvals`).expect(200)).body;
+    const r1 = (await as(people.project_manager.token).get(`${c}/approvals/for/transaction/${t1.body.id}`).expect(200)).body;
     await as(people.project_manager.token).post(`${c}/approvals/${r1.id}/decision`).send({ decision: 'reject', comment: 'No bill attached' }).expect(200);
     const detail = await as(people.site_engineer.token).get(`${p}/transactions/${t1.body.id}`).expect(200);
     expect(detail.body.approvalStatus).toBe('rejected');
@@ -117,10 +122,10 @@ describe('Approvals and notifications (e2e)', () => {
       .patch(`${c}/approval-rules/${rule.id}`)
       .send({ ...rule, allowSkip: true, levels: rule.levels.map((l: { roleId: string }) => ({ roleId: l.roleId })) })
       .expect(200);
-    await expense(people.site_engineer.token, 12000);
-    const inbox = (await as(people.accountant.token).get(`${c}/approvals`).expect(200)).body;
-    expect(inbox).toHaveLength(1);
-    const res = await as(people.accountant.token).post(`${c}/approvals/${inbox[0].id}/decision`).send({ decision: 'approve' }).expect(200);
+    const t = await expense(people.site_engineer.token, 12000);
+    const req = (await as(people.accountant.token).get(`${c}/approvals/for/transaction/${t.body.id}`).expect(200)).body;
+    expect(req.canAct).toBe(true);
+    const res = await as(people.accountant.token).post(`${c}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
     expect(res.body.status).toBe('approved');
     expect(res.body.request.steps.map((s: { status: string }) => s.status)).toEqual(['skipped', 'done']);
   });

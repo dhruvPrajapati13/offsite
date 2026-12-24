@@ -124,6 +124,7 @@ test("money given to a project member: payment out for the Admin, payment in for
   await page.getByLabel("Project name").fill("Navi Site");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Navi Site", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/p\/[^/]+\/dashboard$/);
   const projectUrl = page.url().replace(/\/(p\/[^/]+).*/, "/$1");
   const home = page.url().replace(/\/p\/.*/, "");
 
@@ -133,7 +134,7 @@ test("money given to a project member: payment out for the Admin, payment in for
   const email = `dhruv-${Date.now()}@offsite.test`;
   await invite.getByLabel("Full name").fill("Dhruv");
   await invite.getByLabel("Email").fill(email);
-  await invite.getByLabel("Role").selectOption({ label: "Site Engineer" });
+  await invite.getByLabel("Role").selectOption({ label: "Supervisor" });
   await invite.getByLabel("Navi Site").check();
   await invite.getByRole("button", { name: "Add member" }).click();
   const details = page.getByRole("dialog").locator("pre");
@@ -145,7 +146,8 @@ test("money given to a project member: payment out for the Admin, payment in for
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("menuitem", { name: "Payment out" }).click();
   const pay = page.getByRole("dialog", { name: "Payment out" });
-  await pay.getByLabel("Party name").selectOption({ label: "Dhruv (Site Engineer)" });
+  await pay.getByLabel("Party name").click();
+  await page.getByRole("option", { name: "Dhruv (Supervisor)" }).click();
   await expect(pay.getByRole("radio", { name: "Petty cash" })).toBeChecked();
   await pay.getByLabel(/Amount/).fill("2500");
   await shot(page, "two-1-form");

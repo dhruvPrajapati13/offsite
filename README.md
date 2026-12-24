@@ -102,11 +102,11 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 | --- | --- | --- |
 | **Admin** | `admin@offsite.test` | Explore all modules, invite members and configure approvals |
 | Project Manager | `pm@offsite.test` | Review drawings, track delays and compare all eight sites |
-| Site Engineer | `site@offsite.test` | Update two assigned sites, mark attendance and submit expenses |
-| Accountant | `accounts@offsite.test` | Review ledgers, approve finance entries and run payroll |
+| Supervisor | `site@offsite.test` | Update two assigned sites, mark attendance and submit expenses |
+| Accountant | `accounts@offsite.test` | Review project ledgers, approve project entries and run payroll |
 | HR | `hr@offsite.test` | Check rosters, leave balances, attendance and payroll |
 
-**Start with Green Valley Residency.** Open **Projects → Green Valley Residency → Overview** and switch between Financial and Operational. Follow a task into its progress history, then open Material to inspect stock movements. Sign in as the Site Engineer to see how the same workspace changes with project access.
+**Start with Green Valley Residency.** Open **Projects → Green Valley Residency → Overview** and switch between Financial and Operational. Follow a task into its progress history, then open Material to inspect stock movements. Sign in as the Supervisor to see how the same workspace changes with project access.
 
 ## Product tour
 
@@ -162,7 +162,8 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 
 - The browser keeps the access token in memory. A rotating refresh token lives in an HTTP-only cookie and the server stores its hash. Reuse of a revoked refresh token ends the user's sessions.
 - New members get a temporary password that the administrator sees once. They must change it on first sign-in.
-- For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequirePermission`. Missing membership returns a 404.
+- For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.
+- Only admins can open the company Dashboard, Approvals inbox and Finance section. Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ.
 - Roles grant `view`, `create`, `edit`, `delete` and `approve` per module. Admins have full access. A member may see all projects or only assigned ones. `projectAccessWhere` scopes project data, dashboards and reports.
 - The frontend uses `usePermission` to show available actions. The API enforces access and records changes in `AuditLog`.
 
@@ -172,7 +173,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 <summary><strong>Approvals, files and reporting</strong></summary>
 
 - The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs and material requests. It matches an active rule by document type and amount, preferring the highest applicable minimum.
-- A role or named person approves each level in sequence. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
+- A role or named person approves each level in sequence. Payment requests and office entries that require approval go to admins. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
 - Without a matching rule, most documents receive automatic approval. Material requests stay pending for someone with project approval permission. The notification bell polls for decisions, assignments and payments.
 - `StorageService` stores uploads under `UPLOAD_DIR` and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
 - The [chart components](apps/web/src/components/charts) include keyboard tooltips and a table view. ExcelJS generates spreadsheets on the server. Reports and payslips use browser print layouts for PDFs.
@@ -255,7 +256,7 @@ Each browser scenario signs up a fresh company.
 
 | Browser suite | Workflow |
 | --- | --- |
-| `smoke` | sign up, create projects, upload a file, invite a Site Engineer who must change their password and sees only their project |
+| `smoke` | sign up, create projects, upload a file, invite a Supervisor who must change their password and sees only their project |
 | `site` | add a vendor, a purchase bill with 18% GST, a task with progress, a worker's attendance with overtime, then upload and approve a drawing |
 | `company` | set an approval rule, approve a payment request and pay it from a bank account, check self-service leave is gone, run and pay payroll and open a payslip |
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |

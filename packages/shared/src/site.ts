@@ -46,7 +46,7 @@ export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   staff: 'Staff',
   worker: 'Worker',
 };
-/** What a party is, for display: a staff party with a company role (Site Engineer, HR, ...) shows the role. */
+/** What a party is, for display: a staff party with a company role (Supervisor, HR, ...) shows the role. */
 export const partyTypeLabel = (p: { type: PartyType; role?: { name: string } | null }) => p.role?.name ?? PARTY_TYPE_LABELS[p.type];
 /** Parties paid petty cash or salary: a payment in or out with them says which. */
 export const STAFF_PARTY_TYPES: readonly PartyType[] = ['staff', 'worker'];

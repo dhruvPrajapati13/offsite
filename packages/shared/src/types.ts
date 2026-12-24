@@ -6,7 +6,7 @@ export interface MeCompany {
   name: string;
   logoUrl: string | null;
   memberId: string;
-  role: { id: string; name: string; isAdmin: boolean; permissions: PermissionMatrix };
+  role: { id: string; key: string | null; name: string; isAdmin: boolean; permissions: PermissionMatrix };
   allProjects: boolean;
 }
 

@@ -275,6 +275,7 @@ const payments: ReportDef = {
 
 const accountStatement: ReportDef = {
   key: 'account-statement',
+  adminOnly: true,
   group: 'payments',
   title: 'Bank & cash statement',
   description: 'Movements on one bank or cash account with a running balance.',
@@ -407,6 +408,7 @@ const projectPayments: ReportDef = {
 
 const paymentRequests: ReportDef = {
   key: 'payment-requests',
+  adminOnly: true,
   group: 'payments',
   title: 'Payment request report',
   description: 'Requests raised in the period with status, approval and payment.',

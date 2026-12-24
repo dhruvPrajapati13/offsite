@@ -82,6 +82,10 @@ describe('Reports (e2e)', () => {
     const pm = keys((await as(people.project_manager.token).get(`${c}/reports`).expect(200)).body);
     expect(pm).toEqual(expect.arrayContaining(['sales-register', 'task-report', 'attendance-register']));
     expect(pm).not.toContain('salary-register');
+    for (const key of ['account-statement', 'payment-requests']) {
+      expect(pm).not.toContain(key);
+      await as(people.project_manager.token).get(`${c}/reports/${key}`).expect(403);
+    }
 
     // Site engineers have no Reports access at all; no role reaches a report it can't see.
     await as(people.site_engineer.token).get(`${c}/reports`).expect(403);
@@ -107,7 +111,8 @@ describe('Reports (e2e)', () => {
     expect(by['CC-07 Site overheads']).toBe(2000);
     expect(all.totals.total).toBe(52000);
 
-    // The project manager is only on Alpha Towers: Beta Mall's expense isn't theirs to see.
+    // The project manager can see Alpha Towers but neither office expenses nor Beta Mall.
+    await as(owner.token).post(`${c}/finance/transactions`).send({ type: 'expense', date: today, amount: 300, notes: 'Office' }).expect(201);
     const pm = (await as(people.project_manager.token).get(`${c}/reports/expense-by-cost-code?${range}`).expect(200)).body;
     expect(pm.totals.total).toBe(50000);
     await as(people.project_manager.token).get(`${c}/reports/expense-by-cost-code?${range}&projectId=${projectB}`).expect(400);

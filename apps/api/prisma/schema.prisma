@@ -391,7 +391,7 @@ model Party {
   openingBalance Decimal   @default(0) @db.Decimal(16, 2)
   /// Staff and worker parties: the company member (login) they are, matched by mobile number. Several parties may point at one member.
   memberId       String?   @db.Uuid
-  /// Staff parties: their role in the company (Site Engineer, HR, ...). null: plain staff.
+  /// Staff parties: their role in the company (Supervisor, HR, ...). null: plain staff.
   roleId         String?   @db.Uuid
   departmentId   String?   @db.Uuid
   joiningDate    DateTime? @db.Date

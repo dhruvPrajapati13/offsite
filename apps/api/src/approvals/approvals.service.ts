@@ -1,7 +1,9 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { MemberContext } from '../common/request-context.js';
+import { hasPermission, type MemberContext } from '../common/request-context.js';
+import { getAccessibleProject } from '../common/project-access.js';
+import { ownEntries } from '../common/own-transactions.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { NotificationsService } from './notifications.service.js';
 
@@ -32,6 +34,12 @@ export interface SubmitParams {
   /** Where approvers open the document, e.g. /c/{companyId}/p/{projectId}/transaction */
   link: string;
   requestedBy: MemberContext;
+}
+
+type ApprovalDocument = Pick<SubmitParams, 'docType' | 'projectId' | 'title'> & { link: string | null };
+
+function requiresAdmin(doc: Pick<ApprovalDocument, 'docType' | 'projectId'>) {
+  return doc.docType === 'payment_request' || (doc.docType === 'transaction' && !doc.projectId);
 }
 
 type RequestRow = Prisma.ApprovalRequestGetPayload<{ include: { actions: true } }>;
@@ -78,7 +86,10 @@ export class ApprovalsService {
     const rule = rules[0];
     if (!rule?.levels.length) return 'approved';
 
-    const levels = await this.snapshot(p.companyId, rule.levels, tx);
+    // Office transactions and payment requests can only be reviewed in company Finance.
+    const levels: LevelSnapshot[] = requiresAdmin(p)
+      ? [{ level: 1, roleId: null, memberId: null, label: 'Admin' }]
+      : await this.snapshot(p.companyId, rule.levels, tx);
     await tx.approvalRequest.create({
       data: {
         companyId: p.companyId,
@@ -96,7 +107,7 @@ export class ApprovalsService {
         actions: { create: { level: 0, action: 'submit', memberId: p.requestedBy.id } },
       },
     });
-    await this.notifyLevel(p.companyId, levels[0], { title: p.title, exclude: p.requestedBy.id }, tx);
+    await this.notifyLevel(p.companyId, levels[0], p, p.requestedBy.id, tx);
     return 'pending';
   }
 
@@ -105,10 +116,36 @@ export class ApprovalsService {
     await tx.approvalRequest.deleteMany({ where: { docType, docId, status: 'pending' } });
   }
 
+  /** Inline approval history and decisions follow the originating document's access rules. */
+  async assertDocumentAccess(member: MemberContext, doc: RequestRow) {
+    if (member.isAdmin) return;
+    const denied = new ForbiddenException("Your role doesn't allow this action");
+    if (requiresAdmin(doc)) throw denied;
+    if (doc.docType === 'payroll_run') {
+      if (!hasPermission(member, 'payroll', 'view')) throw denied;
+      return;
+    }
+    if (doc.docType === 'leave_request') {
+      if (doc.requestedById !== member.id && !hasPermission(member, 'teamSchedule', 'view')) throw denied;
+      return;
+    }
+    if (!doc.projectId || !hasPermission(member, 'project', 'view')) throw denied;
+    await getAccessibleProject(this.prisma, member, doc.projectId);
+    if (doc.docType === 'transaction' && !hasPermission(member, 'finance', 'view')) {
+      if (!hasPermission(member, 'finance', 'create')) throw denied;
+      const own = await this.prisma.transaction.findFirst({
+        where: { id: doc.docId, companyId: member.companyId, projectId: doc.projectId, deletedAt: null, ...ownEntries(member) },
+        select: { id: true },
+      });
+      if (!own) throw denied;
+    }
+  }
+
   async decide(requestId: string, member: MemberContext, decision: 'approve' | 'reject', comment: string | null) {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.approvalRequest.findFirst({ where: { id: requestId, companyId: member.companyId }, include: { actions: true } });
       if (!request) throw new NotFoundException('Approval not found');
+      await this.assertDocumentAccess(member, request);
       if (request.status !== 'pending') throw new ForbiddenException(`This was already ${request.status}`);
       const levels = request.levels as unknown as LevelSnapshot[];
       const actLevel = this.actingLevel(request, levels, member);
@@ -143,7 +180,7 @@ export class ApprovalsService {
       }
       const next = actLevel + 1;
       await tx.approvalRequest.update({ where: { id: requestId }, data: { currentLevel: next } });
-      await this.notifyLevel(request.companyId, levels[next - 1], { title: request.title, exclude: request.requestedById }, tx);
+      await this.notifyLevel(request.companyId, levels[next - 1], request, request.requestedById, tx);
       return { status: 'pending' as const };
     });
   }
@@ -165,7 +202,7 @@ export class ApprovalsService {
         status: r.status,
         currentLevel: r.currentLevel,
         levels: levels.length,
-        waitingOn: r.status === 'pending' ? levels[r.currentLevel - 1]?.label ?? null : null,
+        waitingOn: r.status === 'pending' ? (requiresAdmin(r) ? 'Admin' : levels[r.currentLevel - 1]?.label ?? null) : null,
       });
     }
     return map;
@@ -194,7 +231,7 @@ export class ApprovalsService {
         else if (r.status === 'pending' && l.level < r.currentLevel) status = 'skipped';
         return {
           level: l.level,
-          label: l.label,
+          label: status === 'current' && requiresAdmin(r) ? 'Admin' : l.label,
           status,
           actedBy: act ? name.get(act.memberId) ?? null : null,
           actedAt: act ? act.createdAt.toISOString() : null,
@@ -258,15 +295,18 @@ export class ApprovalsService {
   private async notifyLevel(
     companyId: string,
     level: LevelSnapshot | undefined,
-    p: { title: string; exclude: string },
+    doc: ApprovalDocument,
+    exclude: string,
     tx: Tx,
   ) {
     if (!level) return;
-    const ids = level.memberId ? [level.memberId] : await this.notifications.membersWithRole(companyId, level.roleId!, tx);
+    const adminOnly = requiresAdmin(doc);
+    const ids = adminOnly ? await this.notifications.admins(companyId, tx)
+      : level.memberId ? [level.memberId] : await this.notifications.membersWithRole(companyId, level.roleId!, tx);
     await this.notifications.notify(
       companyId,
-      ids.filter((id) => id !== p.exclude),
-      { type: 'approval_needed', title: `Approval needed: ${p.title}`, body: `Level ${level.level} · ${level.label}`, link: `/c/${companyId}/approvals` },
+      ids.filter((id) => id !== exclude),
+      { type: 'approval_needed', title: `Approval needed: ${doc.title}`, body: `Level ${level.level} · ${level.label}`, link: adminOnly ? `/c/${companyId}/approvals` : doc.link },
       tx,
     );
   }

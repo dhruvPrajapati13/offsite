@@ -16,7 +16,7 @@ import { AuditService } from '../common/audit.service.js';
 import { POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
-import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
 
 const uuid = { schema: z.uuid() };
@@ -24,6 +24,7 @@ type AccountBody = z.output<typeof accountSchema>;
 
 /** Bank and cash accounts, their balances and statements, and transfers between them. */
 @Controller('companies/:companyId/finance')
+@RequireAdmin()
 export class AccountsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -33,7 +34,6 @@ export class AccountsController {
 
   /** Any finance member may list accounts (to pick one when paying); balances need finance "view". */
   @Get('accounts')
-  @RequirePermission('finance', 'view')
   async list(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.account.findMany({ where: { companyId: member.companyId, deletedAt: null }, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
     const moves = await this.finance.movements(member.companyId, { accountIds: rows.map((r) => r.id) });
@@ -66,7 +66,6 @@ export class AccountsController {
   }
 
   @Post('accounts')
-  @RequirePermission('finance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: accountSchema }) body: AccountBody) {
     const account = await this.prisma.account.create({ data: { ...body, companyId: member.companyId } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'account', entityId: account.id, action: 'create', changes: body });
@@ -74,7 +73,6 @@ export class AccountsController {
   }
 
   @Patch('accounts/:accountId')
-  @RequirePermission('finance', 'edit')
   async update(@CurrentMember() member: MemberContext, @Param('accountId', uuid) accountId: string, @Body({ schema: accountSchema }) body: AccountBody) {
     await this.find(member, accountId);
     await this.prisma.account.update({ where: { id: accountId }, data: body });
@@ -83,7 +81,6 @@ export class AccountsController {
   }
 
   @Delete('accounts/:accountId')
-  @RequirePermission('finance', 'delete')
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('accountId', uuid) accountId: string) {
     await this.find(member, accountId);
@@ -98,7 +95,6 @@ export class AccountsController {
 
   /** Every movement through the account in a date range, with the balance before, after each entry, and at the end. */
   @Get('accounts/:accountId/statement')
-  @RequirePermission('finance', 'view')
   async statement(
     @CurrentMember() member: MemberContext,
     @Param('accountId', uuid) accountId: string,
@@ -175,7 +171,6 @@ export class AccountsController {
   // ---------- Transfers ----------
 
   @Get('transfers')
-  @RequirePermission('finance', 'view')
   async transfers(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.accountTransfer.findMany({
       where: { companyId: member.companyId, deletedAt: null },
@@ -197,7 +192,6 @@ export class AccountsController {
   }
 
   @Post('transfers')
-  @RequirePermission('finance', 'create')
   async transfer(@CurrentMember() member: MemberContext, @Body({ schema: transferSchema }) body: z.output<typeof transferSchema>) {
     const count = await this.prisma.account.count({ where: { companyId: member.companyId, deletedAt: null, id: { in: [body.fromAccountId, body.toAccountId] } } });
     if (count !== 2) throw new BadRequestException({ message: 'Pick valid accounts', errors: [{ path: 'toAccountId', message: 'Pick valid accounts' }] });
@@ -207,7 +201,6 @@ export class AccountsController {
   }
 
   @Delete('transfers/:transferId')
-  @RequirePermission('finance', 'delete')
   @HttpCode(204)
   async removeTransfer(@CurrentMember() member: MemberContext, @Param('transferId', uuid) transferId: string) {
     const t = await this.prisma.accountTransfer.findFirst({ where: { id: transferId, companyId: member.companyId, deletedAt: null } });

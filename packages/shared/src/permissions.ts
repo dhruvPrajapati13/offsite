@@ -19,7 +19,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   dashboard: 'Dashboard',
   project: 'Project',
   teamSchedule: 'Team Schedule',
-  finance: 'Finance',
+  finance: 'Project finance',
   payroll: 'Payroll',
   reports: 'Reports',
   settings: 'Settings',
@@ -38,7 +38,6 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
     key: 'project_manager',
     name: 'Project Manager',
     permissions: {
-      dashboard: ['view'],
       project: ['view', 'create', 'edit', 'approve'],
       teamSchedule: ['view', 'create', 'edit'],
       finance: ['view', 'create'],
@@ -47,9 +46,8 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
   },
   {
     key: 'site_engineer',
-    name: 'Site Engineer',
+    name: 'Supervisor',
     permissions: {
-      dashboard: ['view'],
       project: ['view', 'edit'],
       teamSchedule: ['view', 'create'],
       finance: ['create'],
@@ -59,7 +57,6 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
     key: 'accountant',
     name: 'Accountant',
     permissions: {
-      dashboard: ['view'],
       project: ['view'],
       finance: ['view', 'create', 'edit', 'approve'],
       payroll: ['view', 'create', 'edit'],
@@ -70,7 +67,6 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
     key: 'hr',
     name: 'HR',
     permissions: {
-      dashboard: ['view'],
       teamSchedule: ['view', 'create', 'edit', 'delete', 'approve'],
       payroll: ['view', 'create', 'edit'],
       reports: ['view'],

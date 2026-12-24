@@ -188,20 +188,22 @@ function MemberDrawer({
   const [projectQuery, setProjectQuery] = useState("");
 
   const [loadedFor, setLoadedFor] = useState<typeof target | undefined>(undefined);
-  if (target && target !== loadedFor && roles.data) {
+  if (target && target !== loadedFor) {
     setLoadedFor(target);
     setErrors({});
     setProjectQuery("");
     if (target === "new") {
-      const fallback = roles.data.find((r) => r.key === "site_engineer") ?? roles.data[0];
-      setForm({ name: "", email: "", phone: "", roleId: fallback?.id ?? "", allProjects: false, projectIds: [] });
+      setForm({ name: "", email: "", phone: "", roleId: "", allProjects: false, projectIds: [] });
     } else {
       setForm({ name: target.name, email: target.email, phone: target.phone ?? "", roleId: target.role.id, allProjects: target.allProjects, projectIds: target.projectIds });
     }
   }
   if (!target && loadedFor) setLoadedFor(undefined);
 
-  const role = roles.data?.find((r) => r.id === form.roleId);
+  // Roles may arrive after typing starts. A late default must not reset the invite form.
+  const fallback = roles.data?.find((r) => r.key === "site_engineer") ?? roles.data?.[0];
+  const roleId = form.roleId || (isNew ? fallback?.id : undefined);
+  const role = roles.data?.find((r) => r.id === roleId);
   const filteredProjects = (projects.data ?? []).filter((p) => !projectQuery || p.name.toLowerCase().includes(projectQuery.toLowerCase()));
 
   async function save() {
@@ -211,7 +213,7 @@ function MemberDrawer({
       if (isNew) {
         const res = await api<{ name: string; email: string; temporaryPassword: string | null }>(`/companies/${companyId}/members`, {
           method: "POST",
-          body: { ...form, phone: form.phone || null },
+          body: { ...form, roleId, phone: form.phone || null },
         });
         onSaved(res);
         toast.success(`${res.name} added`);
@@ -243,7 +245,7 @@ function MemberDrawer({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={saving}>
+          <Button onClick={save} loading={saving} disabled={!roleId}>
             {isNew ? "Add member" : "Save"}
           </Button>
         </>
@@ -279,7 +281,7 @@ function MemberDrawer({
         )}
         <Field label="Role" required error={errors.roleId} hint={role?.isAdmin ? "Admins can do everything, on every project." : undefined}>
           {(p) => (
-            <Select {...p} value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
+            <Select {...p} value={roleId ?? ""} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
               {roles.data?.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}

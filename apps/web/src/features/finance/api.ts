@@ -252,6 +252,15 @@ export function useMyPettyCash(enabled = true) {
   return useQuery({ queryKey: ["parties", companyId, "my-petty-cash"], queryFn: () => api<MyPettyCash>(`${base(companyId)}/my-petty-cash`), enabled });
 }
 
+export function usePettyCashOptions(enabled: boolean) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["parties", companyId, "petty-cash-options"],
+    queryFn: () => api<{ id: string; name: string; pettyCash: number }[]>(`${base(companyId)}/my-petty-cash/options`),
+    enabled,
+  });
+}
+
 export function usePaymentRequests(filters: { status?: string; projectId?: string }) {
   const companyId = useCompanyId();
   const q = new URLSearchParams();

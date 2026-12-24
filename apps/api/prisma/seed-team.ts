@@ -56,7 +56,7 @@ export async function seedTeam(prisma: PrismaClient, companyId: string) {
   const profiles: [typeof admin, string, 'office' | 'site', string][] = [
     [admin, 'Managing Director', 'office', '2019-04-01'],
     [pm, 'Project Manager', 'site', '2021-06-14'],
-    [site, 'Site Engineer', 'site', '2023-02-01'],
+    [site, 'Supervisor', 'site', '2023-02-01'],
     [accounts, 'Accounts Executive', 'office', '2022-08-01'],
     [hr, 'HR Manager', 'office', '2022-01-10'],
   ];

@@ -29,7 +29,7 @@ describe('Milestone 1 foundation (e2e)', () => {
     it('registers a company with the five built-in roles and starter masters', async () => {
       const roles = await request(http).get(`/companies/${owner.companyId}/roles`).set(auth(owner.token)).expect(200);
       expect(roles.body.map((r: { name: string }) => r.name)).toEqual(
-        expect.arrayContaining(['Admin', 'Project Manager', 'Site Engineer', 'Accountant', 'HR']),
+        expect.arrayContaining(['Admin', 'Project Manager', 'Supervisor', 'Accountant', 'HR']),
       );
       const units = await request(http).get(`/companies/${owner.companyId}/masters/units`).set(auth(owner.token)).expect(200);
       expect(units.body.length).toBeGreaterThan(0);
@@ -88,13 +88,14 @@ describe('Milestone 1 foundation (e2e)', () => {
       const invite = await request(http)
         .post(`/companies/${owner.companyId}/members`)
         .set(auth(owner.token))
-        .send({ name: 'Site Engineer', email, roleId: await roleId(owner, 'site_engineer'), projectIds: [visibleProjectId] })
+        .send({ name: 'Supervisor', email, roleId: await roleId(owner, 'site_engineer'), projectIds: [visibleProjectId] })
         .expect(201);
       expect(invite.body.temporaryPassword).toMatch(/^\w{10}$/);
       engineerMemberId = invite.body.memberId;
 
       const session = await login(app, email, invite.body.temporaryPassword);
       expect(session.mustChangePassword).toBe(true);
+      expect(session.companies[0]).toMatchObject({ role: { key: 'site_engineer', name: 'Supervisor' } });
       engineer = { token: session.accessToken };
     });
 
@@ -118,7 +119,7 @@ describe('Milestone 1 foundation (e2e)', () => {
       await request(http)
         .patch(`/companies/${owner.companyId}/roles/${seRole}`)
         .set(auth(owner.token))
-        .send({ name: 'Site Engineer', permissions: { project: ['view', 'create'] } })
+        .send({ name: 'Supervisor', permissions: { project: ['view', 'create'] } })
         .expect(200);
       await createProject({ ...owner, token: engineer.token }, 'Engineer project').expect(201);
     });

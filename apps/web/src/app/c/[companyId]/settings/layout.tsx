@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { ArrowUpRight, Building2, ListChecks, Ruler, ShieldCheck, Users } from "lucide-react";
-import { usePermission } from "@/lib/company";
+import { useCompany, usePermission } from "@/lib/company";
 import { SectionLinks } from "@/components/layout/section-links";
 import { PageHeader } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
@@ -19,7 +19,7 @@ const SECTIONS = [
 function RelatedSettings({ companyId }: { companyId: string }) {
   const canSchedule = usePermission("teamSchedule");
   const canPay = usePermission("payroll");
-  const canFinance = usePermission("finance");
+  const canFinance = useCompany()?.role.isAdmin;
   const links = [
     { visible: canSchedule, href: "team-schedule/setup", label: "Shifts, leave & holidays" },
     { visible: canPay, href: "payroll/setup", label: "Salary templates" },

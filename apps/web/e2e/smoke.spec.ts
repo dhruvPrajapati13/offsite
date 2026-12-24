@@ -31,6 +31,7 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Riverside Apartments", exact: true })).toBeVisible();
   await expect(page.getByText("₹2,50,00,000")).toBeVisible();
+  await expect(page.getByRole("link", { name: "BOQ", exact: true })).toBeVisible();
   await shot(page, "03-project-overview");
 
   // A second project the member must not see
@@ -52,13 +53,13 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await expect(page.getByRole("button", { name: "site-plan.txt" })).toBeVisible();
   await shot(page, "05-files");
 
-  // Add a Site Engineer with access to Riverside only
+  // Add a Supervisor with access to Riverside only
   await page.getByRole("link", { name: "Settings" }).first().click();
   await page.getByRole("link", { name: "Team & access" }).click();
   await page.getByRole("button", { name: "Add member" }).click();
   await page.getByLabel("Full name").fill("Smoke Engineer");
   await page.getByLabel("Email").fill(memberEmail);
-  await page.getByLabel("Role").selectOption({ label: "Site Engineer" });
+  await page.getByLabel("Role").selectOption({ label: "Supervisor" });
   await page.getByLabel("Riverside Apartments").check();
   await shot(page, "06-add-member");
   await page.getByRole("button", { name: "Add member" }).last().click();
@@ -70,7 +71,7 @@ test("sign up, create a project, upload a file, add a limited member who sees on
 
   await page.getByRole("link", { name: "Roles & permissions" }).click();
   await expect(page.getByText("Admins always have full access")).toBeVisible();
-  await page.getByRole("button", { name: /^Site Engineer/ }).click();
+  await page.getByRole("button", { name: /^Supervisor/ }).click();
   await expect(page.getByRole("checkbox", { name: "Project: View" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Settings: View" })).not.toBeChecked();
   await shot(page, "08-roles");
@@ -97,7 +98,24 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await shot(m, "09-member-projects");
 
   const url = new URL(m.url());
-  await m.goto(url.pathname.replace("/projects", "/settings/team"));
-  await expect(m.getByText("You don't have access to this")).toBeVisible();
+  const restricted = /^(Dashboard|Approvals|Finance)$/;
+  await expect(m.getByRole("link", { name: restricted })).toHaveCount(0);
+  await m.getByRole("button", { name: "Jump to a page or project" }).click();
+  await expect(m.getByRole("dialog").getByText(restricted)).toHaveCount(0);
+  await m.keyboard.press("Escape");
+
+  await m.getByRole("link", { name: "Riverside Apartments" }).click();
+  await expect(m.getByRole("link", { name: "Design", exact: true })).toBeVisible();
+  await expect(m.getByRole("link", { name: "BOQ" })).toHaveCount(0);
+  await m.setViewportSize({ width: 390, height: 844 });
+  await expect(m.getByLabel("Project section", { exact: true })).toBeVisible();
+  await expect(m.locator('option[value="boq"]')).toHaveCount(0);
+  await expect(m.getByRole("navigation", { name: "Shortcuts" }).getByRole("link", { name: restricted })).toHaveCount(0);
+  await m.goto(m.url().replace(/\/dashboard$/, "/boq"));
+  await expect(m.getByText("404", { exact: true })).toBeVisible();
+  for (const path of ["settings/team", "dashboard", "approvals", "finance", "finance/my-petty-cash", "finance/accounts"]) {
+    await m.goto(url.pathname.replace("/projects", `/${path}`));
+    await expect(m.getByText("You don't have access to this")).toBeVisible();
+  }
   await ctx.close();
 });

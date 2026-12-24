@@ -22,13 +22,13 @@ test("approval rule, payment request paid from an account, no self-service leave
   // Sidebar links; "Approvals" also carries its waiting count in its name.
   const go = (name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
 
-  // Settings › Multi-level approval: payment requests need the Project Manager role.
+  // Settings › Multi-level approval: payment requests need an Admin.
   await go("Settings");
   await page.getByRole("link", { name: "Multi-level approval" }).click();
   await page.getByRole("button", { name: "Add rule" }).nth(1).click();
-  await page.getByLabel("Level 1 approver").selectOption({ label: "Project Manager" });
+  await expect(page.getByText("Only Admins can approve payment requests.")).toBeVisible();
   await page.getByRole("button", { name: "Add rule", exact: true }).last().click();
-  await expect(page.getByText("L1 Project Manager")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Finance › Accounts: an account to pay from.
   await go("Finance");
@@ -40,7 +40,7 @@ test("approval rule, payment request paid from an account, no self-service leave
   await accountForm.getByRole("button", { name: /Add account|Save/ }).click();
   await expect(page.getByText("₹5,00,000.00").first()).toBeVisible();
 
-  // Payment request → waits for the Project Manager level → admin approves from Approvals → paid.
+  // Payment request → waits for an Admin → admin approves from Approvals → paid.
   await page.getByRole("link", { name: "Payment requests", exact: true }).click();
   await page.getByRole("button", { name: "New request" }).first().click();
   const requestForm = page.getByRole("dialog", { name: "New payment request" });
@@ -48,7 +48,7 @@ test("approval rule, payment request paid from an account, no self-service leave
   await requestForm.getByLabel("Amount (₹)").fill("25000");
   await requestForm.getByLabel("What is it for?").fill("Shuttering plywood advance");
   await requestForm.getByRole("button", { name: /Send|Raise|Submit|Save/ }).click();
-  await expect(page.getByText("Awaiting Project Manager").first()).toBeVisible();
+  await expect(page.getByText("Awaiting Admin").first()).toBeVisible();
   await page.keyboard.press("Escape"); // saving opens the request's detail drawer
 
   await go("Approvals");

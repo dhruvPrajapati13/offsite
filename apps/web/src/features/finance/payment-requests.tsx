@@ -60,6 +60,7 @@ export function PaymentRequestFormDrawer(props: { open: boolean; onClose: () => 
 
 function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   const companyId = useCompanyId();
+  const isAdmin = useCompany()?.role.isAdmin;
   const invalidate = useInvalidateFinance();
   const projects = useProjectOptions();
   const parties = useParties();
@@ -129,7 +130,7 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
         <Field label="Project" error={errors.projectId?.message} className="col-span-2">
           {(p) => (
             <Select {...p} {...r("projectId", { onChange: () => setFiles([]) })}>
-              <option value="">Company (office)</option>
+              {isAdmin && <option value="">Company (office)</option>}
               {projects.data?.map((pr) => (
                 <option key={pr.id} value={pr.id}>
                   {pr.name}

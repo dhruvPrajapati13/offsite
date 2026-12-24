@@ -97,18 +97,9 @@ describe('Dashboards (e2e)', () => {
     await as(owner.token).get(`${c}/dashboard?from=2026-05-01&to=2026-04-01`).expect(400);
   });
 
-  it('gives a site engineer no money, payroll or company-wide numbers, and only their projects', async () => {
-    const res = await as(engineer.token).get(`${c}/dashboard`).expect(200);
-    expect(res.body.money).toBeNull();
-    expect(res.body.salaryByStaffType).toBeNull();
-    expect(res.body.kpis).toMatchObject({ cashAndBank: null, receivables: null, payables: null, netCash: null, payrollDue: null });
-    expect(res.body.projects.map((p: { id: string }) => p.id)).toEqual([projectA]);
-    expect(res.body.projects[0]).toMatchObject({ expense: null, moneyIn: null });
-    // The engineer's own expense on project B doesn't exist; nothing from project B leaks into the feed.
-    expect(JSON.stringify(res.body.activity)).not.toContain('7,777');
-    // Asking for a project they can't open shows nothing.
-    const other = await as(engineer.token).get(`${c}/dashboard?projectId=${projectB}`).expect(200);
-    expect(other.body.projects).toEqual([]);
+  it('reserves the company dashboard for admins even with a project filter', async () => {
+    await as(engineer.token).get(`${c}/dashboard`).expect(403);
+    await as(pm.token).get(`${c}/dashboard?projectId=${projectA}`).expect(403);
   });
 
   it("refuses roles without dashboard access and other companies' members", async () => {
@@ -146,10 +137,10 @@ describe('Dashboards (e2e)', () => {
     expect(o.labour.days).toHaveLength(30);
   });
 
-  it('hides the financial block from a site engineer', async () => {
+  it('hides the financial block from a supervisor', async () => {
     const res = await as(engineer.token).get(`${c}/projects/${projectA}/dashboard`).expect(200);
     expect(res.body.financial).toBeNull();
     expect(res.body.operational.tasks.total).toBe(2);
-    expect(res.body.operational.staffToday).not.toBeNull(); // site engineers can view Team Schedule
+    expect(res.body.operational.staffToday).not.toBeNull(); // supervisors can view Team Schedule
   });
 });

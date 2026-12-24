@@ -182,7 +182,7 @@ describe('Payroll (e2e)', () => {
       const engineerItem = submitted.body.items.find((i: { memberId: string }) => i.memberId === people.site_engineer.memberId);
       await as(people.site_engineer.token).get(`${c}/payroll/items/${engineerItem.id}`).expect(404);
 
-      const [req] = (await as(people.hr.token).get(`${c}/approvals`).expect(200)).body;
+      const req = (await as(people.hr.token).get(`${c}/approvals/for/payroll_run/${runId}`).expect(200)).body;
       expect(req.docType).toBe('payroll_run');
       await as(people.hr.token).post(`${c}/approvals/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
       expect((await as(people.accountant.token).get(`${c}/payroll/runs/${runId}`).expect(200)).body.status).toBe('approved');

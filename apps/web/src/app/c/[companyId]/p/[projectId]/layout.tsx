@@ -8,7 +8,7 @@ import {
   MapPin, Package, PencilRuler, Pin, Receipt, Settings,
 } from "lucide-react";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@offsite/shared";
-import { usePermission } from "@/lib/company";
+import { useCompany, usePermission } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
@@ -16,7 +16,7 @@ import { RequirePermission } from "@/components/common/guard";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
 import { statusTone } from "@/features/projects/status";
 import { ProjectIllustration } from "@/features/projects/project-illustration";
-import { PROJECT_TABS } from "@/features/projects/tabs";
+import { projectTabs } from "@/features/projects/tabs";
 
 const sectionIcons = {
   dashboard: LayoutDashboard,
@@ -44,6 +44,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const project = useProject(projectId);
+  const tabs = projectTabs(useCompany()?.role.key);
   const canEdit = usePermission("project", "edit");
   const setStatus = useProjectMutation(projectActions.setStatus);
   const pin = useProjectMutation(projectActions.pin);
@@ -114,10 +115,10 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
           value={section}
           onChange={(e) => router.push(`${base}/${e.target.value}`)}
         >
-          {PROJECT_TABS.map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}
+          {tabs.map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}
         </Select>
         <nav className="-mx-2 -mb-px mt-5 hidden gap-1 overflow-x-auto @min-[51rem]:flex" aria-label="Project sections">
-          {PROJECT_TABS.map((t) => {
+          {tabs.map((t) => {
             const href = `${base}/${t.slug}`;
             const active = section === t.slug;
             const Icon = sectionIcons[t.slug];

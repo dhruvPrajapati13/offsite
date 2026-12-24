@@ -37,6 +37,7 @@ export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   private allowed(member: MemberContext, def: ReportDef) {
+    if (def.adminOnly && !member.isAdmin) return false;
     return def.needs.every((n) => hasPermission(member, n.module, n.action));
   }
 
@@ -94,7 +95,7 @@ export class ReportsService {
       txScope: {
         companyId: member.companyId,
         ...POSTED,
-        ...(q.projectId ? { projectId: q.projectId } : { OR: [{ projectId: null }, { projectId: { in: projectIds } }] }),
+        OR: [...(member.isAdmin && !q.projectId ? [{ projectId: null }] : []), { projectId: { in: projectIds } }],
       },
       dateWhere: { gte: new Date(`${q.from}T00:00:00Z`), lte: new Date(`${q.to}T00:00:00Z`) },
     });

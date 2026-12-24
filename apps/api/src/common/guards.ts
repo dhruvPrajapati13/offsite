@@ -20,7 +20,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * 1. verifies the Bearer access token (unless the route is @Public),
  * 2. when the route has :companyId, loads the user's active membership in that company
  *    (404 when there is none, so other companies' ids are not revealed),
- * 3. checks @RequirePermission against the member's role.
+ * 3. checks @RequireAdmin or @RequirePermission against the member's role.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -71,7 +71,7 @@ export class AuthGuard implements CanActivate {
     if (required) {
       const m = req.member;
       if (!m) throw new ForbiddenException('No company selected');
-      if (!m.isAdmin && !can(m.permissions, required.module, required.action)) {
+      if (!m.isAdmin && (required === 'admin' || !can(m.permissions, required.module, required.action))) {
         throw new ForbiddenException("Your role doesn't allow this action");
       }
     }

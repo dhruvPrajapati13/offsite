@@ -19,7 +19,7 @@ import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { formatInr } from '../common/money.js';
 import { memberNames } from '../common/names.js';
-import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, hasPermission, projectAccessWhere, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { NotificationsService } from '../approvals/notifications.service.js';
@@ -37,6 +37,7 @@ type Row = Prisma.PaymentRequestGetPayload<{ include: typeof INCLUDE }>;
  * expense when there's no party, or it's "Others") from the chosen account.
  */
 @Controller('companies/:companyId/finance/payment-requests')
+@RequireAdmin()
 export class PaymentRequestsController implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
@@ -92,7 +93,6 @@ export class PaymentRequestsController implements OnModuleInit {
   }
 
   @Get()
-  @RequirePermission('finance', 'create')
   async list(@CurrentMember() member: MemberContext, @Query({ schema: paymentRequestQuerySchema }) q: z.output<typeof paymentRequestQuerySchema>) {
     const rows = await this.prisma.paymentRequest.findMany({
       where: {
@@ -116,7 +116,6 @@ export class PaymentRequestsController implements OnModuleInit {
   }
 
   @Get(':requestId')
-  @RequirePermission('finance', 'create')
   async detail(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string) {
     const row = await this.find(member, requestId);
     const [dto] = await this.toDtos([row]);
@@ -127,6 +126,9 @@ export class PaymentRequestsController implements OnModuleInit {
   @Post()
   @RequirePermission('finance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: paymentRequestSchema }) body: z.output<typeof paymentRequestSchema>) {
+    if (!member.isAdmin && (!body.projectId || !hasPermission(member, 'project', 'view'))) {
+      throw new ForbiddenException('Payment requests must be raised from an accessible project');
+    }
     if (body.projectId) await getAccessibleProject(this.prisma, member, body.projectId);
     await this.assertRefs(member, body.partyId, body.costCodeId);
     if (body.billId) {
@@ -161,7 +163,6 @@ export class PaymentRequestsController implements OnModuleInit {
 
   /** Records the payment from an account; the request must be approved. */
   @Post(':requestId/pay')
-  @RequirePermission('finance', 'edit')
   @HttpCode(200)
   async pay(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string, @Body({ schema: markPaidSchema }) body: z.output<typeof markPaidSchema>) {
     const req = await this.find(member, requestId);
@@ -210,7 +211,6 @@ export class PaymentRequestsController implements OnModuleInit {
 
   /** The requester may withdraw a request that isn't paid; finance "delete" may remove any unpaid one. */
   @Delete(':requestId')
-  @RequirePermission('finance', 'create')
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('requestId', uuid) requestId: string) {
     const req = await this.find(member, requestId);

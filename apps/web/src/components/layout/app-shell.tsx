@@ -22,7 +22,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const mobileOpen = openedOn === pathname;
-  const approvals = useApprovalCount();
+  const approvals = useApprovalCount(company.role.isAdmin);
   const setMobileOpen = (open: boolean) => setOpenedOn(open ? pathname : null);
 
   const base = `/c/${company.id}`;
@@ -30,7 +30,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
     pathname.startsWith(`${base}/${slug}`) || (slug === "projects" && pathname.startsWith(`${base}/p/`));
   const shortcuts = NAV_ITEMS
     .filter((item) => ["dashboard", "projects", "approvals", "team-schedule"].includes(item.href))
-    .filter((item) => allowed(company, item.module, item.alsoFor));
+    .filter((item) => allowed(company, item.module));
 
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -69,7 +69,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
         <CompanySwitcher company={company} />
         <nav className="flex-1 overflow-y-auto px-3 pt-2 pb-4" aria-label="Main">
           {NAV.map((section, i) => {
-            const items = section.items.filter((it) => allowed(company, it.module, it.alsoFor));
+            const items = section.items.filter((it) => allowed(company, it.module));
             if (!items.length) return null;
             return (
               <div key={i} className={i ? "mt-6" : "mt-2"}>

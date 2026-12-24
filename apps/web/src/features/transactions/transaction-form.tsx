@@ -44,7 +44,7 @@ import { useMasters } from "@/features/settings/api";
 import { OTHER_PARTY, pickable, useInvalidateParties, useParties, useTeamWithoutParty } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useAccountOptions, useMyPettyCash, useProjectOptions } from "@/features/finance/api";
+import { useAccountOptions, usePettyCashOptions, useProjectOptions } from "@/features/finance/api";
 import { ProjectPickerDialog } from "@/features/finance/project-picker";
 import { useProject } from "@/features/projects/api";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
@@ -260,12 +260,12 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   // Finance viewers pick anyone's; others (e.g. a site supervisor) only their own, linked by mobile number.
   const canViewFinance = usePermission("finance", "view");
   const canSpendPetty = PETTY_CASH_SPEND_TYPES.includes(type);
-  const mine = useMyPettyCash(canSpendPetty && !canViewFinance);
+  const mine = usePettyCashOptions(canSpendPetty && !canViewFinance);
   const holders = useMemo(() => {
     if (!canSpendPetty) return [];
     const list = canViewFinance
       ? pickable(parties.data, transaction?.chargedTo?.id, prefill?.chargedToPartyId).filter((p) => STAFF_PARTY_TYPES.includes(p.type)).map((p) => ({ id: p.id, name: p.name }))
-      : (mine.data?.accounts ?? []).map((a) => ({ id: a.party.id, name: `${a.party.name} · ${formatINR(a.pettyCash)} with you` }));
+      : (mine.data ?? []).map((a) => ({ id: a.id, name: `${a.name} · ${formatINR(a.pettyCash)} with you` }));
     // Keep the current holder listed when editing, even if it isn't offered any more.
     if (transaction?.chargedTo && !list.some((h) => h.id === transaction.chargedTo!.id)) list.unshift({ id: transaction.chargedTo.id, name: transaction.chargedTo.name });
     return list;

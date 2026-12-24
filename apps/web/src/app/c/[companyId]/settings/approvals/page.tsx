@@ -32,8 +32,8 @@ interface Rule {
 }
 
 const DOC_HINTS: Record<ApprovalDocType, string> = {
-  transaction: "Payments in and out, purchase bills, expenses and sales invoices entered on projects or in Finance.",
-  payment_request: "Requests for money raised by site teams.",
+  transaction: "These levels apply to project entries. Only Admins review office entries.",
+  payment_request: "Only Admins can review payment requests.",
   leave_request: "Leave applied for by staff.",
   payroll_run: "A month's payroll before it can be paid.",
   material_request: "Materials requested by site teams. Without a rule, anyone with Project approve permission decides.",
@@ -94,12 +94,12 @@ export default function ApprovalRulesPage() {
                       <p className="flex items-center gap-2 text-sm font-medium">
                         {r.name}
                         {!r.active && <Badge tone="neutral">Off</Badge>}
-                        {r.allowSkip && <Badge tone="blue">Higher levels may skip</Badge>}
+                        {r.docType !== "payment_request" && r.allowSkip && <Badge tone="blue">Higher levels may skip</Badge>}
                       </p>
                       {AMOUNT_DOC_TYPES.includes(r.docType) && <p className="text-xs text-muted">{range(r)}</p>}
                     </div>
                     <ol className="flex flex-wrap items-center gap-1.5 text-xs">
-                      {r.levels.map((l, i) => (
+                      {r.docType === "payment_request" ? <li>Admin</li> : r.levels.map((l, i) => (
                         <li key={l.level} className="flex items-center gap-1.5">
                           {i > 0 && <span className="text-muted">→</span>}
                           <span className="rounded-md bg-surface px-2 py-1">
@@ -165,6 +165,8 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const adminOnly = docType === "payment_request";
+  const adminRole = roles.data?.find((r) => r.isAdmin);
   const usesAmount = AMOUNT_DOC_TYPES.includes(docType);
 
   const move = (i: number, by: number) =>
@@ -181,8 +183,8 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
       minAmount: usesAmount ? minAmount : null,
       maxAmount: usesAmount ? maxAmount : null,
       active,
-      allowSkip,
-      levels: levels.map((l) => {
+      allowSkip: !adminOnly && allowSkip,
+      levels: adminOnly ? [{ roleId: adminRole?.id }] : levels.map((l) => {
         const [kind, id] = l.value.split(":");
         return kind === "role" ? { roleId: id } : kind === "member" ? { memberId: id } : {};
       }),
@@ -222,7 +224,7 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={saving}>
+          <Button onClick={save} loading={saving} disabled={adminOnly && !adminRole}>
             {rule ? "Save changes" : "Add rule"}
           </Button>
         </>
@@ -243,7 +245,7 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
           </div>
         )}
 
-        <div>
+        {adminOnly ? <p className="text-sm">Only Admins can approve payment requests.</p> : <div>
           <p className="mb-2 text-[13px] font-medium">Approvers, in order</p>
           <ol className="space-y-2">
             {levels.map((l, i) => (
@@ -297,15 +299,15 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
               <Plus className="h-3.5 w-3.5" /> Add level
             </Button>
           )}
-        </div>
+        </div>}
 
         <div className="space-y-3 border-t border-line pt-4">
-          <Checkbox
+          {!adminOnly && <Checkbox
             label="Higher levels may approve first"
             description="An approver at a later level can approve without waiting for the earlier levels, skipping them."
             checked={allowSkip}
             onChange={(e) => setAllowSkip(e.target.checked)}
-          />
+          />}
           <Checkbox label="Rule is on" description="Turn off to stop using this rule without deleting it." checked={active} onChange={(e) => setActive(e.target.checked)} />
         </div>
       </div>

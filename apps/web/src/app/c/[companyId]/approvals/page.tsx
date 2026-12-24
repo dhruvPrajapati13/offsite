@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, ChevronDown, Inbox, Stamp } from "lucide-react";
 import { APPROVAL_DOC_LABELS, type ApprovalRequestView } from "@offsite/shared";
-import { usePermission } from "@/lib/company";
+import { RequireAdmin } from "@/components/common/guard";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
@@ -21,16 +21,18 @@ const OPEN_LABEL: Record<ApprovalRequestView["docType"], string> = {
   material_request: "Open the material requests",
 };
 
-/** Approvals inbox: what's waiting for me, what I've asked for, and (for Settings editors) everything. */
 export default function ApprovalsPage() {
-  const canSeeAll = usePermission("settings", "edit");
+  return <RequireAdmin><ApprovalsInbox /></RequireAdmin>;
+}
+
+function ApprovalsInbox() {
   const [view, setView] = useState<View>("inbox");
   const [status, setStatus] = useState("");
   const list = useApprovals(view, view === "inbox" ? undefined : status || undefined);
   const tabs: [View, string][] = [
     ["inbox", "Waiting for me"],
     ["mine", "Raised by me"],
-    ...(canSeeAll ? ([["all", "All requests"]] as [View, string][]) : []),
+    ["all", "All requests"],
   ];
 
   return (

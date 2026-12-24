@@ -22,7 +22,7 @@ import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Card, EmptyState, ErrorState, PageHeader, ProgressBar, Spinner } from "@/components/ui/misc";
-import { RequirePermission } from "@/components/common/guard";
+import { RequireAdmin } from "@/components/common/guard";
 import { ChartCard, ColumnChart, LineChart, SegmentedBar, SERIES } from "@/components/charts/charts";
 import { useMasters } from "@/features/settings/api";
 import { useProjects } from "@/features/projects/api";
@@ -30,9 +30,9 @@ import { presetRange, RANGE_PRESETS, shortDay, useCompanyDashboard, type RangePr
 
 export default function DashboardPage() {
   return (
-    <RequirePermission module="dashboard">
+    <RequireAdmin>
       <Dashboard />
-    </RequirePermission>
+    </RequireAdmin>
   );
 }
 

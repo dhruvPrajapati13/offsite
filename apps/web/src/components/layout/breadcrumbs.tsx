@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { useProject } from "@/features/projects/api";
-import { PROJECT_TABS } from "@/features/projects/tabs";
+import { useCompany } from "@/lib/company";
+import { projectTabs } from "@/features/projects/tabs";
 import { segmentLabel } from "./nav";
 
 interface Crumb {
@@ -15,6 +16,7 @@ interface Crumb {
 /** Where you are: section › project › tab. The last crumb is the current page. */
 export function Breadcrumbs({ companyId }: { companyId: string }) {
   const pathname = usePathname();
+  const tabs = projectTabs(useCompany()?.role.key);
   const base = `/c/${companyId}`;
   const segs = pathname.startsWith(base) ? pathname.slice(base.length).split("/").filter(Boolean) : [];
   const projectId = segs[0] === "p" ? segs[1] : undefined;
@@ -23,7 +25,7 @@ export function Breadcrumbs({ companyId }: { companyId: string }) {
   if (projectId) {
     crumbs.push({ label: "Projects", href: `${base}/projects` });
     crumbs.push({ label: "", href: `${base}/p/${projectId}/dashboard` });
-    const tab = PROJECT_TABS.find((t) => t.slug === segs[2]);
+    const tab = tabs.find((t) => t.slug === segs[2]);
     if (tab) crumbs.push({ label: tab.label });
   } else {
     segs.forEach((seg, i) => {

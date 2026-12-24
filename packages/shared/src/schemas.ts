@@ -53,7 +53,11 @@ export const permissionMatrixSchema = z.partialRecord(z.enum(MODULES), z.array(z
 
 export const roleSchema = z.object({
   name: trimmed(60).min(2, 'Enter a role name'),
-  permissions: permissionMatrixSchema,
+  permissions: permissionMatrixSchema.transform((permissions) => {
+    // Company Dashboard access is fixed by Admin membership.
+    delete permissions.dashboard;
+    return permissions;
+  }),
 });
 export type RoleInput = z.input<typeof roleSchema>;
 

@@ -40,8 +40,6 @@ export default function RolesPage() {
 
   const toggle = (m: ModuleKey, a: ActionKey, on: boolean) => {
     const current = draft;
-    // "View" shows the section in the menu; other actions can be granted without it
-    // (e.g. a Site Engineer records site expenses without seeing the Finance section).
     const list = new Set(current[m] ?? []);
     if (on) list.add(a);
     else list.delete(a);
@@ -131,7 +129,7 @@ export default function RolesPage() {
               </tr>
             </thead>
             <tbody>
-              {MODULES.map((m) => (
+              {MODULES.filter((m) => m !== "dashboard" || selected.isAdmin).map((m) => (
                 <tr key={m} className="border-b border-line last:border-0">
                   <td className="px-5 py-3 font-medium">{MODULE_LABELS[m]}</td>
                   {ACTIONS.map((a) => {
@@ -159,8 +157,7 @@ export default function RolesPage() {
         </div>
         {!selected.isAdmin && (
           <p className="border-t border-line px-5 py-3 text-xs text-muted">
-            <strong className="font-medium text-text">View</strong> shows the section in the menu. Other actions can be given without it,
-            for example letting site staff record expenses without seeing Finance.
+            Only Admins can open Dashboard, Approvals and Finance. Project finance permissions control project transactions and related reports.
           </p>
         )}
         {selected.isAdmin && (
@@ -224,7 +221,7 @@ function NewRoleDialog({ open, onClose, onCreated }: { open: boolean; onClose: (
           try {
             const role = await api<RoleRow>(`/companies/${companyId}/roles`, {
               method: "POST",
-              body: { name, permissions: { dashboard: ["view"], project: ["view"] } },
+              body: { name, permissions: { project: ["view"] } },
             });
             toast.success("Role created. Now choose what it can do.");
             onCreated(role.id);
