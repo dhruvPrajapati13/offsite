@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import type { ProjectCommercial } from './boq.js';
+import type { TaskCounts } from './planning.js';
 
 const optionalUuid = z
   .union([z.uuid(), z.literal('')])
@@ -117,7 +118,7 @@ export interface ProjectDashboard {
   commercial: ProjectCommercial | null;
   operational: {
     progress: { months: string[]; values: number[] };
-    tasks: { total: number; completed: number; inProgress: number; delayed: number; notStarted: number };
+    tasks: TaskCounts;
     delayedTasks: { id: string; name: string; endDate: string; delayDays: number; progress: number }[];
     labour: { days: string[]; present: number[]; workers: number };
     /** Team Schedule viewers only. */

@@ -13,13 +13,13 @@ const REFERENCES: Record<string, 'party' | 'project' | 'account' | 'role' | 'cos
   projectId: 'project', toProjectId: 'project', fromProjectId: 'project',
   accountId: 'account', fromAccountId: 'account', toAccountId: 'account',
   roleId: 'role', costCodeId: 'costCode', materialId: 'material', categoryId: 'materialCategory',
-  branchId: 'branch', departmentId: 'department', parentId: 'task', dependsOnId: 'task',
+  branchId: 'branch', departmentId: 'department', parentId: 'task', dependsOnId: 'task', taskId: 'task',
   groupId: 'costCode',
   equipmentId: 'equipment', fuelMaterialId: 'material',
   assigneeId: 'member', memberId: 'member', approverId: 'member',
 };
 /** Say nothing to a reader. */
-const HIDDEN = new Set(['deletedAt', 'attachmentIds', 'aadhaarFileIds', 'panFileIds', 'settlements', 'sort', 'items', 'lines', 'extras', 'permissions', 'entries', 'levels', 'transactionId', 'logoFileId', 'signatureFileId', 'stampFileId', 'decidedById', 'approvedById', 'boqId', 'boqItemId', 'milestoneIds', 'invoiceId', 'agreedById', 'rows', 'workOrderId', 'workItemId', 'requestLineId', 'orderLineId', 'billId', 'itemId', 'orderId']);
+const HIDDEN = new Set(['deletedAt', 'attachmentIds', 'aadhaarFileIds', 'panFileIds', 'settlements', 'sort', 'items', 'lines', 'extras', 'permissions', 'entries', 'levels', 'transactionId', 'logoFileId', 'signatureFileId', 'stampFileId', 'decidedById', 'approvedById', 'boqId', 'boqItemId', 'milestoneIds', 'invoiceId', 'agreedById', 'rows', 'workOrderId', 'workItemId', 'requestLineId', 'orderLineId', 'billId', 'itemId', 'orderId', 'dependencies', 'resources', 'repeat', 'seriesId', 'typeId', 'completedById']);
 
 /** Names for every id that appears in the entries. */
 export async function referenceNames(prisma: PrismaService, rows: Row[]) {

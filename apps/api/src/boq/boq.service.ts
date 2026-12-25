@@ -72,7 +72,7 @@ export class BoqService {
     const [tasks, billed] = await Promise.all([
       this.prisma.task.findMany({
         where: { projectId: { in: [...new Set(rows.map((r) => r.projectId))] }, deletedAt: null },
-        select: { id: true, parentId: true, startDate: true, endDate: true, plannedQty: true, doneQty: true },
+        select: { id: true, parentId: true, startDate: true, endDate: true, plannedQty: true, doneQty: true, status: true },
       }),
       this.prisma.transactionItem.findMany({
         where: {

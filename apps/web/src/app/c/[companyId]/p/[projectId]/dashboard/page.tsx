@@ -294,14 +294,14 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
             [
               ["Total", t.total],
               ["Completed", t.completed],
-              ["In progress", t.inProgress],
-              ["Delayed", t.delayed],
+              ["Ongoing", t.ongoing],
+              ["Late", t.delayed],
               ["Not started", t.notStarted],
             ] as const
           ).map(([label, n]) => (
             <div key={label} className="rounded-lg bg-surface px-3 py-2">
               <dt className="text-xs text-muted">{label}</dt>
-              <dd className={cn("num text-lg font-semibold", label === "Delayed" && n > 0 && "text-red-700")}>{n}</dd>
+              <dd className={cn("num text-lg font-semibold", label === "Late" && n > 0 && "text-red-700")}>{n}</dd>
             </div>
           ))}
         </dl>

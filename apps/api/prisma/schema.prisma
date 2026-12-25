@@ -113,6 +113,7 @@ model Company {
   members         CompanyMember[]
   roles           Role[]
   branches        Branch[]
+  todoTypes       TodoType[]
   departments     Department[]
   projects        Project[]
   costCodes       CostCode[]
@@ -170,6 +171,7 @@ model CompanyMember {
   projectMembers  ProjectMember[]
   pins            ProjectPin[]
   assignedTasks   Task[]            @relation("TaskAssignee")
+  assignedTodos   Todo[]            @relation("TodoAssignee")
   branch          Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
   salaryTemplate  SalaryTemplate?   @relation(fields: [salaryTemplateId], references: [id], onDelete: SetNull)
   staffAttendance StaffAttendance[]
@@ -329,6 +331,8 @@ model Project {
   parties           ProjectParty[]
   transactions      Transaction[]
   tasks             Task[]
+  taskBaselines     TaskBaseline[]
+  todos             Todo[]
   workers           ProjectWorker[]
   attendance        Attendance[]
   drawings          Drawing[]
@@ -680,36 +684,238 @@ model BillSettlement {
  * Progress of a task = doneQty / plannedQty; unit "%" with plannedQty 100 means progress in percent.
  */
 model Task {
-  id          String    @id @default(uuid()) @db.Uuid
+  id          String     @id @default(uuid()) @db.Uuid
   /// Goes up with every edit; an edit sent with an older number is refused.
-  version     Int       @default(1)
-  companyId   String    @db.Uuid
-  projectId   String    @db.Uuid
-  parentId    String?   @db.Uuid
+  version     Int        @default(1)
+  companyId   String     @db.Uuid
+  projectId   String     @db.Uuid
+  parentId    String?    @db.Uuid
   name        String
-  startDate   DateTime  @db.Date
-  endDate     DateTime  @db.Date
-  unit        String    @default("%")
-  plannedQty  Decimal   @default(100) @db.Decimal(14, 3)
-  doneQty     Decimal   @default(0) @db.Decimal(14, 3)
-  assigneeId  String?   @db.Uuid
-  dependsOnId String?   @db.Uuid
-  sort        Int       @default(0)
-  createdById String?   @db.Uuid
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  startDate   DateTime   @db.Date
+  endDate     DateTime   @db.Date
+  unit        String     @default("%")
+  plannedQty  Decimal    @default(100) @db.Decimal(14, 3)
+  doneQty     Decimal    @default(0) @db.Decimal(14, 3)
+  assigneeId  String?    @db.Uuid
+  /// Set by hand. A group's status comes from its tasks.
+  status      TaskStatus @default(not_started)
+  actualStart DateTime?  @db.Date
+  actualEnd   DateTime?  @db.Date
+  /// The single link used before TaskDependency; copied there and no longer read.
+  dependsOnId String?    @db.Uuid
+  sort        Int        @default(0)
+  createdById String?    @db.Uuid
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
   deletedAt   DateTime?
 
-  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  parent     Task?          @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
-  children   Task[]         @relation("TaskTree")
-  dependsOn  Task?          @relation("TaskDependency", fields: [dependsOnId], references: [id], onDelete: SetNull)
-  dependents Task[]         @relation("TaskDependency")
-  assignee   CompanyMember? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  project    Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent     Task?              @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children   Task[]             @relation("TaskTree")
+  waitsFor   TaskDependency[]   @relation("TaskWaits")
+  waitedOnBy TaskDependency[]   @relation("TaskWaitedOn")
+  assignee   CompanyMember?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   progress   TaskProgress[]
   boqItems   TaskBoqItem[]
+  resources  TaskResource[]
+  delays     TaskDelay[]
+  baselines  TaskBaselineItem[]
+  attendance Attendance[]
+  todos      Todo[]
 
   @@index([companyId, projectId])
+}
+
+enum TaskStatus {
+  not_started
+  ongoing
+  on_hold
+  needs_revision
+  cancelled
+  completed
+}
+
+enum TaskLinkType {
+  /// Starts after the other finishes.
+  fs
+  /// Starts after the other starts.
+  ss
+}
+
+model TaskDependency {
+  id          String       @id @default(uuid()) @db.Uuid
+  /// The task that waits.
+  taskId      String       @db.Uuid
+  dependsOnId String       @db.Uuid
+  type        TaskLinkType @default(fs)
+  /// Working days to leave between them.
+  offsetDays  Int          @default(0)
+
+  task      Task @relation("TaskWaits", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("TaskWaitedOn", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnId])
+  @@index([dependsOnId])
+}
+
+/// Planned dates as they were on a day, to compare the schedule with.
+model TaskBaseline {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  projectId   String   @db.Uuid
+  name        String
+  /// The one delays are measured against. At most one per project.
+  isPrimary   Boolean  @default(true)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  project Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   TaskBaselineItem[]
+
+  @@index([projectId])
+}
+
+model TaskBaselineItem {
+  baselineId String   @db.Uuid
+  taskId     String   @db.Uuid
+  startDate  DateTime @db.Date
+  endDate    DateTime @db.Date
+
+  baseline TaskBaseline @relation(fields: [baselineId], references: [id], onDelete: Cascade)
+  task     Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([baselineId, taskId])
+  @@index([taskId])
+}
+
+enum TaskResourceKind {
+  material
+  labour
+}
+
+/// What a whole task is planned to use: material in its unit, labour in man-days.
+model TaskResource {
+  id         String           @id @default(uuid()) @db.Uuid
+  taskId     String           @db.Uuid
+  kind       TaskResourceKind
+  materialId String?          @db.Uuid
+  /// Labour: a trade; null for any worker.
+  trade      String?
+  quantity   Decimal          @db.Decimal(14, 3)
+  sort       Int              @default(0)
+
+  task     Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  material Material? @relation(fields: [materialId], references: [id])
+
+  @@index([taskId])
+}
+
+enum TaskDelayKind {
+  delay
+  at_risk
+}
+
+model TaskDelay {
+  id          String        @id @default(uuid()) @db.Uuid
+  taskId      String        @db.Uuid
+  kind        TaskDelayKind @default(delay)
+  category    String
+  date        DateTime      @db.Date
+  days        Int
+  reason      String
+  createdById String        @db.Uuid
+  createdAt   DateTime      @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, date])
+}
+
+// ---------------- To-dos ----------------
+
+enum Priority {
+  low
+  medium
+  high
+}
+
+enum TodoStatus {
+  open
+  done
+}
+
+model TodoType {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  todos   Todo[]
+
+  @@unique([companyId, name])
+}
+
+/// How a to-do repeats. The next one is made when its day comes and someone opens the list.
+model TodoSeries {
+  id        String    @id @default(uuid()) @db.Uuid
+  kind      String
+  days      Int[]
+  until     DateTime  @db.Date
+  /// Due date of the latest to-do made; later days are still to come.
+  lastDue   DateTime  @db.Date
+  stoppedAt DateTime?
+
+  todos Todo[]
+}
+
+model Todo {
+  id            String     @id @default(uuid()) @db.Uuid
+  version       Int        @default(1)
+  companyId     String     @db.Uuid
+  projectId     String     @db.Uuid
+  title         String
+  description   String?
+  assigneeId    String?    @db.Uuid
+  taskId        String?    @db.Uuid
+  typeId        String?    @db.Uuid
+  seriesId      String?    @db.Uuid
+  dueDate       DateTime?  @db.Date
+  /// "HH:MM"
+  dueTime       String?
+  priority      Priority   @default(medium)
+  /// Only the creator and the assignee can see it, not even an Admin.
+  isPrivate     Boolean    @default(false)
+  status        TodoStatus @default(open)
+  completedAt   DateTime?
+  completedById String?    @db.Uuid
+  createdById   String     @db.Uuid
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  deletedAt     DateTime?
+
+  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee CompanyMember? @relation("TodoAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  task     Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  type     TodoType?      @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  series   TodoSeries?    @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  comments TodoComment[]
+
+  @@unique([seriesId, dueDate])
+  @@index([companyId, projectId, status])
+  @@index([assigneeId, status])
+}
+
+model TodoComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  todoId    String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  todo Todo @relation(fields: [todoId], references: [id], onDelete: Cascade)
+
+  @@index([todoId])
 }
 
 model TaskProgress {
@@ -785,14 +991,18 @@ model Attendance {
   wage          Decimal          @db.Decimal(10, 2) // snapshot: day wage by status + overtime
   markedById    String?          @db.Uuid
   settlementId  String?          @db.Uuid // set once billed to the contractor (M3)
+  /// The task worked on, for its labour use.
+  taskId        String?          @db.Uuid
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   worker  Worker  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@unique([workerId, date])
   @@index([projectId, date])
+  @@index([taskId])
 }
 
 // ---------------- Design / drawings (M2) ----------------
@@ -1346,6 +1556,7 @@ model Material {
   projects     ProjectMaterial[]
   requestLines MaterialRequestLine[]
   entryLines   MaterialEntryLine[]
+  taskPlans    TaskResource[]
   orderLines   PurchaseOrderLine[]
   fuelFor      Equipment[]
 

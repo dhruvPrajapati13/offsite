@@ -7,6 +7,8 @@ import {
   MONEY_OUT_TYPES,
   costKind,
   partyDisplayName,
+  countTasks,
+  rollUpTasks,
   round2,
   TRANSACTION_TYPE_LABELS,
   type ActivityItem,
@@ -15,6 +17,7 @@ import {
   type ProjectDashboard,
   type TransactionKind,
 } from '@offsite/shared';
+import { treeTask } from '../tasks/tasks.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, isCompanyMoney, POSTED, formatInr } from '../common/money.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
@@ -205,16 +208,10 @@ export class DashboardService {
         : [],
       this.prisma.task.findMany({
         where: { projectId: { in: ids }, deletedAt: null },
-        select: { id: true, projectId: true, parentId: true, endDate: true, doneQty: true, plannedQty: true },
+        select: { id: true, projectId: true, parentId: true, startDate: true, endDate: true, doneQty: true, plannedQty: true, status: true, actualStart: true, actualEnd: true },
       }),
     ]);
-    const parents = new Set(tasks.map((t) => t.parentId).filter(Boolean));
-    const todayDate = dayDate(today);
-    const delayed = new Map<string, number>();
-    for (const t of tasks) {
-      if (parents.has(t.id)) continue;
-      if (t.endDate < todayDate && Number(t.doneQty) < Number(t.plannedQty)) delayed.set(t.projectId, (delayed.get(t.projectId) ?? 0) + 1);
-    }
+    const delayed = new Map(projects.map((p) => [p.id, countTasks(rollUpTasks(tasks.filter((t) => t.projectId === p.id).map(treeTask), today).values()).delayed]));
     return projects.map((p) => {
       const rows = money.filter((m) => m.projectId === p.id);
       const sum = (types: readonly string[], from = rows) => round2(from.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
@@ -533,21 +530,14 @@ export class DashboardService {
   private async projectOperational(project: { id: string; startDate: Date | null }, today: string, canTeam: boolean) {
     const todayDate = dayDate(today);
     const tasks = await this.prisma.task.findMany({ where: { projectId: project.id, deletedAt: null } });
-    const parents = new Set(tasks.map((t) => t.parentId).filter(Boolean));
-    const leaves = tasks.filter((t) => !parents.has(t.id));
-    const pct = (t: (typeof tasks)[number]) => Math.min(1, Number(t.doneQty) / Math.max(Number(t.plannedQty), 1e-9)) * 100;
-
-    // Task status counts with the Tasks tab's rules.
-    const counts = { total: leaves.length, completed: 0, inProgress: 0, delayed: 0, notStarted: 0 };
+    const rolled = rollUpTasks(tasks.map(treeTask), today);
+    // Cancelled tasks count for nothing in the progress.
+    const leaves = tasks.filter((t) => !rolled.get(t.id)!.isGroup && t.status !== 'cancelled');
+    const counts = countTasks(rolled.values());
     const delayedTasks: ProjectDashboard['operational']['delayedTasks'] = [];
     for (const t of leaves) {
-      const p = pct(t);
-      if (p >= 100) counts.completed++;
-      else if (t.endDate < todayDate) {
-        counts.delayed++;
-        delayedTasks.push({ id: t.id, name: t.name, endDate: isoDay(t.endDate), delayDays: Math.round((todayDate.getTime() - t.endDate.getTime()) / DAY), progress: round2(p) });
-      } else if (p > 0) counts.inProgress++;
-      else counts.notStarted++;
+      const r = rolled.get(t.id)!;
+      if (r.delayDays > 0) delayedTasks.push({ id: t.id, name: t.name, endDate: r.endDate, delayDays: r.delayDays, progress: r.progress });
     }
     delayedTasks.sort((a, b) => b.delayDays - a.delayDays);
 

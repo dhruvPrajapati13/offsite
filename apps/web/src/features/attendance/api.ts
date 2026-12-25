@@ -25,6 +25,8 @@ export interface AttendanceRow {
   status: AttendanceStatus | null;
   overtimeHours: number;
   wage: number;
+  /** The task worked on, for its labour use. */
+  task: { id: string; name: string } | null;
   markedElsewhere: { id: string; name: string } | null;
   /** On a labour contractor's bill, so it can't be changed until that bill is deleted. */
   billed: boolean;

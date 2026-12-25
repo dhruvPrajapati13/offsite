@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArrowLeft, CalendarCheck, ClipboardList, Files, Hammer, Handshake, HardHat, LayoutDashboard,
+  ArrowLeft, CalendarCheck, ClipboardList, Files, Hammer, Handshake, HardHat, ListTodo, LayoutDashboard,
   MapPin, Package, PencilRuler, Pin, Receipt, Settings, ShoppingCart, Truck,
 } from "lucide-react";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@offsite/shared";
@@ -25,6 +25,7 @@ const sectionIcons = {
   party: Handshake,
   transaction: Receipt,
   task: HardHat,
+  todo: ListTodo,
   attendance: CalendarCheck,
   material: Package,
   "purchase-orders": ShoppingCart,

@@ -239,11 +239,12 @@ export interface ProgressTask {
   endDate: Date;
   plannedQty: number;
   doneQty: number;
+  status?: string;
 }
 export const taskDuration = (t: { startDate: Date; endDate: Date }) => Math.max(1, daysBetween(t.startDate, t.endDate) + 1);
 export const taskFraction = (t: { plannedQty: number; doneQty: number }) => Math.min(1, Math.max(0, t.doneQty) / Math.max(t.plannedQty, 1e-9));
 
-/** Done fraction (0 to 1) of every task; a group is the duration-weighted average of the tasks under it. */
+/** Done fraction (0 to 1) of every task; a group is the duration-weighted average of the tasks under it, cancelled ones left out. */
 export function taskFractions(tasks: ProgressTask[]) {
   const children = new Map<string, ProgressTask[]>();
   for (const t of tasks) if (t.parentId) children.set(t.parentId, [...(children.get(t.parentId) ?? []), t]);
@@ -252,13 +253,16 @@ export function taskFractions(tasks: ProgressTask[]) {
     const known = memo.get(t.id);
     if (known) return known;
     const kids = (children.get(t.id) ?? []).map(visit);
-    const weight = kids.length ? kids.reduce((s, k) => s + k.weight, 0) : taskDuration(t);
+    // A cancelled task keeps its own fraction (the work done stands) but weighs nothing in its group.
+    const cancelled = !kids.length && t.status === 'cancelled';
+    const weight = kids.length ? kids.reduce((s, k) => s + k.weight, 0) : cancelled ? 0 : taskDuration(t);
     const done = kids.length ? kids.reduce((s, k) => s + k.done, 0) : weight * taskFraction(t);
     const r = { weight, done };
     memo.set(t.id, r);
     return r;
   };
-  return new Map(tasks.map((t) => { const r = visit(t); return [t.id, r.done / r.weight] as const; }));
+  const parents = new Set(children.keys());
+  return new Map(tasks.map((t) => { const r = visit(t); return [t.id, parents.has(t.id) ? (r.weight ? r.done / r.weight : 0) : taskFraction(t)] as const; }));
 }
 
 // ---------- Views returned by the API ----------

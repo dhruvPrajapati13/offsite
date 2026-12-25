@@ -117,6 +117,7 @@ describe('Dashboards (e2e)', () => {
     await as(owner.token).post(`${pA}/tasks`).send({ name: 'Columns', startDate: start, endDate: shift(start, 9), plannedQty: 100 }).expect(201);
     await as(owner.token).post(`${pA}/tasks/${t1}/progress`).send({ date: shift(start, 3), quantity: 50 }).expect(201);
     await as(owner.token).post(`${pA}/tasks/${t1}/progress`).send({ date: today(), quantity: 50 }).expect(201);
+    await as(owner.token).post(`${pA}/tasks/${t1}/status`).send({ status: 'completed', date: today() }).expect(200);
 
     const res = await as(pm.token).get(`${pA}/dashboard`).expect(200);
     const f = res.body.financial;

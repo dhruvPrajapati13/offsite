@@ -138,7 +138,7 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
 
   // ---------- Tasks (Green Valley) ----------
   let sort = 0;
-  const task = async (data: { name: string; parentId?: string; start: number; end: number; unit?: string; planned?: number; done?: number; assigneeId?: string; dependsOnId?: string }) =>
+  const task = async (data: { name: string; parentId?: string; start: number; end: number; unit?: string; planned?: number; done?: number; from?: number; to?: number; assigneeId?: string; dependsOnId?: string }) =>
     prisma.task.create({
       data: {
         companyId,
@@ -151,17 +151,19 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
         plannedQty: data.planned ?? 100,
         doneQty: data.done ?? 0,
         assigneeId: data.assigneeId ?? null,
-        dependsOnId: data.dependsOnId ?? null,
+        // Work done and planned to be over is completed; the first and last days here match the progress below.
+        ...(data.done ? { status: data.done >= (data.planned ?? 100) ? 'completed' as const : 'ongoing' as const, actualStart: day(data.from ?? data.start), actualEnd: data.done >= (data.planned ?? 100) ? day(data.to ?? data.end) : null } : {}),
+        waitsFor: data.dependsOnId ? { create: { dependsOnId: data.dependsOnId } } : undefined,
         sort: sort++,
         createdById: pm.userId,
       },
     });
   const sub = await task({ name: 'Substructure', start: -60, end: -10 });
-  const exc = await task({ name: 'Excavation', parentId: sub.id, start: -60, end: -48, unit: 'cum', planned: 1800, done: 1800, assigneeId: site.id });
-  const pcc = await task({ name: 'PCC below footings', parentId: sub.id, start: -47, end: -42, unit: 'cum', planned: 65, done: 65, assigneeId: site.id, dependsOnId: exc.id });
-  const ftg = await task({ name: 'Footings and plinth beams', parentId: sub.id, start: -41, end: -10, unit: 'cum', planned: 240, done: 210, assigneeId: site.id, dependsOnId: pcc.id });
+  const exc = await task({ name: 'Excavation', parentId: sub.id, start: -60, end: -48, unit: 'cum', planned: 1800, done: 1800, from: -58, to: -49, assigneeId: site.id });
+  const pcc = await task({ name: 'PCC below footings', parentId: sub.id, start: -47, end: -42, unit: 'cum', planned: 65, done: 65, from: -45, to: -43, assigneeId: site.id, dependsOnId: exc.id });
+  const ftg = await task({ name: 'Footings and plinth beams', parentId: sub.id, start: -41, end: -10, unit: 'cum', planned: 240, done: 210, from: -40, assigneeId: site.id, dependsOnId: pcc.id });
   const sup = await task({ name: 'Superstructure, ground floor', start: -9, end: 45 });
-  const col = await task({ name: 'GF columns', parentId: sup.id, start: -9, end: 6, unit: 'nos', planned: 48, done: 18, assigneeId: site.id, dependsOnId: ftg.id });
+  const col = await task({ name: 'GF columns', parentId: sup.id, start: -9, end: 6, unit: 'nos', planned: 48, done: 18, from: -6, assigneeId: site.id, dependsOnId: ftg.id });
   await task({ name: 'First floor slab', parentId: sup.id, start: 7, end: 27, unit: 'sqm', planned: 1250, assigneeId: pm.id, dependsOnId: col.id });
   await task({ name: 'GF brickwork', parentId: sup.id, start: 20, end: 45, unit: 'cum', planned: 310, assigneeId: site.id });
   await task({ name: 'Temporary site electrification', start: -20, end: -5, planned: 100, done: 70, assigneeId: pm.id });

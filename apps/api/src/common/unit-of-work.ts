@@ -64,7 +64,7 @@ export function remembering(tx: Prisma.TransactionClient, before: Unit['before']
 }
 
 type Versioned =
-  | 'transaction' | 'party' | 'project' | 'task' | 'boq' | 'boqItem' | 'material' | 'account' | 'worker' | 'role' | 'approvalRule' | 'company' | 'purchaseOrder' | 'workOrder' | 'equipment';
+  | 'transaction' | 'party' | 'project' | 'task' | 'todo' | 'boq' | 'boqItem' | 'material' | 'account' | 'worker' | 'role' | 'approvalRule' | 'company' | 'purchaseOrder' | 'workOrder' | 'equipment';
 
 /**
  * Call before saving an edit: refuses it when the record has changed since the user opened it, and moves its version on.

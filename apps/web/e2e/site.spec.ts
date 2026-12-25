@@ -61,9 +61,6 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await tab("Party");
   await expect(page.getByText(/To pay ₹47,200/)).toBeVisible();
 
-  // To Do was removed from projects.
-  await expect(page.getByRole("link", { name: "To Do" })).toHaveCount(0);
-
   // Tasks: a 10 m³ task, 4 m³ done → 40% and project progress follows.
   await tab("Tasks");
   await page.getByRole("button", { name: "New task" }).first().click();

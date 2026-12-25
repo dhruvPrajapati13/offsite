@@ -10,14 +10,16 @@ import { useCompanyId } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form";
+import { Input, Select } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
+import { useTasks } from "@/features/tasks/api";
 import { localIso, shiftIso, useAttendanceDay, useInvalidateAttendance, type AttendanceDay, type AttendanceRow, type Worker } from "./api";
 
 interface Edit {
   status: AttendanceStatus | null;
   overtimeHours: string;
+  taskId: string;
 }
 
 const statusStyle: Record<AttendanceStatus, { on: string; short: string }> = {
@@ -48,12 +50,14 @@ export function DailyAttendance({
   const [saving, setSaving] = useState(false);
   const [toRemove, setToRemove] = useState<Worker | null>(null);
   const day = useAttendanceDay(projectId, date);
+  // Tasks that could have been worked on that day.
+  const tasks = (useTasks(projectId).data?.tasks ?? []).filter((t) => !t.isGroup && t.status !== "cancelled" && (!t.actualEnd || t.actualEnd >= date));
 
   const rows = useMemo(() => day.data?.rows ?? [], [day.data]);
-  const effective = (row: AttendanceRow): Edit => edits[row.worker.id] ?? { status: row.status, overtimeHours: row.overtimeHours ? String(row.overtimeHours) : "" };
+  const effective = (row: AttendanceRow): Edit => edits[row.worker.id] ?? { status: row.status, overtimeHours: row.overtimeHours ? String(row.overtimeHours) : "", taskId: row.task?.id ?? "" };
   const changed = rows.filter((row) => {
     const e = edits[row.worker.id];
-    return e && (e.status !== row.status || (Number(e.overtimeHours) || 0) !== row.overtimeHours);
+    return e && (e.status !== row.status || (Number(e.overtimeHours) || 0) !== row.overtimeHours || e.taskId !== (row.task?.id ?? ""));
   });
 
   // Live totals, including unsaved edits. Unchanged rows keep the wage saved with them.
@@ -82,7 +86,7 @@ export function DailyAttendance({
   function setRow(row: AttendanceRow, patch: Partial<Edit>) {
     setEdits((all) => {
       const next = { ...effective(row), ...patch };
-      if (next.status === null || next.status === "absent") next.overtimeHours = "";
+      if (next.status === null || next.status === "absent") Object.assign(next, { overtimeHours: "", taskId: "" });
       return { ...all, [row.worker.id]: next };
     });
   }
@@ -92,7 +96,7 @@ export function DailyAttendance({
       const next = { ...all };
       for (const row of rows) {
         if (row.markedElsewhere || effective(row).status) continue;
-        next[row.worker.id] = { status: "present", overtimeHours: "" };
+        next[row.worker.id] = { status: "present", overtimeHours: "", taskId: "" };
       }
       return next;
     });
@@ -101,7 +105,7 @@ export function DailyAttendance({
   async function save() {
     const entries = changed.map((row) => {
       const e = edits[row.worker.id];
-      return { workerId: row.worker.id, status: e.status, overtimeHours: e.status && e.status !== "absent" ? Number(e.overtimeHours) || 0 : 0 };
+      return { workerId: row.worker.id, status: e.status, overtimeHours: e.status && e.status !== "absent" ? Number(e.overtimeHours) || 0 : 0, taskId: e.taskId || null };
     });
     const bad = entries.find((e) => e.overtimeHours < 0 || e.overtimeHours > 16);
     if (bad) return toast.error("Overtime must be between 0 and 16 hours");
@@ -280,6 +284,23 @@ export function DailyAttendance({
                         />
                         h
                       </label>
+                      {(tasks.length > 0 || row.task) && (
+                        <Select
+                          aria-label={`Task for ${row.worker.name}`}
+                          className="h-8 w-40 py-0 text-xs"
+                          disabled={readOnly || !e.status || e.status === "absent"}
+                          value={e.taskId}
+                          onChange={(ev) => setRow(row, { taskId: ev.target.value })}
+                        >
+                          <option value="">No task</option>
+                          {row.task && !tasks.some((t) => t.id === row.task!.id) && <option value={row.task.id}>{row.task.name}</option>}
+                          {tasks.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
                       <span className="num w-20 text-right text-sm">{e.status ? formatINR(wage) : "—"}</span>
                     </div>
                   )}

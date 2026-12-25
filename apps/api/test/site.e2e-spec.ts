@@ -175,7 +175,7 @@ describe('Milestone 2 project work (e2e)', () => {
       columnsId = (
         await as(owner.token)
           .post(`${p}/tasks`)
-          .send({ name: 'Columns', parentId: groupId, startDate: shift(start, 15), endDate: shift(start, 29), plannedQty: 100, dependsOnId: footingId })
+          .send({ name: 'Columns', parentId: groupId, startDate: shift(start, 15), endDate: shift(start, 29), plannedQty: 100, dependencies: [{ taskId: footingId }] })
           .expect(201)
       ).body.id;
 
@@ -184,7 +184,7 @@ describe('Milestone 2 project work (e2e)', () => {
 
       const list = await as(owner.token).get(`${p}/tasks`).expect(200);
       const byId = Object.fromEntries(list.body.tasks.map((t: { id: string }) => [t.id, t]));
-      expect(byId[footingId]).toMatchObject({ progress: 50, status: 'in_progress', doneQty: 20 });
+      expect(byId[footingId]).toMatchObject({ progress: 50, status: 'ongoing', actualStart: today(), doneQty: 20 });
       expect(byId[groupId]).toMatchObject({ isGroup: true, progress: 25 }); // equal durations: (50 + 0) / 2
       expect(list.body.tasks.map((t: { id: string }) => t.id)).toEqual([groupId, footingId, columnsId]);
 
@@ -210,16 +210,16 @@ describe('Milestone 2 project work (e2e)', () => {
       const late = await as(owner.token).post(`${p}/tasks`).send({ name: 'Excavation', startDate: past, endDate: shift(past, 5), plannedQty: 100 }).expect(201);
       const list = await as(owner.token).get(`${p}/tasks`).expect(200);
       const t = list.body.tasks.find((x: { id: string }) => x.id === late.body.id);
-      expect(t).toMatchObject({ status: 'delayed', delayDays: 25 }); // ended 25 days ago
+      expect(t).toMatchObject({ status: 'not_started', delayDays: 25 }); // ended 25 days ago
 
-      // Progress on a group, sub-sub-tasks, a dependency loop and future progress are refused.
+      // Progress on a group, tasks under one with progress, a dependency loop and future progress are refused.
       await as(owner.token).post(`${p}/tasks/${groupId}/progress`).send({ date: today(), quantity: 1 }).expect(400);
       await as(owner.token).post(`${p}/tasks`).send({ name: 'Deep', parentId: footingId, startDate: today(), endDate: today(), plannedQty: 1 }).expect(400);
       const loop = await as(owner.token)
         .patch(`${p}/tasks/${footingId}`)
-        .send({ name: 'Footing concrete', parentId: groupId, startDate: shift(today(), -10), endDate: shift(today(), 4), unit: 'cum', plannedQty: 40, dependsOnId: columnsId })
+        .send({ name: 'Footing concrete', parentId: groupId, startDate: shift(today(), -10), endDate: shift(today(), 4), unit: 'cum', plannedQty: 40, dependencies: [{ taskId: columnsId }] })
         .expect(400);
-      expect(loop.body.errors[0].path).toBe('dependsOnId');
+      expect(loop.body.errors[0].path).toBe('dependencies');
       await as(owner.token).post(`${p}/tasks/${footingId}/progress`).send({ date: shift(today(), 2), quantity: 1 }).expect(400);
     });
 

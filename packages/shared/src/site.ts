@@ -417,20 +417,6 @@ export const transactionListQuerySchema = z.object({
 });
 
 // ---------- Tasks ----------
-export const taskSchema = z
-  .object({
-    name: trimmed(200).min(2, 'Enter a task name'),
-    parentId: optionalId,
-    startDate: requiredDate,
-    endDate: requiredDate,
-    unit: trimmed(20).min(1).default('%'),
-    plannedQty: amount(0.001, 1e9, 'the planned quantity'),
-    assigneeId: optionalId,
-    dependsOnId: optionalId,
-  })
-  .refine((t) => t.endDate >= t.startDate, { message: 'End date must be on or after the start date', path: ['endDate'] });
-export type TaskInput = z.input<typeof taskSchema>;
-
 export const taskProgressSchema = z.object({
   date: requiredDate,
   quantity: amount(0.001, 1e9, 'the quantity done'),
@@ -485,6 +471,8 @@ export const attendanceMarkSchema = z.object({
         /** null clears the day's entry for this worker. */
         status: z.enum(ATTENDANCE_STATUSES).nullable(),
         overtimeHours: z.coerce.number().min(0, 'Overtime can’t be negative').max(16, 'At most 16 hours').default(0),
+        /** The task worked on; left as it was when not sent. */
+        taskId: z.uuid().nullable().optional(),
       }),
     )
     .min(1)

@@ -20,6 +20,9 @@ import { HealthController } from './health.controller.js';
 import { PartiesController } from './parties/parties.controller.js';
 import { TransactionsController } from './transactions/transactions.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
+import { TasksService } from './tasks/tasks.service.js';
+import { TodosController } from './todos/todos.controller.js';
+import { TodosService } from './todos/todos.service.js';
 import { AttendanceController } from './attendance/attendance.controller.js';
 import { DrawingsController } from './drawings/drawings.controller.js';
 import { ApprovalsController } from './approvals/approvals.controller.js';
@@ -72,6 +75,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PartiesController,
     TransactionsController,
     TasksController,
+    TodosController,
     AttendanceController,
     DrawingsController,
     ApprovalsController,
@@ -80,6 +84,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   providers: [
     AuthService,
     LoginLimiter,
+    TasksService,
+    TodosService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: UnitOfWorkInterceptor },
     { provide: APP_FILTER, useClass: AppExceptionFilter },

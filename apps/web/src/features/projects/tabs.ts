@@ -9,6 +9,7 @@ export const PROJECT_TABS = [
   { slug: "party", label: "Party" },
   { slug: "transaction", label: "Transactions" },
   { slug: "task", label: "Tasks" },
+  { slug: "todo", label: "To do" },
   { slug: "attendance", label: "Attendance" },
   { slug: "material", label: "Material" },
   { slug: "purchase-orders", label: "Purchase orders", module: "purchasing" },

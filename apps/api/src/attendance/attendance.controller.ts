@@ -149,12 +149,12 @@ export class AttendanceController {
     });
     const entries = await this.prisma.attendance.findMany({
       where: { date, workerId: { in: links.map((l) => l.workerId) } },
-      include: { project: { select: { id: true, name: true } } },
+      include: { project: { select: { id: true, name: true } }, task: { select: { id: true, name: true } } },
     });
     // Workers since removed from the project but marked here on this day still show.
     const here = await this.prisma.attendance.findMany({
       where: { projectId, date, workerId: { notIn: links.map((l) => l.workerId) } },
-      include: { worker: { include: { contractor: { select: { id: true, name: true } } } }, project: { select: { id: true, name: true } } },
+      include: { worker: { include: { contractor: { select: { id: true, name: true } } } }, project: { select: { id: true, name: true } }, task: { select: { id: true, name: true } } },
     });
     const byWorker = new Map([...entries, ...here].map((e) => [e.workerId, e]));
     const workers = [...links.map((l) => l.worker), ...here.map((h) => h.worker)];
@@ -167,6 +167,7 @@ export class AttendanceController {
           status: e && !elsewhere ? e.status : null,
           overtimeHours: e && !elsewhere ? num(e.overtimeHours)! : 0,
           wage: e && !elsewhere ? num(e.wage)! : 0,
+          task: e && !elsewhere ? e.task : null,
           markedElsewhere: elsewhere,
           /** On a labour contractor's bill: can't be changed until that bill is deleted. */
           billed: !!e && !elsewhere && !!e.settlementId,
@@ -205,6 +206,10 @@ export class AttendanceController {
     });
     if (workers.length !== ids.length) throw new BadRequestException('Add the worker to this project before marking attendance');
     const byId = new Map(workers.map((w) => [w.id, w]));
+    const taskIds = [...new Set(body.entries.map((e) => e.taskId).filter((t): t is string => !!t))];
+    if ((await this.prisma.task.count({ where: { id: { in: taskIds }, projectId, deletedAt: null, children: { none: { deletedAt: null } } } })) !== taskIds.length) {
+      throw new BadRequestException('Pick tasks of this project that aren’t groups');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       // One attendance change or contractor bill at a time in the company.
@@ -220,7 +225,7 @@ export class AttendanceController {
       for (const e of body.entries) {
         const paid = billed.get(e.workerId);
         if (paid) {
-          if (e.status === paid.status && (e.status === 'absent' || e.overtimeHours === Number(paid.overtimeHours))) continue;
+          if (e.status === paid.status && (e.status === 'absent' || e.overtimeHours === Number(paid.overtimeHours)) && (e.taskId === undefined || e.taskId === paid.taskId)) continue;
           throw new BadRequestException(`${byId.get(e.workerId)!.name}’s day is already on a contractor bill. Delete that bill first to change it`);
         }
         if (!e.status) {
@@ -230,10 +235,11 @@ export class AttendanceController {
         const w = byId.get(e.workerId)!;
         const overtimeHours = e.status === 'absent' ? 0 : e.overtimeHours;
         const wage = wageFor(e.status, Number(w.dailyWage), overtimeHours, Number(w.overtimeRate));
+        const task = e.status === 'absent' ? { taskId: null } : e.taskId === undefined ? {} : { taskId: e.taskId };
         await tx.attendance.upsert({
           where: { workerId_date: { workerId: e.workerId, date: body.date } },
-          create: { companyId: member.companyId, projectId, workerId: e.workerId, date: body.date, status: e.status, overtimeHours, wage, markedById: member.userId },
-          update: { status: e.status, overtimeHours, wage, markedById: member.userId },
+          create: { companyId: member.companyId, projectId, workerId: e.workerId, date: body.date, status: e.status, overtimeHours, wage, markedById: member.userId, ...task },
+          update: { status: e.status, overtimeHours, wage, markedById: member.userId, ...task },
         });
       }
     });
