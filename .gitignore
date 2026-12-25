@@ -1,6 +1,8 @@
 node_modules
 dist
+dist-e2e
 .next
+.next-e2e
 .env
 *.tsbuildinfo
 apps/api/uploads
@@ -8,3 +10,6 @@ apps/api/src/generated
 test-results
 playwright-report
 /demo videos/
+
+# Database backups (pnpm db:backup)
+backups/

@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
+import { lockStock, lockTransactions } from '../common/locks.js';
 import { claimPaymentNumber } from '../common/numbering.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { AttachmentsService } from '../files/attachments.service.js';
@@ -64,10 +65,40 @@ export class TransactionsService implements OnModuleInit {
 
   onModuleInit() {
     this.approvals.register('transaction', {
+      lock: async (docId, tx) => {
+        const t = await tx.transaction.findUnique({ where: { id: docId }, select: { type: true, projectId: true } });
+        if (t?.projectId && (t.type === 'purchase' || t.type === 'material_return')) await lockStock(tx, t.projectId);
+        await lockTransactions(tx, [docId]);
+      },
       onDecided: async ({ docId, status }, tx) => {
-        await tx.transaction.update({ where: { id: docId }, data: { approvalStatus: status } });
+        const t = await tx.transaction.update({ where: { id: docId }, data: { approvalStatus: status }, select: { type: true } });
+        if (status === 'rejected') await this.releaseRejected(tx, docId, t.type);
       },
     });
+  }
+
+  /**
+   * A rejected entry lets go of what it held:
+   * - purchase bill: goods it received stay in stock as an ordinary receipt waiting to be billed, payments made against
+   *   it become advances, and the labour days it covered can be billed again;
+   * - material return: the goods go back into stock;
+   * - payment for a payment request: the request is waiting to be paid again.
+   */
+  private async releaseRejected(tx: Tx, id: string, type: string) {
+    if (type === 'purchase') {
+      await tx.materialEntryLine.updateMany({ where: { billedById: id }, data: { billedById: null } });
+      await tx.materialEntry.updateMany({ where: { billId: id, deletedAt: null }, data: { billId: null } });
+      await tx.billSettlement.deleteMany({ where: { billId: id } });
+      await tx.paymentRequest.updateMany({ where: { billId: id }, data: { billId: null } });
+      const labour = await tx.labourSettlement.findMany({ where: { transactionId: id }, select: { id: true } });
+      if (labour.length) await tx.attendance.updateMany({ where: { settlementId: { in: labour.map((x) => x.id) } }, data: { settlementId: null } });
+    }
+    if (type === 'material_return') await tx.materialEntry.updateMany({ where: { transactionId: id, deletedAt: null }, data: { deletedAt: new Date() } });
+    await this.reopenPaymentRequest(tx, id);
+  }
+
+  private async reopenPaymentRequest(tx: Tx, transactionId: string) {
+    await tx.paymentRequest.updateMany({ where: { transactionId }, data: { status: 'approved', transactionId: null, paidAt: null } });
   }
 
   toDto(t: TransactionRow, names: Map<string, string>) {
@@ -204,6 +235,8 @@ export class TransactionsService implements OnModuleInit {
   private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
     await tx.billSettlement.deleteMany({ where: { paymentId: payment.id } });
     if (!settlements.length) return;
+    // Two payments, or a payment and an edit of the bill, are checked one after the other.
+    await lockTransactions(tx, settlements.map((x) => x.billId));
     const bills = await tx.transaction.findMany({
       where: { id: { in: settlements.map((x) => x.billId) }, companyId: member.companyId, type: 'purchase', deletedAt: null },
       select: { id: true, partyId: true, projectId: true, total: true, approvalStatus: true },
@@ -299,10 +332,12 @@ export class TransactionsService implements OnModuleInit {
     const transactionId = existing.id;
     const projectId = existing.projectId;
     await this.prisma.$transaction(async (tx) => {
-      await tx.transactionItem.deleteMany({ where: { transactionId } });
       // Left empty, the payment keeps the number it has.
       const renumber = NUMBERED_TYPES.includes(body.type) && (!existing.number || (!!body.number && body.number !== existing.number));
       const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId) } : {};
+      await lockTransactions(tx, [transactionId, ...body.settlements.map((x) => x.billId)]);
+      await this.assertEditable(tx, transactionId, body, totals.total);
+      await tx.transactionItem.deleteMany({ where: { transactionId } });
       await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), ...number, items: { create: this.items(body, totals) } } });
       await this.linkParty(tx, projectId, body.partyId);
       await this.writeSettlements(tx, member, { id: transactionId, projectId, partyId: body.partyId }, body.type === 'payment_out' ? body.settlements : []);
@@ -324,8 +359,28 @@ export class TransactionsService implements OnModuleInit {
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'transaction', entityId: transactionId, action: 'update', changes: { ...body, ...totals } });
   }
 
+  /** Checks an edit against what already hangs off the entry; run with the entry locked. */
+  private async assertEditable(tx: Tx, id: string, body: TransactionBody, total: number) {
+    const now = await tx.transaction.findUnique({ where: { id }, select: { partyId: true, deletedAt: true } });
+    if (!now || now.deletedAt) throw new NotFoundException('Transaction not found');
+    if (await tx.paymentRequest.count({ where: { transactionId: id, deletedAt: null } })) {
+      throw new BadRequestException('This paid a payment request. To change it, delete it and pay the request again');
+    }
+    if (body.type !== 'purchase') return;
+    if (await tx.labourSettlement.count({ where: { transactionId: id } })) {
+      throw new BadRequestException('This bill was made from labour attendance. To change it, delete it and bill the days again');
+    }
+    const settled = (await this.reserved(tx, [id])).get(id) ?? 0;
+    if (!settled) return;
+    if (body.partyId !== now.partyId) throw badField('partyId', `${formatInr(settled)} is already paid against this bill, so its party can’t be changed`);
+    if (total < settled) throw badField('items', `${formatInr(settled)} is already paid against this bill, so its total can’t go below that`);
+  }
+
   async remove(member: MemberContext, transactionId: string) {
     await this.prisma.$transaction(async (tx) => {
+      await lockTransactions(tx, [transactionId]);
+      await this.reopenPaymentRequest(tx, transactionId);
+      await tx.paymentRequest.updateMany({ where: { billId: transactionId }, data: { billId: null } });
       await tx.transaction.update({ where: { id: transactionId }, data: { deletedAt: new Date() } });
       await this.approvals.cancel('transaction', transactionId, tx);
       // A deleted payment no longer settles bills; a deleted bill frees the payments set against it (they become advances).

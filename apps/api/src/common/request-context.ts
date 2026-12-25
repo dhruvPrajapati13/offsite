@@ -27,6 +27,10 @@ export const IS_PUBLIC = 'offsite:isPublic';
 /** Route needs no access token. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
+export const ALLOW_TEMPORARY_PASSWORD = 'offsite:allowTemporaryPassword';
+/** Route works while the user still has the temporary password an Admin gave them. */
+export const AllowTemporaryPassword = () => SetMetadata(ALLOW_TEMPORARY_PASSWORD, true);
+
 export const PERMISSION = 'offsite:permission';
 export const RequireAdmin = () => SetMetadata(PERMISSION, 'admin');
 export type RequiredPermission = 'admin' | {

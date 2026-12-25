@@ -42,9 +42,24 @@ export async function registerCompany(app: INestApplication, companyName = 'E2E 
   };
 }
 
-export async function login(app: INestApplication, email: string, password: string) {
+interface LoginBody {
+  accessToken: string;
+  mustChangePassword: boolean;
+  companies: { id: string; memberId: string }[];
+}
+export const NEW_PASSWORD = 'Changed-Pass-123';
+
+/** Signs in. A temporary password is changed first, as the app makes people do. */
+export async function login(app: INestApplication, email: string, password: string): Promise<LoginBody & { password: string }> {
   const res = await request(app.getHttpServer()).post('/auth/login').send({ email, password }).expect(200);
-  return res.body as { accessToken: string; mustChangePassword: boolean; companies: { id: string; memberId: string }[] };
+  const body = res.body as LoginBody;
+  if (!body.mustChangePassword) return { ...body, password };
+  const changed = await request(app.getHttpServer())
+    .post('/auth/change-password')
+    .set(auth(body.accessToken))
+    .send({ currentPassword: password, newPassword: NEW_PASSWORD })
+    .expect(200);
+  return { ...(changed.body as LoginBody), password: NEW_PASSWORD };
 }
 
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` });

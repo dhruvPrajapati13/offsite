@@ -13,6 +13,8 @@ export const config = {
   jwtRefreshSecret: required('JWT_REFRESH_SECRET'),
   jwtAccessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 30),
+  /** Proxies in front of the API whose X-Forwarded-For can be believed (the web app's /api proxy is one). */
+  trustProxy: Number(process.env.TRUST_PROXY ?? 1),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   maxUploadBytes: 25 * 1024 * 1024,

@@ -33,7 +33,7 @@ export class FinanceController {
     const [accounts, moves, parties, recent, pendingRequests, approvedRequests, pendingTx] = await Promise.all([
       this.prisma.account.findMany({ where: { companyId, deletedAt: null }, orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
       this.finance.movements(companyId),
-      this.finance.partyTotals(companyId),
+      this.finance.companyBalances(companyId),
       this.prisma.transaction.findMany({
         where: { companyId, ...POSTED, ...COMPANY_MONEY, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
         select: { date: true, type: true, total: true },
@@ -45,9 +45,7 @@ export class FinanceController {
 
     const accountRows = accounts.map((a) => ({ id: a.id, name: a.name, type: a.type, balance: FinanceService.balance(Number(a.openingBalance), moves.get(a.id)) }));
     const sumOf = (type: string) => round2(accountRows.filter((a) => a.type === type).reduce((s, a) => s + a.balance, 0));
-    const balances = [...parties.values()].map((p) => p.balance);
-    const receivables = round2(balances.filter((b) => b > 0).reduce((s, b) => s + b, 0));
-    const payables = round2(-balances.filter((b) => b < 0).reduce((s, b) => s + b, 0));
+    const { receivables, payables } = parties;
 
     const months: { month: string; moneyIn: number; moneyOut: number }[] = [];
     for (let i = 0; i < 6; i++) {

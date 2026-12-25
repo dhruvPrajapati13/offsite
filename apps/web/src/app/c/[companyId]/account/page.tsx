@@ -5,7 +5,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { z } from "zod";
 import { changePasswordSchema } from "@offsite/shared";
-import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
@@ -17,16 +16,15 @@ const schema = changePasswordSchema
   .refine((v) => v.newPassword === v.confirm, { message: "Passwords don't match", path: ["confirm"] });
 
 export default function AccountPage() {
-  const { me, reloadMe } = useAuth();
+  const { me, changePassword } = useAuth();
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { currentPassword: "", newPassword: "", confirm: "" } });
   const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async ({ currentPassword, newPassword }) => {
     try {
-      await api("/auth/change-password", { method: "POST", body: { currentPassword, newPassword } });
-      toast.success("Password changed");
+      await changePassword({ currentPassword, newPassword });
+      toast.success("Password changed. Other devices have been signed out");
       form.reset();
-      await reloadMe();
     } catch (err) {
       handleFormError(err, form.setError);
     }

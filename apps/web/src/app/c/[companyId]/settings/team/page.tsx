@@ -204,6 +204,7 @@ function MemberDrawer({
   const fallback = roles.data?.find((r) => r.key === "site_engineer") ?? roles.data?.[0];
   const roleId = form.roleId || (isNew ? fallback?.id : undefined);
   const role = roles.data?.find((r) => r.id === roleId);
+  const isSelf = !isNew && !!target?.isYou;
   const filteredProjects = (projects.data ?? []).filter((p) => !projectQuery || p.name.toLowerCase().includes(projectQuery.toLowerCase()));
 
   async function save() {
@@ -279,9 +280,9 @@ function MemberDrawer({
             </Field>
           </>
         )}
-        <Field label="Role" required error={errors.roleId} hint={role?.isAdmin ? "Admins can do everything, on every project." : undefined}>
+        <Field label="Role" required error={errors.roleId} hint={isSelf ? "You can’t change your own role or project access. Ask another Admin." : role?.isAdmin ? "Admins can do everything, on every project." : undefined}>
           {(p) => (
-            <Select {...p} value={roleId ?? ""} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
+            <Select {...p} disabled={isSelf} value={roleId ?? ""} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
               {roles.data?.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
@@ -291,7 +292,7 @@ function MemberDrawer({
           )}
         </Field>
 
-        {!role?.isAdmin && (
+        {!role?.isAdmin && !isSelf && (
           <div className="rounded-lg border border-line p-4">
             <p className="text-[13px] font-medium">Project access</p>
             <div className="mt-3">

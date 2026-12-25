@@ -3,6 +3,7 @@ import type { ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@of
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { lockApprovalRequest } from '../common/locks.js';
 import { ownEntries } from '../common/own-transactions.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { NotificationsService } from './notifications.service.js';
@@ -21,6 +22,8 @@ export interface LevelSnapshot {
  * (e.g. a transaction becomes approved and starts counting in balances).
  */
 export interface ApprovalHandler {
+  /** Locks the document (and what its decision changes) before the request is read, in the same order its own edits do. */
+  lock?(docId: string, tx: Tx): Promise<void>;
   onDecided(args: { companyId: string; docId: string; status: 'approved' | 'rejected'; decidedBy: MemberContext }, tx: Tx): Promise<void>;
 }
 
@@ -143,8 +146,14 @@ export class ApprovalsService {
 
   async decide(requestId: string, member: MemberContext, decision: 'approve' | 'reject', comment: string | null) {
     return this.prisma.$transaction(async (tx) => {
-      const request = await tx.approvalRequest.findFirst({ where: { id: requestId, companyId: member.companyId }, include: { actions: true } });
-      if (!request) throw new NotFoundException('Approval not found');
+      const where = { id: requestId, companyId: member.companyId };
+      const found = await tx.approvalRequest.findFirst({ where, select: { docType: true, docId: true } });
+      if (!found) throw new NotFoundException('Approval not found');
+      await this.handlers.get(found.docType)?.lock?.(found.docId, tx);
+      // Read again under the lock: someone else may have decided it, or changed the document, a moment ago.
+      await lockApprovalRequest(tx, requestId);
+      const request = await tx.approvalRequest.findFirst({ where, include: { actions: true } });
+      if (!request) throw new NotFoundException('This approval is no longer needed: the document was changed or deleted');
       await this.assertDocumentAccess(member, request);
       if (request.status !== 'pending') throw new ForbiddenException(`This was already ${request.status}`);
       const levels = request.levels as unknown as LevelSnapshot[];

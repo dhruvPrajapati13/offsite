@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { minutes, ThrottlerModule } from '@nestjs/throttler';
 import { createObserveModule } from '@nestjs/observe';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthGuard } from './common/guards.js';
 import { AppExceptionFilter, createValidationPipe } from './common/http.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { LoginLimiter } from './auth/login-limiter.service.js';
 import { CompaniesController } from './companies/companies.controller.js';
 import { MastersController } from './masters/masters.controller.js';
 import { RolesController } from './roles/roles.controller.js';
@@ -39,6 +41,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'api',
     }),
     JwtModule.register({ global: true }),
+    // Per-IP limits, only on the routes that ask for them (sign-in and sign-up).
+    ThrottlerModule.forRoot({ throttlers: [{ limit: 60, ttl: minutes(1) }], errorMessage: 'Too many attempts. Wait a minute and try again.' }),
     PrismaModule,
     CoreModule,
     FinanceModule,
@@ -66,6 +70,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   ],
   providers: [
     AuthService,
+    LoginLimiter,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: AppExceptionFilter },
     { provide: APP_PIPE, useFactory: createValidationPipe },

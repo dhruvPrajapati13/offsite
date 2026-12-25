@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { minutes, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { changePasswordSchema, loginSchema, registerSchema } from '@offsite/shared';
 import type { z } from 'zod';
 import { AuthService, type Session } from './auth.service.js';
-import { CurrentUser, Public, type AppRequest, type AuthUser } from '../common/request-context.js';
+import { AllowTemporaryPassword, CurrentUser, Public, type AppRequest, type AuthUser } from '../common/request-context.js';
 import { config } from '../config.js';
 
 export const REFRESH_COOKIE = 'offsite_rt';
@@ -29,6 +30,8 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   async register(
     @Body({ schema: registerSchema }) body: z.output<typeof registerSchema>,
     @Res({ passthrough: true }) res: Response,
@@ -38,6 +41,8 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 60, ttl: minutes(1) } })
   @HttpCode(200)
   async login(
     @Body({ schema: loginSchema }) body: z.output<typeof loginSchema>,
@@ -67,16 +72,19 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowTemporaryPassword()
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.id);
   }
 
   @Post('change-password')
-  @HttpCode(204)
+  @AllowTemporaryPassword()
+  @HttpCode(200)
   async changePassword(
     @CurrentUser() user: AuthUser,
     @Body({ schema: changePasswordSchema }) body: z.output<typeof changePasswordSchema>,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    await this.auth.changePassword(user.id, body.currentPassword, body.newPassword);
+    return this.respond(res, await this.auth.changePassword(user.id, body.currentPassword, body.newPassword));
   }
 }

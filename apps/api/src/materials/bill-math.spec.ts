@@ -1,4 +1,4 @@
-import { computeMaterialBill, nextDocNumber } from '@offsite/shared';
+import { computeMaterialBill } from '@offsite/shared';
 
 describe('computeMaterialBill', () => {
   it('prices a purchase bill line with 18% GST (video: 400 bags × 335)', () => {
@@ -37,14 +37,5 @@ describe('computeMaterialBill', () => {
 
   it('accepts numbers typed as strings', () => {
     expect(computeMaterialBill({ lines: [{ quantity: '2', rate: '7.5', gstRate: '0' }] }).total).toBe(15);
-  });
-});
-
-describe('nextDocNumber', () => {
-  it('continues after the highest number with the prefix', () => {
-    expect(nextDocNumber('MR', ['MR-3', 'MR-12', 'X-99', 'MR-abc'])).toBe('MR-13');
-  });
-  it('starts at 1', () => {
-    expect(nextDocNumber('GRN', [])).toBe('GRN-1');
   });
 });

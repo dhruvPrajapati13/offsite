@@ -22,6 +22,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Arya Heights Tower A", exact: true })).toBeVisible();
   const companyId = page.url().match(/\/c\/([^/]+)/)![1];
+  await page.waitForURL(/\/p\//);
   const towerA = page.url().match(/\/p\/([^/]+)/)![1];
 
   await page.goto(`/c/${companyId}/projects`);
@@ -29,6 +30,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.getByLabel("Project name").fill("Arya Heights Tower B");
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Arya Heights Tower B", exact: true })).toBeVisible();
+  await page.waitForURL(/\/p\//);
   const towerB = page.url().match(/\/p\/([^/]+)/)![1];
 
   // Library: a category and a material.

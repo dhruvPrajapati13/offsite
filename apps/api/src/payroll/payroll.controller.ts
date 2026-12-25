@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { lockLabour } from '../common/locks.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { FilesService } from '../files/files.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
@@ -508,25 +509,26 @@ export class PayrollController {
       settlementId: null,
       worker: { partyId: body.partyId },
     };
-    const rows = await this.prisma.attendance.findMany({ where });
-    if (!rows.length) throw new BadRequestException('There are no unbilled wages for this contractor in these dates');
-    const amount = round2(rows.reduce((s, r) => s + Number(r.wage), 0));
-    const manDays = rows.reduce((s, r) => s + (r.status === 'half_day' ? 0.5 : 1), 0);
-    const labourCode = await this.prisma.costCode.findFirst({
-      where: { companyId: member.companyId, deletedAt: null, OR: [{ code: 'CC-06' }, { name: { equals: 'Labour', mode: 'insensitive' } }] },
-    });
-    const range = `${fmtDate.format(new Date(body.from))} – ${fmtDate.format(new Date(body.to))}`;
-    const bill = transactionSchema.parse({
-      type: 'purchase',
-      date: isoDate(body.billDate ?? new Date())!,
-      partyId: body.partyId,
-      costCodeId: labourCode?.id ?? null,
-      reference: `LAB-${body.from.replace(/-/g, '')}`,
-      notes: `Labour wages from attendance, ${manDays} man-days`,
-      gstRate: 0,
-      items: [{ description: `Labour wages ${range}`, quantity: 1, unit: 'lot', rate: amount }],
-    });
-    const settlementId = await this.prisma.$transaction(async (tx) => {
+    const { settlementId, amount, manDays } = await this.prisma.$transaction(async (tx) => {
+      await lockLabour(tx, member.companyId);
+      const rows = await tx.attendance.findMany({ where });
+      if (!rows.length) throw new BadRequestException('There are no unbilled wages for this contractor in these dates');
+      const amount = round2(rows.reduce((s, r) => s + Number(r.wage), 0));
+      const manDays = rows.reduce((s, r) => s + (r.status === 'half_day' ? 0.5 : 1), 0);
+      const labourCode = await tx.costCode.findFirst({
+        where: { companyId: member.companyId, deletedAt: null, OR: [{ code: 'CC-06' }, { name: { equals: 'Labour', mode: 'insensitive' } }] },
+      });
+      const range = `${fmtDate.format(new Date(body.from))} – ${fmtDate.format(new Date(body.to))}`;
+      const bill = transactionSchema.parse({
+        type: 'purchase',
+        date: isoDate(body.billDate ?? new Date())!,
+        partyId: body.partyId,
+        costCodeId: labourCode?.id ?? null,
+        reference: `LAB-${body.from.replace(/-/g, '')}`,
+        notes: `Labour wages from attendance, ${manDays} man-days`,
+        gstRate: 0,
+        items: [{ description: `Labour wages ${range}`, quantity: 1, unit: 'lot', rate: amount }],
+      });
       const transactionId = await this.transactions.create(member, body.projectId, bill, { tx });
       const s = await tx.labourSettlement.create({
         data: {
@@ -542,7 +544,7 @@ export class PayrollController {
         },
       });
       await tx.attendance.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { settlementId: s.id } });
-      return s.id;
+      return { settlementId: s.id, amount, manDays };
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'labour_settlement', entityId: settlementId, action: 'create', changes: { ...body, amount, manDays } });
     return { id: settlementId, amount, manDays };

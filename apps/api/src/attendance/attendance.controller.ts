@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { lockLabour } from '../common/locks.js';
 import { getAccessibleProject } from '../common/project-access.js';
 
 const uuid = { schema: z.uuid() };
@@ -167,6 +168,8 @@ export class AttendanceController {
           overtimeHours: e && !elsewhere ? num(e.overtimeHours)! : 0,
           wage: e && !elsewhere ? num(e.wage)! : 0,
           markedElsewhere: elsewhere,
+          /** On a labour contractor's bill: can't be changed until that bill is deleted. */
+          billed: !!e && !elsewhere && !!e.settlementId,
         };
       })
       .sort((a, b) => a.worker.name.localeCompare(b.worker.name));
@@ -202,14 +205,23 @@ export class AttendanceController {
     if (workers.length !== ids.length) throw new BadRequestException('Add the worker to this project before marking attendance');
     const byId = new Map(workers.map((w) => [w.id, w]));
 
-    const clash = await this.prisma.attendance.findFirst({
-      where: { date: body.date, workerId: { in: body.entries.filter((e) => e.status).map((e) => e.workerId) }, projectId: { not: projectId } },
-      include: { worker: { select: { name: true } }, project: { select: { name: true } } },
-    });
-    if (clash) throw new BadRequestException(`${clash.worker.name} is already marked on ${clash.project.name} for this day`);
-
     await this.prisma.$transaction(async (tx) => {
+      // One attendance change or contractor bill at a time in the company.
+      await lockLabour(tx, member.companyId);
+      const clash = await tx.attendance.findFirst({
+        where: { date: body.date, workerId: { in: body.entries.filter((e) => e.status).map((e) => e.workerId) }, projectId: { not: projectId } },
+        include: { worker: { select: { name: true } }, project: { select: { name: true } } },
+      });
+      if (clash) throw new BadRequestException(`${clash.worker.name} is already marked on ${clash.project.name} for this day`);
+      const billed = new Map(
+        (await tx.attendance.findMany({ where: { projectId, date: body.date, workerId: { in: ids }, settlementId: { not: null } } })).map((a) => [a.workerId, a]),
+      );
       for (const e of body.entries) {
+        const paid = billed.get(e.workerId);
+        if (paid) {
+          if (e.status === paid.status && (e.status === 'absent' || e.overtimeHours === Number(paid.overtimeHours))) continue;
+          throw new BadRequestException(`${byId.get(e.workerId)!.name}’s day is already on a contractor bill. Delete that bill first to change it`);
+        }
         if (!e.status) {
           await tx.attendance.deleteMany({ where: { workerId: e.workerId, date: body.date, projectId } });
           continue;

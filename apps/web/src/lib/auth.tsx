@@ -15,6 +15,8 @@ interface AuthContextValue {
   register(input: RegisterInput): Promise<Me>;
   logout(): Promise<void>;
   reloadMe(): Promise<Me | null>;
+  /** Signs every other device out; this one carries on with a new session. */
+  changePassword(input: { currentPassword: string; newPassword: string }): Promise<Me>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -66,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       reloadMe,
       login: async (input) => accept(await api<AuthResponse>("/auth/login", { method: "POST", body: input })),
       register: async (input) => accept(await api<AuthResponse>("/auth/register", { method: "POST", body: input })),
+      changePassword: async (input) => accept(await api<AuthResponse>("/auth/change-password", { method: "POST", body: input })),
       logout: async () => {
         await api("/auth/logout", { method: "POST" }).catch(() => undefined);
         clear();

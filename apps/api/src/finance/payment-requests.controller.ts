@@ -50,6 +50,9 @@ export class PaymentRequestsController implements OnModuleInit {
 
   onModuleInit() {
     this.approvals.register('payment_request', {
+      lock: async (docId, tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${docId}::uuid FOR UPDATE`;
+      },
       onDecided: async ({ docId, status }, tx) => {
         await tx.paymentRequest.update({ where: { id: docId }, data: { status } });
       },

@@ -374,7 +374,7 @@ function Charts({ d, loading }: { d: CompanyDashboard; loading: boolean }) {
       {m && (
         <ChartCard
           title="Receivables vs payables"
-          subtitle="What parties owe you against what you owe them, today"
+          subtitle={`What parties owe you against what you owe them, today${m?.openingBalances === false ? ", without opening balances" : ""}`}
           loading={loading}
           table={{
             columns: [

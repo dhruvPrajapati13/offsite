@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { PAYMENT_NUMBER_PREFIX } from '@offsite/shared';
 import type { Prisma } from '../generated/prisma/client.js';
+import { lockKey } from './locks.js';
 
-type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'party' | 'transaction'>;
+type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'party' | 'transaction' | 'documentNumber'>;
 const taken = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
 
 /** The next free Party ID: one above the highest whole-number ID in the company. */
@@ -22,8 +23,29 @@ export async function nextPaymentNumber(db: Db, companyId: string) {
 }
 
 /** Held until the transaction ends, so two people saving at once never get the same number. */
-async function lock(tx: Db, series: string, companyId: string) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${series}:${companyId}`}, 0))`;
+const lock = (tx: Db, series: string, companyId: string) => lockKey(tx, `${series}:${companyId}`);
+
+export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET';
+
+/**
+ * The number a new document gets: the one typed if it's free, else the next in its series (GRN-12 after GRN-11).
+ * Run inside the transaction that saves the document.
+ */
+export async function claimDocNumber(tx: Db, companyId: string, series: DocSeries, typed: string | null, path = 'number') {
+  await lock(tx, `doc-${series}`, companyId);
+  let number = typed;
+  if (number) {
+    const used = await tx.documentNumber.count({ where: { companyId, series, key: number.toLowerCase() } });
+    if (used) throw taken(path, `Number ${number} is already used`);
+  } else {
+    const pattern = `^${series.toLowerCase()}-[0-9]{1,8}$`;
+    const [row] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT COALESCE(MAX(CASE WHEN "key" ~ ${pattern} THEN SUBSTRING("key" FROM '[0-9]+$')::int END), 0) + 1 AS n
+      FROM "DocumentNumber" WHERE "companyId" = ${companyId}::uuid AND "series" = ${series}`;
+    number = `${series}-${row.n}`;
+  }
+  await tx.documentNumber.create({ data: { companyId, series, key: number.toLowerCase(), number } });
+  return number;
 }
 
 /** The Party ID to save: the one typed if it's free, else the next one. Run inside a transaction. */

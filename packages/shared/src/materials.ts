@@ -276,17 +276,6 @@ export function computeMaterialBill(b: {
   };
 }
 
-/** Next document number for a prefix: one more than the highest "PREFIX-n" already used. */
-export function nextDocNumber(prefix: string, existing: string[]): string {
-  const re = new RegExp(`^${prefix}-(\\d+)$`);
-  let max = 0;
-  for (const s of existing) {
-    const m = re.exec(s);
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return `${prefix}-${max + 1}`;
-}
-
 // ---------- Views returned by the API ----------
 export interface MaterialView {
   id: string;

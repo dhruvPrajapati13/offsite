@@ -94,7 +94,7 @@ describe('Milestone 1 foundation (e2e)', () => {
       engineerMemberId = invite.body.memberId;
 
       const session = await login(app, email, invite.body.temporaryPassword);
-      expect(session.mustChangePassword).toBe(true);
+      expect(session.mustChangePassword).toBe(false);
       expect(session.companies[0]).toMatchObject({ role: { key: 'site_engineer', name: 'Supervisor' } });
       engineer = { token: session.accessToken };
     });

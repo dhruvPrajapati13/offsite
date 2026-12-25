@@ -186,6 +186,7 @@ function Financial({ f }: { f: NonNullable<ProjectDashboard["financial"]> }) {
               <dd className="num">{money(f.netPosition)}</dd>
             </div>
           </dl>
+          <p className="mt-3 text-xs text-muted">This project’s entries only. Parties’ opening balances belong to no project; Finance includes them.</p>
         </Card>
       )}
 

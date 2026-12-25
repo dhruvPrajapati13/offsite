@@ -25,6 +25,8 @@ export interface AttendanceRow {
   overtimeHours: number;
   wage: number;
   markedElsewhere: { id: string; name: string } | null;
+  /** On a labour contractor's bill, so it can't be changed until that bill is deleted. */
+  billed: boolean;
 }
 
 export interface AttendanceDay {

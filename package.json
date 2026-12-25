@@ -11,6 +11,7 @@
     "lint": "pnpm --filter api run lint && pnpm --filter web run lint",
     "db:migrate": "pnpm --filter api run db:migrate",
     "db:seed": "pnpm --filter api run db:seed",
+    "db:check": "pnpm --filter api run db:check",
     "db:studio": "pnpm --filter api exec prisma studio"
   },
   "pnpm": {

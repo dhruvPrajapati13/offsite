@@ -82,6 +82,8 @@ export interface CompanyDashboard {
     salaries: number[];
     receivables: number;
     payables: number;
+    /** Whether receivables and payables start from the parties' opening balances (company-wide view only). */
+    openingBalances: boolean;
   } | null;
   /** Payroll viewers only: salary cost (gross + overtime) of paid runs in the range, and labour wages earned. */
   salaryByStaffType: { office: number; site: number; labour: number } | null;
@@ -101,7 +103,7 @@ export interface ProjectDashboard {
     moneyOut: number;
     /** Money in − money out on this project. */
     projectBalance: number;
-    /** Sum of positive party balances on this project (they owe the company). */
+    /** Sum of positive party balances on this project (they owe the company), without opening balances. */
     receivables: number;
     /** Sum of negative party balances (the company owes them), as a positive number. */
     payables: number;

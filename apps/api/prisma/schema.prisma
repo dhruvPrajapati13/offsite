@@ -20,6 +20,8 @@ model User {
   phone              String?
   passwordHash       String
   mustChangePassword Boolean  @default(false)
+  /// Raised when the password changes: access tokens carrying an older number stop working.
+  sessionVersion     Int      @default(0)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -40,6 +42,13 @@ model RefreshToken {
   @@index([userId])
 }
 
+/// Wrong passwords per email in the current window (kept for unknown emails too, so nothing is revealed).
+model LoginAttempt {
+  email       String   @id
+  failures    Int      @default(0)
+  windowStart DateTime @default(now())
+}
+
 // ---------------- Tenancy ----------------
 
 model Company {
@@ -57,21 +66,22 @@ model Company {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  members     CompanyMember[]
-  roles       Role[]
-  branches    Branch[]
-  departments Department[]
-  projects    Project[]
-  costCodes   CostCode[]
-  units       Unit[]
-  files       FileObject[]
-  folders     Folder[]
-  auditLogs   AuditLog[]
-  parties     Party[]
-  workers     Worker[]
+  members         CompanyMember[]
+  roles           Role[]
+  branches        Branch[]
+  departments     Department[]
+  projects        Project[]
+  costCodes       CostCode[]
+  units           Unit[]
+  files           FileObject[]
+  folders         Folder[]
+  auditLogs       AuditLog[]
+  parties         Party[]
+  workers         Worker[]
   /// Weekly off days (0 = Sunday … 6 = Saturday).
-  weekOffDays Int[]           @default([0])
-  accounts    Account[]
+  weekOffDays     Int[]            @default([0])
+  accounts        Account[]
+  documentNumbers DocumentNumber[]
 }
 
 enum MemberStatus {
@@ -207,6 +217,19 @@ model Unit {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId])
+}
+
+/// Every document number in use, so a number is never given out twice. `key` is the number in lower case.
+/// Deleted documents keep theirs.
+model DocumentNumber {
+  companyId String @db.Uuid
+  series    String // MR | GRN | DC | MRET
+  key       String
+  number    String
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, series, key])
 }
 
 // ---------------- Projects ----------------

@@ -9,7 +9,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
   });
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.trustProxy);
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '1mb' });
   // The web app calls the API through its own /api proxy, so CORS is only needed for direct calls.

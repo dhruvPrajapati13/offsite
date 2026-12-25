@@ -16,7 +16,9 @@ import type { MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { fieldError, nextNumber, type Tx } from './common.js';
+import { lockStock } from '../common/locks.js';
+import { claimDocNumber } from '../common/numbering.js';
+import { fieldError, type Tx } from './common.js';
 import { StockService } from './stock.service.js';
 import { entryCounterpart, entryNames, openRequestLines, pendingTransfers } from './queries.js';
 
@@ -63,7 +65,7 @@ export class MaterialEntriesService {
           if (l.requestLineId && byId.get(l.requestLineId) !== l.materialId) throw fieldError(`lines.${i}.requestLineId`, 'Pick an approved request item of this project');
         });
       }
-      const number = body.number ?? (await nextNumber(tx, member.companyId, 'GRN'));
+      const number = await claimDocNumber(tx, member.companyId, 'GRN', body.number);
       const e = await tx.materialEntry.create({
         data: {
           companyId: member.companyId,
@@ -131,7 +133,7 @@ export class MaterialEntriesService {
       await this.assertCostCode(tx, member, body.costCodeId);
       await this.stock.assertAvailable(tx, projectId, body.lines);
       const totals = computeMaterialBill({ lines: body.lines, charges: body.charges });
-      const number = body.number ?? (await nextNumber(tx, member.companyId, 'DC'));
+      const number = await claimDocNumber(tx, member.companyId, 'DC', body.number);
       const materials = new Map(
         (await tx.material.findMany({ where: { id: { in: body.lines.map((l) => l.materialId) } }, select: { id: true, name: true, unit: true } })).map((m) => [m.id, m]),
       );
@@ -210,6 +212,9 @@ export class MaterialEntriesService {
     if (!out) throw new NotFoundException('Transfer not found');
     const defect = new Map(body.lines.map((l) => [l.materialId, l.defectQty]));
     const id = await this.prisma.$transaction(async (tx) => {
+      // The sender's lock: the transfer can't be deleted, or received by someone else, meanwhile.
+      await lockStock(tx, out.projectId);
+      if (await tx.materialEntry.count({ where: { id: out.id, deletedAt: { not: null } } })) throw new NotFoundException('Transfer not found');
       if (await tx.materialEntry.count({ where: { sourceEntryId: out.id, deletedAt: null } })) throw new BadRequestException('This transfer has already been received');
       await this.assertCostCode(tx, member, body.costCodeId);
       out.lines.forEach((l, i) => {
@@ -325,15 +330,16 @@ export class MaterialEntriesService {
    * already been received. A transfer's or return's money entry goes with it.
    */
   async remove(member: MemberContext, projectId: string, entryId: string, opts: { fromBill?: boolean; tx?: Prisma.TransactionClient } = {}) {
-    const e = await (opts.tx ?? this.prisma).materialEntry.findFirst({
-      where: { id: entryId, companyId: member.companyId, projectId, deletedAt: null },
-      include: { lines: true },
-    });
-    if (!e) throw new NotFoundException('Entry not found');
-    if (e.billId && !opts.fromBill) throw new BadRequestException('This was received through a purchase bill; delete the bill instead');
-    if (e.type === 'returned' && !opts.fromBill) throw new BadRequestException('Delete this return from the Transactions tab');
-    if (e.lines.some((l) => l.billedById)) throw new BadRequestException('This receipt is on a purchase bill; delete the bill first');
     const work = async (tx: Prisma.TransactionClient) => {
+      await lockStock(tx, projectId);
+      const e = await tx.materialEntry.findFirst({
+        where: { id: entryId, companyId: member.companyId, projectId, deletedAt: null },
+        include: { lines: true },
+      });
+      if (!e) throw new NotFoundException('Entry not found');
+      if (e.billId && !opts.fromBill) throw new BadRequestException('This was received through a purchase bill; delete the bill instead');
+      if (e.type === 'returned' && !opts.fromBill) throw new BadRequestException('Delete this return from the Transactions tab');
+      if (e.lines.some((l) => l.billedById)) throw new BadRequestException('This receipt is on a purchase bill; delete the bill first');
       if (e.type === 'transfer_out' && (await tx.materialEntry.count({ where: { sourceEntryId: e.id, deletedAt: null } }))) {
         throw new BadRequestException('The other project has already received this transfer');
       }
@@ -345,7 +351,7 @@ export class MaterialEntriesService {
     };
     if (opts.tx) await work(opts.tx);
     else await this.prisma.$transaction(work);
-    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_entry', entityId: e.id, action: 'delete' });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_entry', entityId: entryId, action: 'delete' });
   }
 
   toDto(r: EntryRow, names: Awaited<ReturnType<typeof entryNames>>, users: Map<string, string>) {

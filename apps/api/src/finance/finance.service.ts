@@ -78,6 +78,36 @@ export class FinanceService {
     return round2(opening + m.moneyIn - m.moneyOut + m.transfersIn - m.transfersOut);
   }
 
+  /** What parties owe the company (receivables) and what it owes them (payables). */
+  static split(balances: Iterable<number>) {
+    let receivables = 0;
+    let payables = 0;
+    for (const b of balances) {
+      if (b > 0) receivables += b;
+      else payables -= b;
+    }
+    return { receivables: round2(receivables), payables: round2(payables) };
+  }
+
+  /** Company-wide receivables and payables, opening balances included. The one figure Finance and the dashboard show. */
+  async companyBalances(companyId: string) {
+    return FinanceService.split([...(await this.partyTotals(companyId)).values()].map((p) => p.balance));
+  }
+
+  /** Receivables and payables over some of the entries, e.g. one project. Opening balances belong to no project, so they are left out. */
+  async scopedBalances(where: Prisma.TransactionWhereInput) {
+    const [sums, spent] = await Promise.all([
+      this.prisma.transaction.groupBy({ by: ['partyId', 'type'], where: { AND: [where, { ...POSTED, partyId: { not: null } }] }, _sum: { total: true } }),
+      // What someone spent out of their petty cash lowers what they hold.
+      this.prisma.transaction.groupBy({ by: ['chargedToPartyId'], where: { AND: [where, { ...POSTED, chargedToPartyId: { not: null } }] }, _sum: { total: true } }),
+    ]);
+    const balance = new Map<string, number>();
+    const add = (id: string, n: number) => balance.set(id, round2((balance.get(id) ?? 0) + n));
+    for (const s of sums) add(s.partyId!, partyBalanceEffect(s.type as TransactionKind, Number(s._sum.total ?? 0)));
+    for (const s of spent) add(s.chargedToPartyId!, -Number(s._sum.total ?? 0));
+    return FinanceService.split(balance.values());
+  }
+
   /**
    * Balance per party across all projects (and office entries), over approved entries, from its opening balance.
    * Positive: the party owes the company (or holds an advance); negative: the company owes the party.

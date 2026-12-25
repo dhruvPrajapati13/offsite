@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { config } from '../config.js';
 import { createCompanyWithOwner } from '../companies/company-setup.js';
 import { FilesService } from '../files/files.service.js';
+import { LoginLimiter } from './login-limiter.service.js';
 
 export interface Session {
   accessToken: string;
@@ -23,6 +24,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly files: FilesService,
+    private readonly limiter: LoginLimiter,
   ) {}
 
   hashPassword(password: string) {
@@ -42,12 +44,14 @@ export class AuthService {
   }
 
   async login(email: string, password: string) {
+    await this.limiter.attempt(email);
     const user = await this.prisma.user.findUnique({ where: { email } });
     // Verify against a dummy hash when the user is missing so timing doesn't reveal which emails exist.
     const ok = user
       ? await argon2.verify(user.passwordHash, password)
       : await argon2.verify(await this.dummyHash(), password).then(() => false);
     if (!user || !ok) throw new UnauthorizedException('Email or password is incorrect');
+    await this.limiter.succeeded(email);
     return this.issueSession(user.id);
   }
 
@@ -83,15 +87,25 @@ export class AuthService {
     });
   }
 
+  /** Sets a new password, ends every other session and returns a new one for this device. */
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const key = `change:${userId}`;
+    await this.limiter.attempt(key);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (!(await argon2.verify(user.passwordHash, currentPassword))) {
-      throw new UnauthorizedException('Current password is incorrect');
+      throw new BadRequestException({ message: 'Current password is incorrect', errors: [{ path: 'currentPassword', message: 'Current password is incorrect' }] });
     }
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: await this.hashPassword(newPassword), mustChangePassword: false },
-    });
+    if (currentPassword === newPassword) {
+      throw new BadRequestException({ message: 'Choose a password different from the current one', errors: [{ path: 'newPassword', message: 'Choose a password different from the current one' }] });
+    }
+    await this.limiter.succeeded(key);
+    const passwordHash = await this.hashPassword(newPassword);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } } }),
+      // Deleted rather than revoked: another device still sending its old one is signed out, not treated as theft.
+      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+    ]);
+    return this.issueSession(userId);
   }
 
   async me(userId: string): Promise<MeResponse & { mustChangePassword: boolean }> {
@@ -128,7 +142,7 @@ export class AuthService {
   private async issueSession(userId: string): Promise<Session> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const accessToken = await this.jwt.signAsync(
-      { sub: user.id, email: user.email },
+      { sub: user.id, email: user.email, sv: user.sessionVersion },
       { secret: config.jwtAccessSecret, expiresIn: config.jwtAccessTtl as never },
     );
     const refreshToken = randomBytes(48).toString('base64url');

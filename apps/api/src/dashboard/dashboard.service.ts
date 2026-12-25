@@ -6,7 +6,6 @@ import {
   MONEY_IN_TYPES,
   MONEY_OUT_TYPES,
   costKind,
-  partyBalanceEffect,
   partyDisplayName,
   round2,
   TRANSACTION_TYPE_LABELS,
@@ -107,6 +106,7 @@ export class DashboardService {
     const filtered = accessible.filter((p) => (!q.projectId || p.id === q.projectId) && (!q.branchId || p.branchId === q.branchId));
     const filteredIds = filtered.map((p) => p.id);
     const narrowed = !!(q.projectId || q.branchId);
+    const seesAll = member.isAdmin || member.allProjects;
     // Money scope: the chosen projects, or (unfiltered) every project the member can open plus office entries.
     const moneyScope: Prisma.TransactionWhereInput = narrowed
       ? { companyId: member.companyId, projectId: { in: filteredIds } }
@@ -115,12 +115,17 @@ export class DashboardService {
     const [kpis, projects, money, salaryByStaffType, attendanceTrend, activity] = await Promise.all([
       this.kpis(member, accessible.map((p) => p.id), { canFinance, canPayroll, canTeam }, today),
       this.projectRows(filteredIds, canFinance, today),
-      canFinance ? this.moneyBlock(moneyScope, from, to, months) : null,
+      canFinance ? this.moneyBlock(moneyScope, from, to, months, narrowed ? this.finance.scopedBalances(moneyScope) : this.companyParties(member, moneyScope), !narrowed && seesAll) : null,
       canPayroll ? this.salaryBlock(member, from, to, narrowed ? filteredIds : accessible.map((p) => p.id)) : null,
       canTeam ? this.attendanceTrend(member, today, narrowed ? filteredIds : accessible.map((p) => p.id), narrowed) : null,
       this.activity(member, accessible.map((p) => p.id), { canFinance, canPayroll, canTeam }),
     ]);
     return { range: { from, to }, kpis, projects, money, salaryByStaffType, attendanceTrend, activity };
+  }
+
+  /** The same company-wide figure Finance shows, or just their projects for someone who can't open them all. */
+  private companyParties(member: MemberContext, scope: Prisma.TransactionWhereInput) {
+    return member.isAdmin || member.allProjects ? this.finance.companyBalances(member.companyId) : this.finance.scopedBalances(scope);
   }
 
   /** Headline numbers for today, across the company (not narrowed by the filters). */
@@ -142,7 +147,7 @@ export class DashboardService {
       const accounts = await this.prisma.account.findMany({ where: { companyId: member.companyId, deletedAt: null } });
       const moves = await this.finance.movements(member.companyId, { accountIds: accounts.map((a) => a.id) });
       cashAndBank = round2(accounts.reduce((s, a) => s + FinanceService.balance(Number(a.openingBalance), moves.get(a.id)), 0));
-      const parties = await this.partyBalances({ companyId: member.companyId, OR: [{ projectId: null }, { projectId: { in: projectIds } }] });
+      const parties = await this.companyParties(member, { companyId: member.companyId, OR: [{ projectId: null }, { projectId: { in: projectIds } }] });
       receivables = parties.receivables;
       payables = parties.payables;
       netCash = round2(cashAndBank + receivables - payables);
@@ -186,27 +191,6 @@ export class DashboardService {
       staffTotal,
       payrollDue,
     };
-  }
-
-  /** Sum of what parties owe the company (receivables) and what it owes them (payables), over approved entries. */
-  private async partyBalances(where: Prisma.TransactionWhereInput) {
-    const [sums, spent] = await Promise.all([
-      this.prisma.transaction.groupBy({ by: ['partyId', 'type'], where: { ...where, ...POSTED, partyId: { not: null } }, _sum: { total: true } }),
-      // Petty cash a party spent is no longer owed by them.
-      this.prisma.transaction.groupBy({ by: ['chargedToPartyId'], where: { ...where, ...POSTED, chargedToPartyId: { not: null } }, _sum: { total: true } }),
-    ]);
-    const balance = new Map<string, number>();
-    for (const s of sums) {
-      balance.set(s.partyId!, (balance.get(s.partyId!) ?? 0) + partyBalanceEffect(s.type as TransactionKind, Number(s._sum.total ?? 0)));
-    }
-    for (const s of spent) balance.set(s.chargedToPartyId!, (balance.get(s.chargedToPartyId!) ?? 0) - Number(s._sum.total ?? 0));
-    let receivables = 0;
-    let payables = 0;
-    for (const b of balance.values()) {
-      if (b > 0) receivables += b;
-      else payables -= b;
-    }
-    return { receivables: round2(receivables), payables: round2(payables) };
   }
 
   /** Active (ongoing) projects with progress, cost against budget, money and open problems. */
@@ -256,7 +240,7 @@ export class DashboardService {
   }
 
   /** Cash in vs out (cumulative over the range), expense mix per month, and receivables vs payables. */
-  private async moneyBlock(scope: Prisma.TransactionWhereInput, from: string, to: string, months: string[]) {
+  private async moneyBlock(scope: Prisma.TransactionWhereInput, from: string, to: string, months: string[], balances: Promise<{ receivables: number; payables: number }>, openingBalances: boolean) {
     const rows = await this.prisma.transaction.findMany({
       where: { ...scope, ...POSTED, date: { gte: dayDate(from), lte: dayDate(to) } },
       select: { type: true, otherParty: true, chargedToPartyId: true, total: true, date: true },
@@ -283,7 +267,7 @@ export class DashboardService {
       let run = 0;
       return arr.map((v) => (run = round2(run + v)));
     };
-    const parties = await this.partyBalances(scope);
+    const parties = await balances;
     return {
       months,
       cumulativeIn: cumulative(inn),
@@ -293,6 +277,7 @@ export class DashboardService {
       salaries: salaries.map(round2),
       receivables: parties.receivables,
       payables: parties.payables,
+      openingBalances,
     };
   }
 
@@ -483,7 +468,7 @@ export class DashboardService {
     const [byType, byCode, parties, first, codes] = await Promise.all([
       this.prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where, _sum: { total: true } }),
       this.prisma.transaction.groupBy({ by: ['costCodeId', 'type', 'otherParty'], where: { ...where, type: { in: [...EXPENSE_TYPES, ...EXPENSE_CREDITS, 'payment_out'] } }, _sum: { total: true } }),
-      this.partyBalances({ companyId: member.companyId, projectId: project.id }),
+      this.finance.scopedBalances({ companyId: member.companyId, projectId: project.id }),
       this.prisma.transaction.findFirst({ where, orderBy: { date: 'asc' }, select: { date: true } }),
       this.prisma.costCode.findMany({ where: { companyId: member.companyId } }),
     ]);

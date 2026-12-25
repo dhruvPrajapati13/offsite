@@ -9,7 +9,8 @@ import { hasPermission, type MemberContext } from '../common/request-context.js'
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { fieldError, nextNumber } from './common.js';
+import { claimDocNumber } from '../common/numbering.js';
+import { fieldError } from './common.js';
 import { StockService } from './stock.service.js';
 import { receivedByRequestLine } from './queries.js';
 
@@ -42,7 +43,7 @@ export class MaterialRequestsService implements OnModuleInit {
   async create(member: MemberContext, projectId: string, body: RequestBody) {
     const id = await this.prisma.$transaction(async (tx) => {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
-      const number = body.number ?? (await nextNumber(tx, member.companyId, 'MR'));
+      const number = await claimDocNumber(tx, member.companyId, 'MR', body.number);
       const r = await tx.materialRequest.create({
         data: {
           companyId: member.companyId,

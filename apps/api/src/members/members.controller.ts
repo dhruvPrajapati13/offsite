@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   NotFoundException,
@@ -17,6 +18,7 @@ import { inviteMemberSchema, updateMemberSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { assertWithinOwnAccess } from '../common/role-access.js';
 import { AuthService } from '../auth/auth.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { linkPartiesToMember } from '../common/staff-link.js';
@@ -92,6 +94,9 @@ export class MembersController {
   @RequirePermission('settings', 'edit')
   async invite(@CurrentMember() member: MemberContext, @Body({ schema: inviteMemberSchema }) body: z.output<typeof inviteMemberSchema>) {
     const companyId = member.companyId;
+    assertWithinOwnAccess(member, await this.assertRole(companyId, body.roleId));
+    await this.assertProjects(companyId, body.projectIds);
+    await this.assertProjectAccess(member, body.allProjects, body.projectIds);
     const [company, seatsUsed] = await Promise.all([
       this.prisma.company.findUniqueOrThrow({ where: { id: companyId } }),
       this.prisma.companyMember.count({ where: { companyId, status: 'active' } }),
@@ -99,9 +104,6 @@ export class MembersController {
     if (seatsUsed >= company.seatLimit) {
       throw new BadRequestException(`All ${company.seatLimit} seats are in use. Remove someone or raise the seat limit.`);
     }
-    await this.assertRole(companyId, body.roleId);
-    await this.assertProjects(companyId, body.projectIds);
-
     let tempPassword: string | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       let user = await tx.user.findUnique({ where: { email: body.email } });
@@ -140,11 +142,21 @@ export class MembersController {
     @Body({ schema: updateMemberSchema }) body: z.output<typeof updateMemberSchema>,
   ) {
     const target = await this.findMember(member.companyId, memberId);
+    assertWithinOwnAccess(member, target.role);
     if (body.roleId && body.roleId !== target.roleId) {
       const newRole = await this.assertRole(member.companyId, body.roleId);
       if (target.role.isAdmin && !newRole.isAdmin) await this.assertNotLastAdmin(member.companyId, memberId);
+      if (memberId === member.id) throw new ForbiddenException('You can’t change your own role; ask another Admin');
+      assertWithinOwnAccess(member, newRole);
     }
     if (body.projectIds) await this.assertProjects(member.companyId, body.projectIds);
+    const current = target.projectMembers.map((p) => p.projectId);
+    const added = (body.projectIds ?? []).filter((id) => !current.includes(id));
+    const removed = body.projectIds ? current.filter((id) => !body.projectIds!.includes(id)) : [];
+    const hadAll = target.allProjects || target.role.isAdmin;
+    const allChanged = body.allProjects !== undefined && body.allProjects !== hadAll;
+    if (memberId === member.id && (allChanged || added.length || removed.length)) throw new ForbiddenException('You can’t change your own project access; ask another Admin');
+    await this.assertProjectAccess(member, allChanged && !!body.allProjects, added);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: target.userId }, select: { name: true, email: true } });
     const identity: { name?: string; email?: string } = {};
     if (body.name && body.name !== user.name) identity.name = body.name;
@@ -174,6 +186,7 @@ export class MembersController {
   async remove(@CurrentMember() member: MemberContext, @Param('memberId', uuid) memberId: string) {
     if (memberId === member.id) throw new BadRequestException("You can't remove yourself");
     const target = await this.findMember(member.companyId, memberId);
+    assertWithinOwnAccess(member, target.role);
     if (target.role.isAdmin) await this.assertNotLastAdmin(member.companyId, memberId);
     await this.prisma.$transaction([
       this.prisma.companyMember.update({ where: { id: memberId }, data: { status: 'removed' } }),
@@ -185,7 +198,7 @@ export class MembersController {
   private async findMember(companyId: string, memberId: string) {
     const m = await this.prisma.companyMember.findFirst({
       where: { id: memberId, companyId, status: 'active' },
-      include: { role: true },
+      include: { role: true, projectMembers: { select: { projectId: true }, where: { project: { deletedAt: null } } } },
     });
     if (!m) throw new NotFoundException('Member not found');
     return m;
@@ -201,6 +214,16 @@ export class MembersController {
     if (!projectIds.length) return;
     const count = await this.prisma.project.count({ where: { id: { in: projectIds }, companyId, deletedAt: null } });
     if (count !== new Set(projectIds).size) throw new BadRequestException('One or more projects were not found');
+  }
+
+  /** Someone who can't open every project can only give access to the ones they can. */
+  private async assertProjectAccess(member: MemberContext, allProjects: boolean, projectIds: string[]) {
+    if (member.isAdmin || member.allProjects) return;
+    if (allProjects) throw new ForbiddenException('Only someone with access to every project can give it');
+    const ids = [...new Set(projectIds)];
+    if (ids.length && (await this.prisma.projectMember.count({ where: { memberId: member.id, projectId: { in: ids } } })) !== ids.length) {
+      throw new ForbiddenException('You can only give access to projects you can open');
+    }
   }
 
   /**

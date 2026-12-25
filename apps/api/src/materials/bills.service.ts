@@ -11,7 +11,9 @@ import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { fieldError, nextNumber, type Tx } from './common.js';
+import { lockStock, lockTransactions } from '../common/locks.js';
+import { claimDocNumber } from '../common/numbering.js';
+import { fieldError, type Tx } from './common.js';
 import { StockService } from './stock.service.js';
 import { MaterialEntriesService } from './entries.service.js';
 
@@ -83,6 +85,7 @@ export class MaterialBillsService {
 
   async createBill(member: MemberContext, projectId: string, body: BillBody) {
     const id = await this.prisma.$transaction(async (tx) => {
+      await lockStock(tx, projectId);
       await this.assertRefs(tx, member, body);
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       const picked = body.lines.filter((l) => l.receivedLineId);
@@ -136,7 +139,11 @@ export class MaterialBillsService {
           },
         },
       });
-      if (picked.length) await tx.materialEntryLine.updateMany({ where: { id: { in: picked.map((l) => l.receivedLineId!) } }, data: { billedById: t.id } });
+      if (picked.length) {
+        // Claims only lines still unbilled: if another bill got there first, this one isn't saved.
+        const claimed = await tx.materialEntryLine.updateMany({ where: { id: { in: picked.map((l) => l.receivedLineId!) }, billedById: null }, data: { billedById: t.id } });
+        if (claimed.count !== picked.length) throw fieldError('lines', 'One of these received items has just been billed; pick the items again');
+      }
 
       // Lines added straight to the bill are received now ("Purchased").
       const direct = body.lines.filter((l) => !l.receivedLineId);
@@ -202,7 +209,7 @@ export class MaterialBillsService {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       await this.stock.assertAvailable(tx, projectId, body.lines);
       const totals = computeMaterialBill({ lines: body.lines, gstRate: body.gstRate, discount: body.discount, charges: body.charges });
-      const number = body.number ?? (await nextNumber(tx, member.companyId, 'MRET'));
+      const number = await claimDocNumber(tx, member.companyId, 'MRET', body.number);
       const materials = await this.materialNames(tx, body.lines.map((l) => l.materialId));
       const t = await tx.transaction.create({
         data: {
@@ -266,6 +273,8 @@ export class MaterialBillsService {
     });
     if (!t || !(t.type === 'material_return' || (t.type === 'purchase' && t.items.some((i) => i.materialId)))) throw new NotFoundException('Material bill not found');
     await this.prisma.$transaction(async (tx) => {
+      await lockStock(tx, projectId);
+      await lockTransactions(tx, [t.id]);
       if (t.type === 'purchase') {
         await tx.materialEntryLine.updateMany({ where: { billedById: t.id }, data: { billedById: null } });
         const auto = await tx.materialEntry.findMany({ where: { billId: t.id, deletedAt: null }, select: { id: true } });

@@ -210,7 +210,7 @@ export function DailyAttendance({
                   ? wageFor(e.status, row.worker.dailyWage, Number(e.overtimeHours) || 0, row.worker.overtimeRate)
                   : row.wage
                 : 0;
-              const readOnly = !canMark || !!row.markedElsewhere;
+              const readOnly = !canMark || !!row.markedElsewhere || row.billed;
               const menu = (
                 <RowMenu
                   label={`Actions for ${row.worker.name}`}
@@ -229,6 +229,7 @@ export function DailyAttendance({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{row.worker.name}</p>
                       <p className="truncate text-xs text-muted">
+                        {row.billed && <span className="font-medium text-brand-700">Billed · </span>}
                         {[row.worker.trade, row.worker.contractor?.name ?? "Direct", `${formatINR(row.worker.dailyWage)}/day`].filter(Boolean).join(" · ")}
                       </p>
                     </div>
@@ -249,7 +250,7 @@ export function DailyAttendance({
                               role="radio"
                               aria-checked={active}
                               disabled={readOnly}
-                              title={active && !readOnly ? "Click again to clear" : ATTENDANCE_STATUS_LABELS[s]}
+                              title={row.billed ? "Already on a contractor bill. Delete that bill first to change it" : active && !readOnly ? "Click again to clear" : ATTENDANCE_STATUS_LABELS[s]}
                               onClick={() => setRow(row, { status: active ? null : s })}
                               className={cn(
                                 "border-l border-line px-2.5 py-1.5 text-xs font-medium first:border-l-0 disabled:cursor-default",

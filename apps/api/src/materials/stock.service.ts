@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { round2, STOCK_IN_TYPES, type MaterialEntryType } from '@offsite/shared';
+import { STOCK_IN_TYPES, type MaterialEntryType } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { lockStock } from '../common/locks.js';
 import { fieldError, fmtQty, type Tx } from './common.js';
 
 export interface StockLevel {
@@ -65,9 +67,10 @@ export class StockService {
 
   /**
    * Refuses taking out more than is in stock. Lines of the same material are added up; the error points at the
-   * line that goes over.
+   * line that goes over. Locks the project's stock, so the answer still holds when the entry is saved.
    */
-  async assertAvailable(tx: Tx, projectId: string, lines: { materialId: string; quantity: number }[], path = 'lines') {
+  async assertAvailable(tx: Prisma.TransactionClient, projectId: string, lines: { materialId: string; quantity: number }[], path = 'lines') {
+    await lockStock(tx, projectId);
     const ids = [...new Set(lines.map((l) => l.materialId))];
     const [levels, materials] = await Promise.all([
       this.levels(projectId, { materialIds: ids, tx }),
@@ -76,7 +79,7 @@ export class StockService {
     const unit = new Map(materials.map((m) => [m.id, m.unit]));
     const taken = new Map<string, number>();
     lines.forEach((l, i) => {
-      const total = round2((taken.get(l.materialId) ?? 0) + l.quantity);
+      const total = r3((taken.get(l.materialId) ?? 0) + l.quantity);
       taken.set(l.materialId, total);
       const stock = this.level(levels, l.materialId).stock;
       if (total > stock + 1e-9) throw fieldError(`${path}.${i}.quantity`, `Only ${fmtQty(stock)} ${unit.get(l.materialId) ?? ''} in stock`.trim());
