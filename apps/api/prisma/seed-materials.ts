@@ -158,5 +158,10 @@ export async function seedMaterials(prisma: PrismaClient, companyId: string) {
       lines: { create: [{ materialId: m['PPC Cement'], quantity: 4, sort: 0 }] },
     },
   });
+  // Claimed as the API would, so the next request and receipt carry on from here.
+  await prisma.documentNumber.createMany({
+    data: [['MR', 'MR-1'], ['MR', 'MR-2'], ['GRN', 'GRN-1'], ['GRN', 'GRN-2']].map(([series, number]) => ({ companyId, series, key: number.toLowerCase(), number })),
+    skipDuplicates: true,
+  });
   return true;
 }

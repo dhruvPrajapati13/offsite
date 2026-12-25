@@ -12,6 +12,8 @@ interface Crumb {
   href?: string;
 }
 
+const isId = (seg?: string) => !!seg && /^[0-9a-f-]{36}$/i.test(seg);
+
 /** Where you are: section › project › tab. The last crumb is the current page. */
 export function Breadcrumbs({ companyId }: { companyId: string }) {
   const pathname = usePathname();
@@ -25,12 +27,14 @@ export function Breadcrumbs({ companyId }: { companyId: string }) {
     crumbs.push({ label: "Projects", href: `${base}/projects` });
     crumbs.push({ label: "", href: `${base}/p/${projectId}/dashboard` });
     const tab = tabs.find((t) => t.slug === segs[2]);
-    if (tab) crumbs.push({ label: tab.label });
+    // On a document inside the tab, such as one BOQ, the tab leads back to its list.
+    if (tab) crumbs.push({ label: tab.label, href: segs.length > 3 ? `${base}/p/${projectId}/${tab.slug}` : undefined });
   } else {
     segs.forEach((seg, i) => {
-      // Ids (cuid-like) aren't readable; skip them.
-      if (/^[a-z0-9]{20,}$/i.test(seg)) return;
-      crumbs.push({ label: segmentLabel(seg), href: `${base}/${segs.slice(0, i + 1).join("/")}` });
+      // Ids aren't readable. The word before one ("runs") has no page of its own, so it stands for the record.
+      if (isId(seg)) return;
+      const upTo = i + (isId(segs[i + 1]) ? 2 : 1);
+      crumbs.push({ label: segmentLabel(seg), href: `${base}/${segs.slice(0, upTo).join("/")}` });
     });
   }
 
@@ -44,7 +48,7 @@ export function Breadcrumbs({ companyId }: { companyId: string }) {
               {i > 0 && <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-ink-300 md:block" aria-hidden />}
               {c.label === "" && projectId ? (
                 <ProjectCrumb projectId={projectId} href={c.href!} last={last} />
-              ) : last || !c.href ? (
+              ) : !c.href || (last && !(projectId && segs.length > 3)) ? (
                 <span className="truncate font-medium text-text" aria-current="page">
                   {c.label}
                 </span>

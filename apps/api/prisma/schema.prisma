@@ -277,7 +277,7 @@ model Unit {
 /// Deleted documents keep theirs.
 model DocumentNumber {
   companyId String @db.Uuid
-  series    String // MR | GRN | DC | MRET
+  series    String // MR | GRN | DC | MRET | INV | PI | BOQ | PO | WO
   key       String
   number    String
 

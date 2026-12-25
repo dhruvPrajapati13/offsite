@@ -20,7 +20,7 @@
 
 ![Offsite project grid showing site status, progress, schedules and cash flow](docs/readme/projects.jpg)
 
-Offsite connects what happens on site with what the office needs to know. A supervisor can record a material delivery, an accountant can bill the received items, and a project manager can see the cost against budget. People who work for several companies can switch workspaces with separate roles and project access in each.
+Offsite connects what happens on site with what the office needs to know. A supervisor records progress and deliveries, the office bills the client for work done and pays vendors for what was ordered and received, and a project manager sees the margin. People who work for several companies can switch workspaces with separate roles and project access in each.
 
 <details>
 <summary><strong>See the company dashboard and mobile project overview</strong></summary>
@@ -79,7 +79,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-The seed script needs the compiled shared package and generated Prisma client. The seed is optional if you want to [create a new company](http://localhost:3000/signup). On subsequent starts, run **`pnpm dev`**. It rebuilds the shared package and regenerates the Prisma client before starting the development servers.
+The seed script needs the compiled shared package and generated Prisma client. It compiles the API and briefly runs it on a spare port, because the BOQ, order, equipment and to-do samples are entered through the API. Running it again adds only the parts that are missing. The seed is optional if you want to [create a new company](http://localhost:3000/signup). On subsequent starts, run **`pnpm dev`**. It rebuilds the shared package and regenerates the Prisma client before starting the development servers.
 
 | Web app | API health | OpenAPI |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 | Accountant | `accounts@offsite.test` | Review project ledgers, approve project entries and run payroll |
 | HR | `hr@offsite.test` | Check rosters, leave balances, attendance and payroll |
 
-**Start with Green Valley Residency.** Open **Projects → Green Valley Residency → Overview** and switch between Financial and Operational. Follow a task into its progress history, then open Material to inspect stock movements. Sign in as the Supervisor to see how the same workspace changes with project access.
+**Start with Green Valley Residency.** Open **Projects → Green Valley Residency → Overview** and switch between Financial and Operational. Open **BOQ** to follow an item from its tasks to a client bill, **Purchase orders** to follow a request to its receipt and bill, and **Tasks → Timeline** for the plan against its baseline. Sign in as the Supervisor to see how the same workspace changes with project access.
 
 ## Product tour
 
@@ -116,21 +116,26 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 | **Projects** | Search, filter, pin and export sites. Switch between the illustrated grid and the detailed list. Offsite remembers the view in your browser. |
 | **Approvals** | Review requests assigned to you, track your submissions and approve or reject with a comment. The notification bell shows updates. |
 | **Library** | Maintain material categories, units, HSN codes and specifications across sites. |
+| **Equipment** | Keep a register of owned and rented machines with meter readings, fuel, service dates, expiring papers and cost. |
 | **Team Schedule** | Manage shifts, rosters, holidays, staff attendance and leave balances. Export the monthly muster roll. |
 | **Finance** | Track project and office transactions, party ledgers, petty cash, bank transfers and payment requests through settlement. |
 | **Payroll** | Calculate pay from attendance, recover advances, manage contractor bills and print payslips. Paying a run posts entries to Finance. |
-| **Reports** | Search 31 reports across seven groups. View results, export Excel files or use the print layout to save a PDF. Access depends on role. |
-| **Settings** | Manage company details, team access, permissions, cost codes, units and approval rules. |
+| **Reports** | Search 39 reports across eight groups. View results, export Excel files or use the print layout to save a PDF. Access depends on role. |
+| **Settings** | Manage company details, team access, permissions, cost codes, units, approval rules and workflow controls. Admins can read the activity log. |
 
 <details>
 <summary><strong>Inside a project</strong></summary>
 
 - **Design and files** keep drawing versions, review decisions, pinned comments and project documents together.
-- **Tasks** track groups, quantities, dependencies, progress photos and delays on a timeline.
+- **BOQ** holds priced items, agreed versions, milestones and the project budget. Client bills follow the work done, with retention and GST.
+- **Tasks** track groups, quantities, links, planned resources, progress photos and reasons for delay. The timeline shows the plan against its baseline, and replanning previews new dates before applying them.
+- **To do** lists jobs with an assignee, due time, repeats and an optional task. Private ones are seen only by their creator and assignee.
 - **Attendance** records named workers by contractor, including overtime and the wage for each day.
-- **Material** follows an estimate through requests, approvals, goods receipts, usage, wastage, site transfers and returns. Usage can be tied to tasks.
-- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. Material bills can use unbilled receipts or direct entries.
-- **Overview and Settings** show project progress, costs, team assignments and site information. The bill of quantities (BOQ) tab is still under development.
+- **Material** follows an estimate through requests, approvals, goods receipts, usage, wastage, site transfers and returns. Usage can be tied to tasks, machines or subcontractors.
+- **Purchase orders** turn approved requests into orders, and compare each bill with what was ordered and received.
+- **Subcontracts** hold work orders, measured work, bills and retention.
+- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. Material bills can use unbilled receipts or direct entries. Debit notes, credit notes and write-offs correct a bill.
+- **Overview and Settings** show project progress, costs, team assignments and site information.
 
 </details>
 
@@ -142,7 +147,7 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 | [API](apps/api) | NestJS 12, Prisma 7, PostgreSQL, ExcelJS | [Modules](apps/api/src) · [Schema](apps/api/prisma/schema.prisma) · [Migrations](apps/api/prisma/migrations) |
 | [Shared](packages/shared/src) | TypeScript, Zod | [Permissions](packages/shared/src/permissions.ts) · [Site rules](packages/shared/src/site.ts) · [Payroll](packages/shared/src/payroll.ts) |
 
-The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.config.ts) forward those requests to NestJS. The API checks company membership, permissions and project access before querying PostgreSQL through Prisma.
+The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.config.ts) forward those requests to NestJS. The API checks company membership, permissions and project access before querying PostgreSQL through Prisma. The [system design](docs/system-design.md) explains the data model, status flows, permissions, and money and stock rules.
 
 ### Commands
 
@@ -154,7 +159,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 | `pnpm lint` | Run oxlint for the API and ESLint for the web app |
 | `pnpm db:migrate` | Apply development migrations and create a migration for schema changes |
 | `pnpm --filter api run db:generate` | Regenerate the Prisma client without running a migration |
-| `pnpm db:seed` | Populate the local demo company, projects, team, materials, accounts and payroll |
+| `pnpm db:seed` | Populate the local demo company with sample records for every module |
 | `pnpm typecheck` | Type-check every package |
 | `pnpm db:check` | List records that don't add up: negative stock, repeated numbers, over-settled bills. Reads only |
 | `pnpm db:backup` | Back up the development database to `apps/api/backups`. `pnpm --filter api run db:restore-check` proves the newest backup restores |
@@ -176,7 +181,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 <details>
 <summary><strong>Approvals, files and reporting</strong></summary>
 
-- The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs and material requests. It matches an active rule by document type and amount, preferring the highest applicable minimum.
+- The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs, material requests, purchase orders and work orders. It matches an active rule by document type and amount, preferring the highest applicable minimum.
 - A role or named person approves each level in sequence. Payment requests and office entries that require approval go to admins. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
 - Without a matching rule, most documents receive automatic approval. Material requests stay pending for someone with project approval permission. The notification bell polls for decisions, assignments and payments.
 - `StorageService` stores uploads under `UPLOAD_DIR` or in an S3-compatible bucket (`STORAGE_DRIVER`; `pnpm --filter api run storage:copy` moves existing files) and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
@@ -192,12 +197,12 @@ The [shared package](packages/shared/src) supplies calculations to form previews
 **Transactions and balances**
 
 - Only approved, undeleted transactions count towards balances, dashboards and reports. Finance viewers see all transactions within their scope. Members with create-only access see their own entries.
-- `computeTransactionTotals` splits GST evenly into CGST and SGST and rounds to paise. IGST is unsupported.
-- **Party balance** = sales invoices + payments out − payments in − purchase bills. Positive means the party owes the company. Negative means the company owes the party, including advances received before invoicing.
+- `computeTransactionTotals` splits GST evenly into CGST and SGST and rounds to paise. Between two states it charges IGST, worked out from the two GST numbers unless the bill says otherwise.
+- **Party balance** = sales invoices + payments out − payments in − purchase bills, adjusted by returns, notes and write-offs. Positive means the party owes the company. Negative means the company owes the party, including advances received before invoicing.
 
 **Site progress and materials**
 
-- Progress is the duration-weighted average of leaf tasks. An incomplete task becomes delayed after its end date.
+- Progress is the duration-weighted average of leaf tasks, leaving out cancelled ones. A task that isn't completed is late after its end date. Reaching 100% offers to complete a task but doesn't do it.
 - Receipts and inbound transfers increase stock, excluding defective inbound quantities. Usage, wastage, transfers out and vendor returns reduce stock. Outbound quantities cannot exceed available stock.
 - `computeMaterialBill` applies each line's discount before GST, then adds charges and adjusts for discounts, deductions and rounding. A vendor return reduces both the amount owed and project expense. An outbound site transfer leaves balances unchanged.
 
@@ -225,7 +230,7 @@ The [shared package](packages/shared/src) supplies calculations to form previews
 ## Testing
 
 > [!CAUTION]
-> **`pnpm test` empties the database named by `DATABASE_URL_TEST`.** Playwright creates companies and records through the running API, so check which database that API uses before starting browser tests.
+> **`pnpm test` empties the database named by `DATABASE_URL_TEST`.** Never point it at a database you want to keep.
 
 | Command | Coverage |
 | --- | --- |
@@ -233,7 +238,7 @@ The [shared package](packages/shared/src) supplies calculations to form previews
 | `pnpm test` | API unit tests followed by [end-to-end suites](apps/api/test) against PostgreSQL |
 | `pnpm test:browser` | [Playwright scenarios](apps/web/e2e) in Chromium |
 
-For browser tests, install Chromium once with `pnpm --filter web exec playwright install chromium`. [Playwright](apps/web/playwright.config.ts) reuses local servers on ports 3000 and 4000. If they are stopped, run `pnpm build` first so it can start the built apps.
+For browser tests, install Chromium once with `pnpm --filter web exec playwright install chromium`. The command builds both apps into their own folders and serves them on ports 3100 and 4100 with an empty test database, so running development servers and their data are left alone.
 
 <details>
 <summary><strong>Test coverage and isolated API runs</strong></summary>
@@ -255,6 +260,10 @@ E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config
 | `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, cost by cost code |
 | `reports` | catalogue by role, sales/GST, cost codes, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
 | `materials` | material library, requests and approvals, receipts, balances, stock movements and billing |
+| `integrity`, `auth-security`, `audit` | saves at the same time, rejected documents, privilege limits, sign-in limits, old and new values in the audit log, stale and repeated saves |
+| `boq`, `billing` | BOQ versions and import, work done, RA and milestone bills, IGST, retention, and dashboard figures against the ledger |
+| `purchasing`, `subcontracts`, `controls`, `equipment` | orders to payment, limits and their approval, corrections, readings, fuel and machine cost |
+| `planning`, `todo` | statuses, links and loops, baselines, replanning, delays, private and repeating to-dos |
 
 Each browser scenario signs up a fresh company.
 
@@ -266,17 +275,19 @@ Each browser scenario signs up a fresh company.
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |
 | `finance` | party ledgers, payments in and out, and transfers to project members |
 | `material` | request, receive, use, transfer, bill and return material |
+| `boq` | price and agree a BOQ, record work, bill the client and receive the payment |
+| `orders` | request to order, receipt, bill and payment, and a subcontract from work order to bill |
+| `planning` | statuses, baseline, replanning, timeline and to-dos |
+| `safety` | stale edits, history and the activity log |
 
 </details>
 
 ## Roadmap
 
-Milestones 1–4 cover the foundation, project workflows, company operations, dashboards and reports. See the [development plan](Offsite_Development_Plan.docx) for the full scope.
-
 | Area | Remaining work |
 | --- | --- |
-| Bill of quantities | BOQ entry, cost-code budgets, running account bills and BOQ reports |
-| Production readiness | Hosting, backups, monitoring, security hardening and S3 storage |
-| Delivery | Email notifications and server-generated PDFs. Today, notifications appear in the app and users can print to PDF. |
+| Going live | Choose a host, then set up its file bucket, SMTP account and error monitoring. The code for files, mail and backups is ready. |
+| Delivery | PDFs made on the server. Today, people print or save a PDF from the browser. |
+| Later modules | Meetings, custom fields, alternate units and sale of material |
 
 <p align="right"><a href="#offsite">Back to top ↑</a></p>

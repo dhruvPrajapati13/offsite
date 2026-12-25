@@ -146,6 +146,7 @@ test("adds a repeating to-do and a private one, filters and ticks off", async ({
   await form.getByLabel("What needs doing").fill("Talk to Ravi about pay");
   await form.getByLabel("Private").check();
   await form.getByRole("button", { name: "Add to-do" }).click();
+  await expect(form).toBeHidden();
   await expect(page.getByText("Every Mon")).toBeVisible();
   await shot(page, "todos");
 

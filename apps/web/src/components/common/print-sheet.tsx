@@ -29,7 +29,7 @@ export function PrintSheet({ title, number, meta, signature, printOnly, children
               {company?.gstin && <p className="text-xs text-muted">GSTIN {company.gstin}</p>}
             </div>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-base font-semibold">{title}</p>
             <p>{number}</p>
             {meta && <p className="text-xs text-muted">{meta}</p>}

@@ -12,6 +12,7 @@ import { seedTeam } from './seed-team.js';
 import { seedFinance } from './seed-finance.js';
 import { seedPayroll } from './seed-payroll.js';
 import { seedMaterials } from './seed-materials.js';
+import { seedModules } from './seed-modules.js';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 const PASSWORD = 'Admin@123';
@@ -24,12 +25,14 @@ async function main() {
     console.log('Demo company already present.');
   }
   const admin = await prisma.companyMember.findFirstOrThrow({ where: { user: { email: 'admin@offsite.test' }, company: { name: 'Sample Builders Pvt Ltd' } } });
-  if (await seedSiteData(prisma, admin.companyId)) console.log('Added parties, transactions, tasks, to-dos, labour attendance and drawings.');
+  if (await seedSiteData(prisma, admin.companyId)) console.log('Added parties, transactions, tasks, labour attendance and drawings.');
   // Milestone 3, in dependency order: staff attendance and leave, then accounts, then payroll (which pays from an account).
   await seedTeam(prisma, admin.companyId);
   await seedFinance(prisma, admin.companyId);
   await seedPayroll(prisma, admin.companyId);
   if (await seedMaterials(prisma, admin.companyId)) console.log('Added the material library, estimates, requests and stock entries.');
+  // Last, because these are entered through the API on top of everything above.
+  if (await seedModules(prisma, admin.companyId, PASSWORD)) console.log('Added BOQ and bills, purchase orders, subcontracts, equipment, planning and to-dos.');
 }
 
 async function seedFoundation() {

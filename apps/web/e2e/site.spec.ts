@@ -80,6 +80,7 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await page.keyboard.press("Escape");
   await expect(page.getByText("4/10 cum").first()).toBeVisible();
   await tab("Overview");
+  await page.waitForURL(/\/dashboard$/);
   await expect(page.getByText("40%")).toBeVisible();
 
   // Attendance: add a named worker and mark them present with 2 h overtime.

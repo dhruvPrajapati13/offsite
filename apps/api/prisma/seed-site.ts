@@ -136,6 +136,10 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
     });
   }
 
+  // Claimed as the API would, so this invoice number can't be used twice.
+  const invoices = txs.filter((t) => t.type === 'sales_invoice' && t.reference).map((t) => t.reference!);
+  await prisma.documentNumber.createMany({ data: invoices.map((number) => ({ companyId, series: 'INV', key: number.toLowerCase(), number })), skipDuplicates: true });
+
   // ---------- Tasks (Green Valley) ----------
   let sort = 0;
   const task = async (data: { name: string; parentId?: string; start: number; end: number; unit?: string; planned?: number; done?: number; from?: number; to?: number; assigneeId?: string; dependsOnId?: string }) =>

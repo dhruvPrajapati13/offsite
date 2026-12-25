@@ -64,7 +64,7 @@ function List({ projectId, base }: { projectId: string; base: string }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Figure label="BOQ value" value={formatINRShort(sum("value"))} hint="Before GST" />
+        <Figure label="BOQ value" value={formatINRShort(sum("value"))} hint="Before GST, drafts included" />
         <Figure label="Work done" value={formatINRShort(sum("workDone"))} hint={sum("value") ? `${((sum("workDone") / sum("value")) * 100).toFixed(1)}% of the value` : undefined} />
         <Figure label="Billed" value={formatINRShort(sum("billed"))} hint="Before GST" />
         <Figure label="Done, not billed" value={formatINRShort(sum("unbilled"))} hint={sum("unbilled") < 0 ? "Billed ahead of the work" : "Ready to bill"} />
