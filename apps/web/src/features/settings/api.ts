@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { PermissionMatrix } from "@offsite/shared";
+import type { PermissionMatrix, WorkflowControls } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 
@@ -44,6 +44,12 @@ export interface CompanyProfile {
 export function useCompanyProfile() {
   const companyId = useCompanyId();
   return useQuery({ queryKey: ["company", companyId], queryFn: () => api<CompanyProfile>(`/companies/${companyId}`) });
+}
+
+/** How strict the company is about entries past a limit. Every member may read it, so forms can ask for what is required. */
+export function useWorkflowControls() {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["workflow-controls", companyId], queryFn: () => api<WorkflowControls>(`/companies/${companyId}/workflow-controls`), staleTime: 60_000 });
 }
 
 export interface RoleRow {

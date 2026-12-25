@@ -11,6 +11,8 @@ const HINTS: Record<TransactionType, string> = {
   purchase: "Vendor bill with items and GST",
   expense: "Paid on the spot, at site or office",
   sales_invoice: "Bill raised to the client",
+  debit_note: "Lowers a vendor or subcontractor bill",
+  credit_note: "Lowers an invoice to the client",
 };
 
 export type MaterialEntryKind = "material_purchase" | "material_return";
@@ -40,7 +42,7 @@ export function AddTransactionMenu({ onPick, onPickMaterial }: { onPick: (t: Tra
         <Plus className="h-4 w-4" /> Add <ChevronDown className="h-3.5 w-3.5" />
       </Button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-64 rounded-lg border border-line bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-30 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg">
           {TRANSACTION_TYPES.map((t) => (
             <button
               key={t}

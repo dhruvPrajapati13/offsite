@@ -112,6 +112,7 @@ export function ApprovalPanel({ docType, docId, alsoInvalidate }: { docType: App
         <h3 className="text-sm font-semibold">Approval</h3>
         <ApprovalBadge status={request.status} showApproved />
       </div>
+      {request.reason && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{request.reason}</p>}
       <ApprovalSteps request={request} />
       {request.canAct && (
         <div className="mt-4 border-t border-line pt-4">

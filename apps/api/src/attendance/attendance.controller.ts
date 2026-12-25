@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { attendanceMarkSchema, attendanceRangeSchema, projectWorkersSchema, round2, wageFor, workerSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { claimVersion } from '../common/unit-of-work.js';
+import { WorkflowService } from '../common/workflow.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
@@ -23,6 +24,7 @@ export class AttendanceController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   // ---------- Workers ----------
@@ -195,6 +197,7 @@ export class AttendanceController {
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
     if (body.date > todayDate()) throw new BadRequestException('Attendance can’t be marked for a future date');
+    await this.workflow.assertDate(member, body.date);
     const ids = [...new Set(body.entries.map((e) => e.workerId))];
     if (ids.length !== body.entries.length) throw new BadRequestException('Each worker can appear once');
     const workers = await this.prisma.worker.findMany({

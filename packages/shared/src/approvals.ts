@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { trimmed } from './schemas.js';
 
-export const APPROVAL_DOC_TYPES = ['transaction', 'payment_request', 'leave_request', 'payroll_run', 'material_request'] as const;
+export const APPROVAL_DOC_TYPES = ['transaction', 'payment_request', 'leave_request', 'payroll_run', 'material_request', 'purchase_order', 'work_order'] as const;
 export type ApprovalDocType = (typeof APPROVAL_DOC_TYPES)[number];
 export const APPROVAL_DOC_LABELS: Record<ApprovalDocType, string> = {
   transaction: 'Payment entries and bills',
@@ -10,9 +10,11 @@ export const APPROVAL_DOC_LABELS: Record<ApprovalDocType, string> = {
   leave_request: 'Leave applications',
   payroll_run: 'Payroll runs',
   material_request: 'Material requests',
+  purchase_order: 'Purchase orders',
+  work_order: 'Subcontract work orders',
 };
 /** Document types where amount ranges make sense. */
-export const AMOUNT_DOC_TYPES: readonly ApprovalDocType[] = ['transaction', 'payment_request', 'payroll_run'];
+export const AMOUNT_DOC_TYPES: readonly ApprovalDocType[] = ['transaction', 'payment_request', 'payroll_run', 'purchase_order', 'work_order'];
 
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
@@ -88,6 +90,8 @@ export interface ApprovalRequestView {
   decidedAt: string | null;
   canAct: boolean;
   steps: ApprovalStepView[];
+  /** Why it needs approval when a workflow control asked for it, e.g. "Billed above the order". */
+  reason: string | null;
   /** Where to open the document in the app. */
   link: string;
 }

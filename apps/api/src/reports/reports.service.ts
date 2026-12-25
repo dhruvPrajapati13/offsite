@@ -21,9 +21,10 @@ import { BOQ_REPORTS } from './defs/boq.js';
 import { MONEY_REPORTS } from './defs/money.js';
 import { PROGRESS_REPORTS } from './defs/progress.js';
 import { TEAM_REPORTS } from './defs/team.js';
+import { ORDER_REPORTS } from './defs/orders.js';
 import { MATERIAL_REPORTS } from './defs/materials.js';
 
-const REPORTS: ReportDef[] = [...MONEY_REPORTS, ...BOQ_REPORTS, ...PROGRESS_REPORTS, ...MATERIAL_REPORTS, ...TEAM_REPORTS];
+const REPORTS: ReportDef[] = [...MONEY_REPORTS, ...BOQ_REPORTS, ...ORDER_REPORTS, ...PROGRESS_REPORTS, ...MATERIAL_REPORTS, ...TEAM_REPORTS];
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 
 const dateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });

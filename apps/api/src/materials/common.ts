@@ -10,6 +10,9 @@ export const fieldError = (path: string, message: string) => new BadRequestExcep
 /** Formats a quantity like the UI: up to 3 decimals, no trailing zeros. */
 export const fmtQty = (n: number) => String(Math.round(n * 1000) / 1000);
 
+/** Held while a project's purchase orders change, are received against or billed, so quantities can't be promised twice. */
+export const ordersKey = (projectId: string) => `orders:${projectId}`;
+
 export const MATERIAL_SELECT = {
   id: true,
   version: true,

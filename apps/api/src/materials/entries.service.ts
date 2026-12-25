@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import type { z } from 'zod';
 import {
   computeMaterialBill,
+  round3,
   type entryListQuerySchema,
   type receivedSchema,
   type transferInSchema,
@@ -18,11 +19,12 @@ import type { MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { lockStock } from '../common/locks.js';
+import { lockKey, lockStock } from '../common/locks.js';
 import { claimDocNumber } from '../common/numbering.js';
-import { fieldError, type Tx } from './common.js';
+import { WorkflowService } from '../common/workflow.service.js';
+import { fieldError, ordersKey, type Tx } from './common.js';
 import { StockService } from './stock.service.js';
-import { entryCounterpart, entryNames, openRequestLines, pendingTransfers } from './queries.js';
+import { entryCounterpart, entryNames, openRequestLines, orderedByRequestLine, pendingTransfers, receivedByOrderLine } from './queries.js';
 
 type ReceivedBody = z.output<typeof receivedSchema>;
 type UsageBody = z.output<typeof usageSchema>;
@@ -35,6 +37,7 @@ const ENTRY_INCLUDE = {
     include: {
       material: { select: { id: true, name: true, unit: true } },
       requestLine: { select: { id: true, request: { select: { id: true, number: true } } } },
+      orderLine: { select: { id: true, order: { select: { id: true, number: true } } } },
     },
     orderBy: { sort: 'asc' as const },
   },
@@ -49,13 +52,22 @@ export class MaterialEntriesService {
     private readonly stock: StockService,
     private readonly attachments: AttachmentsService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   /** Material received at site, against approved request lines or freely. */
   async received(member: MemberContext, projectId: string, body: ReceivedBody, opts: { tx?: Prisma.TransactionClient; billId?: string } = {}) {
+    // A bill that receives its own goods has checked its date, and has no vehicle or challan to give.
+    if (!opts.billId) {
+      await this.workflow.assertDate(member, body.date);
+      const controls = await this.workflow.controls(member.companyId);
+      if (controls.receiptChallanRequired && !body.deliveryChallan) throw fieldError('deliveryChallan', 'Enter the delivery challan number');
+      if (controls.receiptVehicleRequired && !body.vehicleNo) throw fieldError('vehicleNo', 'Enter the vehicle number');
+    }
     const write = async (tx: Prisma.TransactionClient) => {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       await this.assertParty(tx, member, body.partyId);
+      await this.matchOrders(tx, member, projectId, body);
       const lineIds = body.lines.map((l) => l.requestLineId).filter(Boolean) as string[];
       if (lineIds.length) {
         const reqLines = await tx.materialRequestLine.findMany({
@@ -82,7 +94,7 @@ export class MaterialEntriesService {
           billId: opts.billId ?? null,
           createdById: member.userId,
           lines: {
-            create: body.lines.map((l, i) => ({ materialId: l.materialId, quantity: l.quantity, specs: l.specs, requestLineId: l.requestLineId, sort: i })),
+            create: body.lines.map((l, i) => ({ materialId: l.materialId, quantity: l.quantity, specs: l.specs, requestLineId: l.requestLineId, orderLineId: l.orderLineId, sort: i })),
           },
         },
         include: { lines: { orderBy: { sort: 'asc' } } },
@@ -97,11 +109,41 @@ export class MaterialEntriesService {
     return e;
   }
 
+  /**
+   * Lines received against purchase orders: the order must be approved, open and with the same vendor. More than ordered
+   * may come in, since it is on site either way; the bill is where it is stopped.
+   */
+  private async matchOrders(tx: Tx, member: MemberContext, projectId: string, body: ReceivedBody) {
+    const ids = body.lines.map((l) => l.orderLineId).filter((x): x is string => !!x);
+    if (!ids.length) return;
+    await lockKey(tx, ordersKey(projectId));
+    const found = await tx.purchaseOrderLine.findMany({
+      where: { id: { in: ids }, order: { companyId: member.companyId, projectId, status: 'open', approvalStatus: 'approved' } },
+      select: { id: true, materialId: true, requestLineId: true, order: { select: { vendorId: true, number: true } } },
+    });
+    const byId = new Map(found.map((l) => [l.id, l]));
+    body.lines.forEach((l, i) => {
+      if (!l.orderLineId) return;
+      const o = byId.get(l.orderLineId);
+      if (!o || o.materialId !== l.materialId) throw fieldError(`lines.${i}.orderLineId`, 'Pick an item of an open, approved purchase order');
+      if (o.order.vendorId !== body.partyId) throw fieldError('partyId', `${o.order.number} is with another vendor`);
+      // Ordered for a request, so it fulfils the request.
+      l.requestLineId = o.requestLineId;
+    });
+  }
+
   async usage(member: MemberContext, projectId: string, body: UsageBody) {
+    await this.workflow.assertDate(member, body.date);
     const id = await this.prisma.$transaction(async (tx) => {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       if (body.taskId && !(await tx.task.count({ where: { id: body.taskId, projectId, deletedAt: null } }))) {
         throw fieldError('taskId', 'Pick a task of this project');
+      }
+      if (body.equipmentId && !(await tx.equipment.count({ where: { id: body.equipmentId, companyId: member.companyId, deletedAt: null, OR: [{ projectId }, { projectId: null }] } }))) {
+        throw fieldError('equipmentId', 'Pick equipment that is on this project');
+      }
+      if (body.workOrderId && !(await tx.workOrder.count({ where: { id: body.workOrderId, companyId: member.companyId, projectId, status: 'open', approvalStatus: 'approved' } }))) {
+        throw fieldError('workOrderId', 'Pick an open, approved work order of this project');
       }
       await this.stock.assertAvailable(tx, projectId, body.lines);
       const e = await tx.materialEntry.create({
@@ -111,7 +153,9 @@ export class MaterialEntriesService {
           type: body.type,
           date: body.date,
           taskId: body.type === 'used' ? body.taskId : null,
-          equipment: body.type === 'used' ? body.equipment : null,
+          equipment: body.type === 'used' && !body.equipmentId ? body.equipment : null,
+          equipmentId: body.type === 'used' ? body.equipmentId : null,
+          workOrderId: body.type === 'used' ? body.workOrderId : null,
           notes: body.notes,
           createdById: member.userId,
           lines: { create: body.lines.map((l, i) => ({ materialId: l.materialId, quantity: l.quantity, sort: i })) },
@@ -127,6 +171,7 @@ export class MaterialEntriesService {
   /** Sends material to another project; it shows there under "Pending to receive" until received. */
   async transferOut(member: MemberContext, projectId: string, body: TransferOutBody) {
     if (body.toProjectId === projectId) throw fieldError('toProjectId', 'Pick another project');
+    await this.workflow.assertDate(member, body.date);
     const target = await getAccessibleProject(this.prisma, member, body.toProjectId).catch(() => {
       throw fieldError('toProjectId', 'Pick a project you can open');
     });
@@ -212,6 +257,7 @@ export class MaterialEntriesService {
       include: { lines: { orderBy: { sort: 'asc' } } },
     });
     if (!out) throw new NotFoundException('Transfer not found');
+    await this.workflow.assertDate(member, body.date);
     const defect = new Map(body.lines.map((l) => [l.materialId, l.defectQty]));
     const id = await this.prisma.$transaction(async (tx) => {
       // The sender's lock: the transfer can't be deleted, or received by someone else, meanwhile.
@@ -258,10 +304,14 @@ export class MaterialEntriesService {
   /** "Pending to receive": transfers sent here, and approved request items not fully received. */
   async pendingReceive(member: MemberContext, projectId: string) {
     const [transfers, open] = await Promise.all([pendingTransfers(this.prisma, member.companyId, projectId), openRequestLines(this.prisma, member.companyId, projectId)]);
+    const [ordered, orders] = await Promise.all([orderedByRequestLine(this.prisma, open.map((o) => o.line.id)), this.pendingOrders(member, projectId)]);
     const partyIds = [...new Set(open.map((o) => o.line.orderedPartyId).filter(Boolean))] as string[];
     const parties = new Map((await this.prisma.party.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p]));
     const groups = new Map<string, { vendor: { id: string; name: string } | null; lines: unknown[] }>();
     for (const o of open) {
+      // What an open order will bring is received there.
+      const remaining = round3(o.remaining - (ordered.get(o.line.id)?.pending ?? 0));
+      if (remaining <= 0) continue;
       const key = o.line.orderedPartyId ?? '';
       const g = groups.get(key) ?? { vendor: o.line.orderedPartyId ? parties.get(o.line.orderedPartyId) ?? null : null, lines: [] };
       g.lines.push({
@@ -272,7 +322,7 @@ export class MaterialEntriesService {
         material: { id: o.line.material.id, name: o.line.material.name, unit: o.line.material.unit },
         quantity: Number(o.line.quantity),
         received: o.received,
-        remaining: o.remaining,
+        remaining,
         orderedAt: o.line.orderedAt,
       });
       groups.set(key, g);
@@ -287,7 +337,30 @@ export class MaterialEntriesService {
         lines: t.lines.map((l) => ({ material: l.material, quantity: Number(l.quantity) })),
       })),
       requestItems: [...groups.values()].sort((a, b) => (a.vendor ? 0 : 1) - (b.vendor ? 0 : 1)),
+      orders,
     };
+  }
+
+  /** Approved, open purchase orders with something still to come. Quantities only: anyone who receives goods sees these. */
+  private async pendingOrders(member: MemberContext, projectId: string) {
+    const orders = await this.prisma.purchaseOrder.findMany({
+      where: { companyId: member.companyId, projectId, status: 'open', approvalStatus: 'approved' },
+      include: { vendor: { select: { id: true, name: true } }, lines: { include: { material: { select: { id: true, name: true, unit: true } } }, orderBy: { sort: 'asc' } } },
+      orderBy: [{ deliveryDate: { sort: 'asc', nulls: 'last' } }, { date: 'asc' }],
+    });
+    const received = await receivedByOrderLine(this.prisma, orders.flatMap((o) => o.lines.map((l) => l.id)));
+    return orders
+      .map((o) => ({
+        id: o.id,
+        number: o.number,
+        date: isoDate(o.date),
+        deliveryDate: isoDate(o.deliveryDate),
+        vendor: o.vendor,
+        lines: o.lines
+          .map((l) => ({ lineId: l.id, material: l.material, specs: l.specs, quantity: Number(l.quantity), received: received.get(l.id) ?? 0, remaining: round3(Number(l.quantity) - (received.get(l.id) ?? 0)) }))
+          .filter((l) => l.remaining > 0),
+      }))
+      .filter((o) => o.lines.length);
   }
 
   /** Recent entries, newest first. */
@@ -340,6 +413,7 @@ export class MaterialEntriesService {
         include: { lines: true },
       });
       if (!e) throw new NotFoundException('Entry not found');
+      if (!opts.fromBill) await this.workflow.assertDate(member, e.date);
       if (e.billId && !opts.fromBill) throw new BadRequestException('This was received through a purchase bill; delete the bill instead');
       if (e.type === 'returned' && !opts.fromBill) throw new BadRequestException('Delete this return from the Transactions tab');
       if (e.lines.some((l) => l.billedById)) throw new BadRequestException('This receipt is on a purchase bill; delete the bill first');
@@ -369,6 +443,8 @@ export class MaterialEntriesService {
       task: r.taskId ? names.task.get(r.taskId) ?? null : null,
       counterpart: entryCounterpart(r, names),
       equipment: r.equipment,
+      machine: r.equipmentId ? names.machine.get(r.equipmentId) ?? null : null,
+      workOrder: r.workOrderId ? names.workOrder.get(r.workOrderId) ?? null : null,
       deliveryChallan: r.deliveryChallan,
       vehicleNo: r.vehicleNo,
       eWayBillNo: r.eWayBillNo,
@@ -390,6 +466,7 @@ export class MaterialEntriesService {
         amount: num(l.amount),
         specs: l.specs,
         request: l.requestLine ? { lineId: l.requestLine.id, id: l.requestLine.request.id, number: l.requestLine.request.number } : null,
+        order: l.orderLine?.order ?? null,
         billed: !!l.billedById,
       })),
     };

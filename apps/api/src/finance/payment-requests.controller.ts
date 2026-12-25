@@ -193,6 +193,7 @@ export class PaymentRequestsController implements OnModuleInit {
       items: [],
       staffPaymentType: null,
       chargedToPartyId: null,
+      equipmentId: null,
       settlements: [],
       attachmentIds: [],
     };

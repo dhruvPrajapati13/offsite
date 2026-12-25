@@ -19,6 +19,8 @@ const OPEN_LABEL: Record<ApprovalRequestView["docType"], string> = {
   leave_request: "Open the leave application",
   payroll_run: "Open the payroll run",
   material_request: "Open the material requests",
+  purchase_order: "Open the purchase order",
+  work_order: "Open the work order",
 };
 
 export default function ApprovalsPage() {
@@ -37,7 +39,7 @@ function ApprovalsInbox() {
 
   return (
     <div className="max-w-5xl">
-      <PageHeader title="Approvals" description="Payments, bills, payment requests, leave and payroll that need a decision" />
+      <PageHeader title="Approvals" description="Payments, bills, orders, payment requests, leave and payroll that need a decision" />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className={segTrack} role="tablist" aria-label="Approvals view">
           {tabs.map(([v, label]) => (

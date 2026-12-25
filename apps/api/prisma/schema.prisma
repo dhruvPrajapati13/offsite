@@ -124,6 +124,8 @@ model Company {
   workers         Worker[]
   /// Weekly off days (0 = Sunday … 6 = Saturday).
   weekOffDays     Int[]            @default([0])
+  /// Workflow controls set in Settings (see controls.ts in the shared package); anything missing uses its default.
+  controls        Json             @default("{}")
   accounts        Account[]
   documentNumbers DocumentNumber[]
 }
@@ -340,6 +342,10 @@ model Project {
   boqs              Boq[]
   budgetLines       ProjectBudgetLine[]
   proformaInvoices  ProformaInvoice[]
+  purchaseOrders    PurchaseOrder[]
+  workOrders        WorkOrder[]
+  equipment         Equipment[]
+  equipmentReadings EquipmentReading[]
 
   @@index([companyId, status])
 }
@@ -501,6 +507,9 @@ model Party {
   paymentRequests     PaymentRequest[]
   labourSettlements   LabourSettlement[]
   boqs                Boq[]
+  purchaseOrders      PurchaseOrder[]
+  workOrders          WorkOrder[]
+  equipment           Equipment[]
 
   @@unique([companyId, code])
   @@index([companyId, type])
@@ -532,6 +541,10 @@ enum TransactionType {
   salary_advance // advance paid to a staff member (M3)
   material_return // goods sent back to a vendor: lowers what is owed and the project's expense
   material_transfer // material sent to another project: for information, no effect on balances
+  debit_note // corrects a purchase bill: lowers what is owed and the cost
+  credit_note // corrects a sales invoice: lowers what the client owes and the income
+  write_off_payable // part of a purchase bill that will not be paid
+  write_off_receivable // part of a sales invoice that will not be received
 }
 
 /**
@@ -573,7 +586,12 @@ model Transaction {
   /// Sales invoice raised from a BOQ: which one, and whether for quantities done (ra) or milestones.
   boqId               String?           @db.Uuid
   invoiceKind         String?
-  /// Part of the invoice total the client keeps until it is released.
+  /// Purchase bill for a subcontract work order; changed there.
+  workOrderId         String?           @db.Uuid
+  /// Write-offs: rounding, discount or bad_debt.
+  writeOffKind        String?
+  equipmentId         String?           @db.Uuid
+  /// Part of the bill or invoice total kept back until it is released.
   retentionPct        Decimal           @default(0) @db.Decimal(5, 2)
   retention           Decimal           @default(0) @db.Decimal(16, 2)
   retentionReleasedAt DateTime?         @db.Date
@@ -589,6 +607,8 @@ model Transaction {
   chargedTo Party?            @relation("TransactionChargedTo", fields: [chargedToPartyId], references: [id], onDelete: SetNull)
   account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
   boq       Boq?              @relation(fields: [boqId], references: [id], onDelete: SetNull)
+  workOrder WorkOrder?        @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  equipment Equipment?        @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
   /// Payment: the bills it settles (out: purchase bills, in: sales invoices). Bill: the payments settling it.
   settles   BillSettlement[]  @relation("SettlementPayment")
@@ -600,6 +620,8 @@ model Transaction {
   @@index([chargedToPartyId])
   @@index([accountId])
   @@index([boqId])
+  @@index([workOrderId])
+  @@index([equipmentId])
 }
 
 model TransactionItem {
@@ -620,10 +642,13 @@ model TransactionItem {
   boqItemId      String? @db.Uuid
   milestoneId    String? @db.Uuid
   hsn            String?
+  /// Subcontract bills: the work order item billed.
+  workItemId     String? @db.Uuid
 
-  transaction Transaction   @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  boqItem     BoqItem?      @relation(fields: [boqItemId], references: [id], onDelete: SetNull)
-  milestone   BoqMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  workItem    WorkOrderItem? @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  transaction Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  boqItem     BoqItem?       @relation(fields: [boqItemId], references: [id], onDelete: SetNull)
+  milestone   BoqMilestone?  @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
 
   @@index([materialId])
   @@index([boqItemId])
@@ -846,6 +871,8 @@ enum ApprovalDocType {
   leave_request
   payroll_run
   material_request
+  purchase_order
+  work_order
 }
 
 /**
@@ -899,6 +926,8 @@ model ApprovalRequest {
   levels        Json
   currentLevel  Int             @default(1)
   allowSkip     Boolean         @default(false) // copied from the rule when submitted
+  /// Why it needs approval, when a workflow control asked for it.
+  reason        String?
   /// Where to open the document in the app.
   link          String?
   status        ApprovalStatus  @default(pending)
@@ -1317,6 +1346,8 @@ model Material {
   projects     ProjectMaterial[]
   requestLines MaterialRequestLine[]
   entryLines   MaterialEntryLine[]
+  orderLines   PurchaseOrderLine[]
+  fuelFor      Equipment[]
 
   @@index([companyId, categoryId])
 }
@@ -1380,6 +1411,7 @@ model MaterialRequestLine {
   request  MaterialRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
   material Material            @relation(fields: [materialId], references: [id])
   received MaterialEntryLine[]
+  ordered  PurchaseOrderLine[]
 
   @@index([materialId])
 }
@@ -1406,7 +1438,11 @@ model MaterialEntry {
   date            DateTime          @db.Date
   partyId         String?           @db.Uuid
   taskId          String?           @db.Uuid
+  /// Typed by hand on older entries; new ones use equipmentId.
   equipment       String?
+  equipmentId     String?           @db.Uuid
+  /// Used: material issued to a subcontractor.
+  workOrderId     String?           @db.Uuid
   deliveryChallan String?
   vehicleNo       String?
   eWayBillNo      String?
@@ -1426,8 +1462,10 @@ model MaterialEntry {
   updatedAt       DateTime          @updatedAt
   deletedAt       DateTime?
 
-  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  lines   MaterialEntryLine[]
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  machine   Equipment?          @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  workOrder WorkOrder?          @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  lines     MaterialEntryLine[]
 
   @@index([companyId, projectId, date])
   @@index([toProjectId])
@@ -1446,6 +1484,8 @@ model MaterialEntryLine {
   amount        Decimal? @db.Decimal(16, 2)
   specs         String?
   requestLineId String?  @db.Uuid
+  /// The purchase order line it was received against.
+  orderLineId   String?  @db.Uuid
   /// The purchase bill (transaction) that billed this received line.
   billedById    String?  @db.Uuid
   sort          Int      @default(0)
@@ -1453,10 +1493,12 @@ model MaterialEntryLine {
   entry       MaterialEntry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
   material    Material             @relation(fields: [materialId], references: [id])
   requestLine MaterialRequestLine? @relation(fields: [requestLineId], references: [id], onDelete: SetNull)
+  orderLine   PurchaseOrderLine?   @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
 
   @@index([materialId])
   @@index([billedById])
   @@index([requestLineId])
+  @@index([orderLineId])
 }
 
 /// Bill of quantities: what the client pays for, item by item. Agreed BOQs are locked; a revision reopens them.
@@ -1538,6 +1580,7 @@ model BoqItem {
   tasks        TaskBoqItem[]
   measurements BoqMeasurement[]
   billed       TransactionItem[]
+  workItems    WorkOrderItem[]
 
   @@index([boqId])
 }
@@ -1657,4 +1700,240 @@ model ProformaInvoice {
   boq     Boq     @relation(fields: [boqId], references: [id], onDelete: Cascade)
 
   @@index([boqId])
+}
+
+// ---------------- Purchase orders, subcontracts and equipment ----------------
+
+/// What was agreed with a vendor. Receipts and bills are compared with it line by line.
+model PurchaseOrder {
+  id             String         @id @default(uuid()) @db.Uuid
+  version        Int            @default(1)
+  companyId      String         @db.Uuid
+  projectId      String         @db.Uuid
+  number         String
+  date           DateTime       @db.Date
+  vendorId       String         @db.Uuid
+  deliveryDate   DateTime?      @db.Date
+  deliverTo      String?
+  /// open | closed | cancelled
+  status         String         @default("open")
+  approvalStatus ApprovalStatus @default(approved)
+  interState     Boolean        @default(false)
+  subtotal       Decimal        @db.Decimal(16, 2)
+  cgst           Decimal        @default(0) @db.Decimal(16, 2)
+  sgst           Decimal        @default(0) @db.Decimal(16, 2)
+  igst           Decimal        @default(0) @db.Decimal(16, 2)
+  charges        Decimal        @default(0) @db.Decimal(16, 2)
+  roundOff       Decimal        @default(0) @db.Decimal(16, 2)
+  total          Decimal        @db.Decimal(16, 2)
+  terms          String?
+  notes          String?
+  createdById    String         @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  vendor  Party               @relation(fields: [vendorId], references: [id])
+  lines   PurchaseOrderLine[]
+
+  @@index([companyId, projectId, status])
+}
+
+model PurchaseOrderLine {
+  id            String  @id @default(uuid()) @db.Uuid
+  orderId       String  @db.Uuid
+  materialId    String  @db.Uuid
+  requestLineId String? @db.Uuid
+  quantity      Decimal @db.Decimal(14, 3)
+  rate          Decimal @db.Decimal(16, 2)
+  discount      Decimal @default(0) @db.Decimal(5, 2)
+  gstRate       Decimal @default(0) @db.Decimal(5, 2)
+  amount        Decimal @db.Decimal(16, 2)
+  specs         String?
+  sort          Int     @default(0)
+
+  order       PurchaseOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  material    Material             @relation(fields: [materialId], references: [id])
+  requestLine MaterialRequestLine? @relation(fields: [requestLineId], references: [id], onDelete: SetNull)
+  received    MaterialEntryLine[]
+
+  @@index([orderId])
+  @@index([requestLineId])
+}
+
+/// Work given to a subcontractor. Bills against it are purchase bills with workOrderId.
+model WorkOrder {
+  id             String         @id @default(uuid()) @db.Uuid
+  version        Int            @default(1)
+  companyId      String         @db.Uuid
+  projectId      String         @db.Uuid
+  number         String
+  title          String
+  date           DateTime       @db.Date
+  partyId        String         @db.Uuid
+  startDate      DateTime?      @db.Date
+  endDate        DateTime?      @db.Date
+  costCodeId     String?        @db.Uuid
+  retentionPct   Decimal        @default(0) @db.Decimal(5, 2)
+  /// open | closed | cancelled
+  status         String         @default("open")
+  approvalStatus ApprovalStatus @default(approved)
+  /// Before GST.
+  value          Decimal        @db.Decimal(16, 2)
+  terms          String?
+  notes          String?
+  createdById    String         @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party   Party           @relation(fields: [partyId], references: [id])
+  items   WorkOrderItem[]
+  bills   Transaction[]
+  issues  MaterialEntry[]
+
+  @@index([companyId, projectId, status])
+}
+
+model WorkOrderItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  orderId     String  @db.Uuid
+  boqItemId   String? @db.Uuid
+  description String
+  unit        String
+  quantity    Decimal @db.Decimal(16, 3)
+  rate        Decimal @db.Decimal(16, 2)
+  gstRate     Decimal @default(0) @db.Decimal(5, 2)
+  hsn         String?
+  sort        Int     @default(0)
+
+  order        WorkOrder         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  boqItem      BoqItem?          @relation(fields: [boqItemId], references: [id], onDelete: SetNull)
+  measurements WorkMeasurement[]
+  billed       TransactionItem[]
+
+  @@index([orderId])
+}
+
+model WorkMeasurement {
+  id          String   @id @default(uuid()) @db.Uuid
+  itemId      String   @db.Uuid
+  date        DateTime @db.Date
+  quantity    Decimal  @db.Decimal(16, 3)
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  item WorkOrderItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+}
+
+/// A machine the company owns or rents. projectId is where it is now.
+model Equipment {
+  id              String    @id @default(uuid()) @db.Uuid
+  version         Int       @default(1)
+  companyId       String    @db.Uuid
+  projectId       String?   @db.Uuid
+  name            String
+  code            String
+  category        String?
+  make            String?
+  model           String?
+  /// clock | distance | output
+  measure         String    @default("clock")
+  unit            String
+  fuelMaterialId  String?   @db.Uuid
+  expectedMileage Decimal?  @db.Decimal(12, 3)
+  /// owned | rented
+  ownership       String    @default("rented")
+  vendorId        String?   @db.Uuid
+  purchaseDate    DateTime? @db.Date
+  purchaseAmount  Decimal?  @db.Decimal(16, 2)
+  rentRate        Decimal?  @db.Decimal(16, 2)
+  rentPer         String    @default("day")
+  serviceReading  Decimal?  @db.Decimal(14, 2)
+  serviceDate     DateTime? @db.Date
+  notes           String?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  project      Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  vendor       Party?              @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  fuel         Material?           @relation(fields: [fuelMaterialId], references: [id], onDelete: SetNull)
+  moves        EquipmentMove[]
+  readings     EquipmentReading[]
+  documents    EquipmentDocument[]
+  services     EquipmentService[]
+  transactions Transaction[]
+  entries      MaterialEntry[]
+
+  @@unique([companyId, code])
+  @@index([projectId])
+}
+
+model EquipmentMove {
+  id          String   @id @default(uuid()) @db.Uuid
+  equipmentId String   @db.Uuid
+  projectId   String?  @db.Uuid
+  date        DateTime @db.Date
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId])
+}
+
+model EquipmentReading {
+  id          String   @id @default(uuid()) @db.Uuid
+  equipmentId String   @db.Uuid
+  projectId   String   @db.Uuid
+  date        DateTime @db.Date
+  shift       String?
+  opening     Decimal? @db.Decimal(14, 2)
+  closing     Decimal? @db.Decimal(14, 2)
+  quantity    Decimal  @db.Decimal(14, 2)
+  idleHours   Decimal? @db.Decimal(5, 2)
+  taskId      String?  @db.Uuid
+  operator    String?
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId, date])
+  @@index([projectId, date])
+}
+
+model EquipmentDocument {
+  id          String    @id @default(uuid()) @db.Uuid
+  equipmentId String    @db.Uuid
+  name        String
+  number      String?
+  expiresOn   DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId])
+}
+
+model EquipmentService {
+  id          String   @id @default(uuid()) @db.Uuid
+  equipmentId String   @db.Uuid
+  date        DateTime @db.Date
+  reading     Decimal? @db.Decimal(14, 2)
+  details     String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId])
 }

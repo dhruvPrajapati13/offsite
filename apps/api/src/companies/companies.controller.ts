@@ -7,19 +7,22 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
-import { createCompanySchema, updateCompanySchema } from '@offsite/shared';
+import { createCompanySchema, updateCompanySchema, workflowControlsSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { OwnTransactions } from '../common/unit-of-work.interceptor.js';
+import { WorkflowService } from '../common/workflow.service.js';
 import { AuditService } from '../common/audit.service.js';
 import {
   CurrentMember,
   CurrentUser,
+  RequireAdmin,
   RequirePermission,
   type AuthUser,
   type MemberContext,
@@ -36,6 +39,7 @@ export class CompaniesController {
     private readonly prisma: PrismaService,
     private readonly files: FilesService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   /** A signed-in user creates another company and becomes its Admin. */
@@ -80,6 +84,20 @@ export class CompaniesController {
     await this.prisma.company.update({ where: { id: member.companyId }, data: body });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'company', entityId: member.companyId, action: 'update', changes: body });
     return this.get(member);
+  }
+
+  /** Every member's forms follow these; only an Admin sets them. */
+  @Get(':companyId/workflow-controls')
+  controls(@CurrentMember() member: MemberContext) {
+    return this.workflow.controls(member.companyId);
+  }
+
+  @Put(':companyId/workflow-controls')
+  @RequireAdmin()
+  async setControls(@CurrentMember() member: MemberContext, @Body({ schema: workflowControlsSchema }) body: z.output<typeof workflowControlsSchema>) {
+    await this.prisma.company.update({ where: { id: member.companyId }, data: { controls: body } });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'workflow_controls', entityId: member.companyId, action: 'update', changes: body });
+    return body;
   }
 
   @Post(':companyId/assets/:kind')

@@ -12,9 +12,12 @@ import { ApprovalsService } from '../approvals/approvals.service.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { claimDocNumber } from '../common/numbering.js';
-import { fieldError } from './common.js';
+import { WorkflowService } from '../common/workflow.service.js';
+import type { OverLimit } from '../common/workflow.service.js';
+import { lockKey } from '../common/locks.js';
+import { fieldError, fmtQty } from './common.js';
 import { StockService } from './stock.service.js';
-import { receivedByRequestLine } from './queries.js';
+import { orderedByRequestLine, receivedByRequestLine } from './queries.js';
 
 type RequestBody = z.output<typeof materialRequestSchema>;
 type ListQuery = z.output<typeof requestListQuerySchema>;
@@ -32,6 +35,7 @@ export class MaterialRequestsService implements OnModuleInit {
     private readonly attachments: AttachmentsService,
     private readonly stock: StockService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   onModuleInit() {
@@ -45,6 +49,7 @@ export class MaterialRequestsService implements OnModuleInit {
   async create(member: MemberContext, projectId: string, body: RequestBody) {
     const id = await this.prisma.$transaction(async (tx) => {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
+      const reason = await this.overEstimate(tx, member, projectId, body);
       const number = await claimDocNumber(tx, member.companyId, 'MR', body.number);
       const r = await tx.materialRequest.create({
         data: {
@@ -68,6 +73,7 @@ export class MaterialRequestsService implements OnModuleInit {
           title: `Material request ${number}`,
           link: `/c/${member.companyId}/p/${projectId}/material?requests=pending`,
           requestedBy: member,
+          reason,
         },
         tx,
       );
@@ -75,6 +81,27 @@ export class MaterialRequestsService implements OnModuleInit {
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_request', entityId: id, action: 'create', changes: body });
     return this.detail(member, projectId, id);
+  }
+
+  /** Refuses, or sends to approval, a request that takes a material past the project's estimate. */
+  private async overEstimate(tx: Prisma.TransactionClient, member: MemberContext, projectId: string, body: RequestBody) {
+    const mode = (await this.workflow.controls(member.companyId)).overEstimateRequests;
+    if (mode === 'allow') return null;
+    await lockKey(tx, `requests:${projectId}`);
+    const materialId = { in: body.lines.map((l) => l.materialId) };
+    const [estimates, asked] = await Promise.all([
+      tx.projectMaterial.findMany({ where: { projectId, materialId, estimatedQty: { gt: 0 } }, select: { materialId: true, estimatedQty: true, material: { select: { name: true, unit: true } } } }),
+      tx.materialRequestLine.groupBy({ by: ['materialId'], where: { materialId, request: { projectId, deletedAt: null, status: { not: 'rejected' } } }, _sum: { quantity: true } }),
+    ]);
+    const total = new Map(asked.map((a) => [a.materialId, Number(a._sum.quantity ?? 0)]));
+    const over: OverLimit[] = [];
+    body.lines.forEach((l, i) => {
+      const now = Math.round(((total.get(l.materialId) ?? 0) + l.quantity) * 1000) / 1000;
+      total.set(l.materialId, now);
+      const e = estimates.find((x) => x.materialId === l.materialId);
+      if (e && now > Number(e.estimatedQty)) over.push({ path: `lines.${i}.quantity`, message: `${e.material.name}: ${fmtQty(now)} ${e.material.unit} requested in all, ${fmtQty(Number(e.estimatedQty))} estimated` });
+    });
+    return this.workflow.over(mode, over, 'Above the estimate');
   }
 
   async find(member: MemberContext, projectId: string, requestId: string) {
@@ -89,11 +116,12 @@ export class MaterialRequestsService implements OnModuleInit {
       include: { lines: { include: { material: { select: { id: true, name: true, unit: true } } }, orderBy: { sort: 'asc' } } },
     });
     if (!r) throw new NotFoundException('Material request not found');
-    const [names, files, approval, received] = await Promise.all([
+    const [names, files, approval, received, ordered] = await Promise.all([
       userNames(this.prisma, [r.createdById]),
       this.attachments.listFor('material_request', [r.id]),
       this.approvalView(member, r.id),
       receivedByRequestLine(this.prisma, r.lines.map((l) => l.id)),
+      orderedByRequestLine(this.prisma, r.lines.map((l) => l.id)),
     ]);
     const decider = r.decidedById
       ? await this.prisma.companyMember.findUnique({ where: { id: r.decidedById }, select: { user: { select: { name: true } } } })
@@ -118,6 +146,8 @@ export class MaterialRequestsService implements OnModuleInit {
         quantity: Number(l.quantity),
         specs: l.specs,
         received: received.get(l.id) ?? 0,
+        ordered: ordered.get(l.id)?.quantity ?? 0,
+        orders: ordered.get(l.id)?.orders ?? [],
         orderedAt: l.orderedAt,
       })),
     };
@@ -152,12 +182,13 @@ export class MaterialRequestsService implements OnModuleInit {
     const lines = nextCursor(res, found, q);
     const requestIds = [...new Set(lines.map((l) => l.requestId))];
     const partyIds = [...new Set(lines.map((l) => l.orderedPartyId).filter(Boolean))] as string[];
-    const [received, levels, approvals, parties, names] = await Promise.all([
+    const [received, levels, approvals, parties, names, ordered] = await Promise.all([
       receivedByRequestLine(this.prisma, lines.map((l) => l.id)),
       this.stock.levels(projectId, { materialIds: [...new Set(lines.map((l) => l.materialId))] }),
       this.approvalViews(member, requestIds),
       this.prisma.party.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } }),
       userNames(this.prisma, lines.map((l) => l.request.createdById)),
+      orderedByRequestLine(this.prisma, lines.map((l) => l.id)),
     ]);
     const party = new Map(parties.map((p) => [p.id, p]));
     return lines
@@ -178,6 +209,9 @@ export class MaterialRequestsService implements OnModuleInit {
           status: l.request.status,
           requestedBy: names.get(l.request.createdById) ?? 'Unknown',
           orderedAt: l.orderedAt,
+          /** Quantity on purchase orders, and which. */
+          ordered: ordered.get(l.id)?.quantity ?? 0,
+          orders: ordered.get(l.id)?.orders ?? [],
           orderedParty: l.orderedPartyId ? party.get(l.orderedPartyId) ?? null : null,
           approvalRequestId: approval?.status === 'pending' ? approval.id : null,
           canDecide: this.canDecide(member, l.request, approval),

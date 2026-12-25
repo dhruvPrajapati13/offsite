@@ -384,6 +384,7 @@ describe('Material section (e2e)', () => {
       'material-purchase-items',
       'material-stock-movement',
       'material-order-planner',
+      'equipment-usage',
     ];
     it('lists the Materials & inventory reports and runs each', async () => {
       const cat = await as(owner.token).get(`${c}/reports`).expect(200);

@@ -37,6 +37,8 @@ export interface SubmitParams {
   /** Where approvers open the document, e.g. /c/{companyId}/p/{projectId}/transaction */
   link: string;
   requestedBy: MemberContext;
+  /** A workflow control asked for approval, and why. With no matching rule it goes to an Admin. */
+  reason?: string | null;
 }
 
 type ApprovalDocument = Pick<SubmitParams, 'docType' | 'projectId' | 'title'> & { link: string | null };
@@ -87,10 +89,10 @@ export class ApprovalsService {
       take: 1,
     });
     const rule = rules[0];
-    if (!rule?.levels.length) return 'approved';
+    if (!rule?.levels.length && !p.reason) return 'approved';
 
     // Office transactions and payment requests can only be reviewed in company Finance.
-    const levels: LevelSnapshot[] = requiresAdmin(p)
+    const levels: LevelSnapshot[] = requiresAdmin(p) || !rule?.levels.length
       ? [{ level: 1, roleId: null, memberId: null, label: 'Admin' }]
       : await this.snapshot(p.companyId, rule.levels, tx);
     await tx.approvalRequest.create({
@@ -101,10 +103,11 @@ export class ApprovalsService {
         projectId: p.projectId ?? null,
         title: p.title,
         amount: p.amount ?? null,
-        ruleId: rule.id,
+        ruleId: rule?.id ?? null,
+        reason: p.reason ?? null,
         levels: levels as unknown as Prisma.InputJsonValue,
         currentLevel: 1,
-        allowSkip: rule.allowSkip,
+        allowSkip: rule?.allowSkip ?? false,
         link: p.link,
         requestedById: p.requestedBy.id,
         actions: { create: { level: 0, action: 'submit', memberId: p.requestedBy.id } },
@@ -133,6 +136,8 @@ export class ApprovalsService {
       return;
     }
     if (!doc.projectId || !hasPermission(member, 'project', 'view')) throw denied;
+    if (doc.docType === 'purchase_order' && !hasPermission(member, 'purchasing', 'view')) throw denied;
+    if (doc.docType === 'work_order' && !hasPermission(member, 'subcontracts', 'view')) throw denied;
     await getAccessibleProject(this.prisma, member, doc.projectId);
     if (doc.docType === 'transaction' && !hasPermission(member, 'finance', 'view')) {
       if (!hasPermission(member, 'finance', 'create')) throw denied;
@@ -142,6 +147,19 @@ export class ApprovalsService {
       });
       if (!own) throw denied;
     }
+  }
+
+  /** Order values are for people who order, or who see the money. */
+  seesAmount(member: MemberContext, docType: ApprovalDocType) {
+    if (docType !== 'purchase_order' && docType !== 'work_order') return true;
+    const module = docType === 'purchase_order' ? 'purchasing' : 'subcontracts';
+    return hasPermission(member, 'finance', 'view') || hasPermission(member, module, 'create') || hasPermission(member, module, 'edit');
+  }
+
+  /** Whether it's this member's turn on the document's pending request. */
+  async canAct(member: MemberContext, docType: ApprovalDocType, docId: string) {
+    const r = await this.prisma.approvalRequest.findFirst({ where: { companyId: member.companyId, docType, docId, status: 'pending' } });
+    return !!r && this.actingLevel(r, r.levels as unknown as LevelSnapshot[], member) !== null;
   }
 
   async decide(requestId: string, member: MemberContext, decision: 'approve' | 'reject', comment: string | null) {
@@ -262,6 +280,7 @@ export class ApprovalsService {
         decidedAt: r.decidedAt?.toISOString() ?? null,
         canAct: r.status === 'pending' && this.actingLevel(r, levels, member) !== null,
         steps,
+        reason: r.reason,
         link: r.link ?? '',
       };
     });
@@ -310,7 +329,7 @@ export class ApprovalsService {
   ) {
     if (!level) return;
     const adminOnly = requiresAdmin(doc);
-    const ids = adminOnly ? await this.notifications.admins(companyId, tx)
+    const ids = adminOnly || (!level.memberId && !level.roleId) ? await this.notifications.admins(companyId, tx)
       : level.memberId ? [level.memberId] : await this.notifications.membersWithRole(companyId, level.roleId!, tx);
     await this.notifications.notify(
       companyId,

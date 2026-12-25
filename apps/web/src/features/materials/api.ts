@@ -66,6 +66,9 @@ export interface RequestRow {
   orderedParty: { id: string; name: string } | null;
   approvalRequestId: string | null;
   canDecide: boolean;
+  /** Quantity on approved or pending purchase orders. */
+  ordered: number;
+  orders: { id: string; number: string }[];
 }
 
 export interface RequestDetail {
@@ -82,7 +85,7 @@ export interface RequestDetail {
   canDecide: boolean;
   approval: ApprovalRequestView | null;
   attachments: FileDto[];
-  lines: { id: string; material: { id: string; name: string; unit: string }; quantity: number; specs: string | null; received: number; orderedAt: string | null }[];
+  lines: { id: string; material: { id: string; name: string; unit: string }; quantity: number; specs: string | null; received: number; orderedAt: string | null; ordered: number; orders: { id: string; number: string }[] }[];
 }
 
 export interface EntryLine {
@@ -96,6 +99,7 @@ export interface EntryLine {
   amount: number | null;
   specs: string | null;
   request: { lineId: string; id: string; number: string } | null;
+  order: { id: string; number: string } | null;
   billed: boolean;
 }
 
@@ -109,7 +113,11 @@ export interface Entry {
   fromProject: { id: string; name: string } | null;
   task: { id: string; name: string } | null;
   counterpart: string | null;
+  /** Typed by hand on older entries. */
   equipment: string | null;
+  machine: { id: string; name: string; code: string } | null;
+  /** The subcontract the material was issued to. */
+  workOrder: { id: string; number: string; title: string; party: string } | null;
   deliveryChallan: string | null;
   vehicleNo: string | null;
   eWayBillNo: string | null;
@@ -134,6 +142,15 @@ export interface PendingReceive {
   requestItems: {
     vendor: { id: string; name: string } | null;
     lines: { lineId: string; requestId: string; number: string; date: string; material: { id: string; name: string; unit: string }; quantity: number; received: number; remaining: number; orderedAt: string | null }[];
+  }[];
+  /** Approved purchase orders with something still to arrive. */
+  orders: {
+    id: string;
+    number: string;
+    date: string;
+    deliveryDate: string | null;
+    vendor: { id: string; name: string };
+    lines: { lineId: string; material: { id: string; name: string; unit: string }; specs: string | null; quantity: number; received: number; remaining: number }[];
   }[];
 }
 
@@ -168,6 +185,8 @@ export interface UnbilledItem {
   quantity: number;
   specs: string | null;
   requestNumber: string | null;
+  /** The order it was received against; rates are null for people who can't see them. */
+  order: { id: string; number: string; rate: number | null; discount: number | null; gstRate: number | null } | null;
 }
 
 export const projectBase = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}`;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Clock, MessageSquare, ThumbsDown, ThumbsUp, Truck } from "lucide-react";
+import { CheckCircle2, Clock, MessageSquare, ShoppingCart, ThumbsDown, ThumbsUp, Truck } from "lucide-react";
 import { REQUEST_TAB_LABELS, REQUEST_TABS, type RequestTab } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -26,6 +26,7 @@ export function RequestsDrawer({
   projectName,
   initialTab = "pending",
   onReceive,
+  onOrder,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,6 +34,8 @@ export function RequestsDrawer({
   projectName: string;
   initialTab?: RequestTab;
   onReceive: (lines: ReceiveLine[], partyId?: string) => void;
+  /** Starts a purchase order with the chosen items. */
+  onOrder: (rows: RequestRow[]) => void;
 }) {
   const [tab, setTab] = useState<RequestTab>(initialTab);
   const [number, setNumber] = useState("");
@@ -44,6 +47,7 @@ export function RequestsDrawer({
   const [ordering, setOrdering] = useState(false);
   const canApprove = usePermission("project", "approve");
   const canEdit = usePermission("project", "edit");
+  const canOrder = usePermission("purchasing", "create");
   const categories = useMaterialCategories();
   const materials = useProjectMaterials(projectId);
   const list = useMaterialRequests(projectId, { tab, number: number.trim() || undefined, materialId: materialId || undefined, categoryId: categoryId || undefined }, open);
@@ -122,7 +126,7 @@ export function RequestsDrawer({
               const selectable = (tab === "approved" || tab === "ordered") && !r.fullyReceived;
               return (
                 <li key={r.lineId} className="flex items-center gap-3 px-3 py-3">
-                  {selectable && (canApprove || canEdit) && (
+                  {selectable && (canApprove || canEdit || canOrder) && (
                     <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={selected.has(r.lineId)} onChange={() => toggle(r.lineId)} aria-label={`Select ${r.material.name} ${r.number}`} />
                   )}
                   <div className="w-11 shrink-0 rounded-md bg-surface py-1 text-center text-xs leading-tight text-muted">
@@ -137,6 +141,7 @@ export function RequestsDrawer({
                     <p className="text-xs text-muted">
                       In stock: {fmtQty(r.inStock)} {r.material.unit}
                       {r.orderedParty && ` · Ordered from ${r.orderedParty.name}`}
+                      {r.orders.length > 0 && ` · ${r.orders.map((o) => o.number).join(", ")}`}
                     </p>
                   </button>
                   <div className="w-20 text-center">
@@ -181,14 +186,19 @@ export function RequestsDrawer({
         {chosen.length > 0 && (
           <div className="sticky bottom-0 flex items-center justify-between gap-2 rounded-lg border border-line bg-white p-3 shadow-sm">
             <span className="text-sm text-muted">{chosen.length} selected</span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               {canApprove && tab === "approved" && (
                 <Button size="sm" variant="secondary" onClick={() => setOrdering(true)}>
                   <Truck className="h-3.5 w-3.5" /> Mark ordered
                 </Button>
               )}
+              {canOrder && tab === "approved" && (
+                <Button size="sm" onClick={() => onOrder(chosen)}>
+                  <ShoppingCart className="h-3.5 w-3.5" /> Create PO
+                </Button>
+              )}
               {canEdit && (
-                <Button size="sm" onClick={receiveChosen}>
+                <Button size="sm" variant={canOrder && tab === "approved" ? "secondary" : "primary"} onClick={receiveChosen}>
                   Receive at site
                 </Button>
               )}
@@ -310,7 +320,7 @@ function RequestDetailDialog({ projectId, requestId, onClose }: { projectId: str
                     {fmtQty(l.quantity)} {l.material.unit}
                     {r.status === "approved" && (
                       <span className="block text-xs text-muted">
-                        {fmtQty(l.received)} received
+                        {l.ordered > 0 && `${fmtQty(l.ordered)} ordered · `}{fmtQty(l.received)} received
                       </span>
                     )}
                   </span>

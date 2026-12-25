@@ -13,7 +13,7 @@ import { Input, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { useProject } from "@/features/projects/api";
-import { fmtQty, projectBase, useInvalidateMaterials, useMaterialCategories, useProjectMaterials, type MaterialView, type PendingReceive, type ProjectMaterialRow } from "./api";
+import { fmtQty, projectBase, useInvalidateMaterials, useMaterialCategories, useProjectMaterials, type MaterialView, type PendingReceive, type ProjectMaterialRow, type RequestRow } from "./api";
 import { MaterialPickerDrawer } from "./material-picker";
 import { MaterialDetailDrawer } from "./material-detail";
 import { EntryDetailDrawer, RecentEntries } from "./entries";
@@ -24,9 +24,11 @@ import { UsageFormDrawer } from "./usage-form";
 import { TransferFormDrawer, TransferInDrawer } from "./transfer-form";
 import { PendingReceiveDrawer } from "./pending-receive-drawer";
 import { MaterialBillDrawer } from "./bill-form";
+import { PurchaseOrderFormDrawer } from "@/features/orders/purchase-order-form";
 
 type Open =
   | { kind: "request"; materials?: MaterialView[] }
+  | { kind: "order"; rows: RequestRow[] }
   | { kind: "received"; lines?: ReceiveLine[]; partyId?: string }
   | { kind: "used" | "wastage"; materials?: MaterialView[] }
   | { kind: "transfer"; materials?: MaterialView[] }
@@ -259,7 +261,14 @@ export function MaterialTab({ projectId }: { projectId: string }) {
           closeRequests();
           setOpen({ kind: "received", lines, partyId });
         }}
+        onOrder={(rows) => {
+          closeRequests();
+          setOpen({ kind: "order", rows });
+        }}
       />
+      {open?.kind === "order" && (
+        <PurchaseOrderFormDrawer projectId={projectId} requests={open.rows} onClose={() => setOpen(null)} onSaved={(id) => router.push(`/c/${companyId}/p/${projectId}/purchase-orders/${id}`)} />
+      )}
       <PendingReceiveDrawer
         open={pendingOpen}
         onClose={() => setPendingOpen(false)}

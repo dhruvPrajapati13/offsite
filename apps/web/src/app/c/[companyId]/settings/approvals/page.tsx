@@ -38,6 +38,8 @@ const DOC_HINTS: Record<ApprovalDocType, string> = {
   leave_request: "Leave applied for by staff.",
   payroll_run: "A month's payroll before it can be paid.",
   material_request: "Materials requested by site teams. Without a rule, anyone with Project approve permission decides.",
+  purchase_order: "Orders to material suppliers. Nothing can be received against an order until it is approved.",
+  work_order: "Orders to subcontractors. Work can’t be measured or billed until the order is approved.",
 };
 
 function range(r: Pick<Rule, "minAmount" | "maxAmount">) {

@@ -24,6 +24,8 @@ import { AttachmentsService } from '../files/attachments.service.js';
 import { fieldError, fmtQty } from '../materials/common.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { WorkflowService } from '../common/workflow.service.js';
+import type { OverLimit } from '../common/workflow.service.js';
 import { BoqService, type LoadedBoq } from './boq.service.js';
 
 type Line = BoqInvoiceDetail['lines'][number];
@@ -46,6 +48,7 @@ export class BillingService {
     private readonly transactions: TransactionsService,
     private readonly attachments: AttachmentsService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   // ---------- Invoices ----------
@@ -138,7 +141,8 @@ export class BillingService {
   async save(member: MemberContext, projectId: string, boqId: string, body: BoqInvoiceBody, id?: string) {
     const boq = await this.boqs.locked(member, projectId, boqId, { exceptInvoice: id });
     const existing = id ? await this.find(member, projectId, boqId, id) : null;
-    const { lines, totals, interState } = await this.workOut(member, boq, body);
+    await this.workflow.assertDate(member, body.date, existing?.date);
+    const { lines, totals, interState, needsApproval } = await this.workOut(member, boq, body);
     const rates = [...new Set(lines.map((l) => l.gstRate))];
     const data = {
       date: body.date,
@@ -178,7 +182,7 @@ export class BillingService {
     }
     await this.prisma.projectParty.upsert({ where: { projectId_partyId: { projectId, partyId: body.clientId } }, create: { projectId, partyId: body.clientId }, update: {} });
     await this.attachments.sync(body.attachmentIds, { companyId: member.companyId, projectId, userId: member.userId }, { type: 'transaction', id: saved }, this.prisma);
-    await this.transactions.submitForApproval(this.prisma, member, saved, projectId, `${INVOICE_KIND_LABELS[body.kind]} ${formatInr(totals.total)} · ${boq.row.client?.name ?? ''}`, totals.total);
+    await this.transactions.submitForApproval(this.prisma, member, saved, projectId, `${INVOICE_KIND_LABELS[body.kind]} ${formatInr(totals.total)} · ${boq.row.client?.name ?? ''}`, totals.total, needsApproval);
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'boq_invoice', entityId: saved, action: existing ? 'update' : 'create', changes: { boqId, ...body, total: totals.total } });
     return saved;
   }
@@ -271,17 +275,19 @@ export class BillingService {
     if (body.clientId !== boq.row.clientId) throw fieldError('clientId', 'Bill the client this BOQ is for');
     const discount = Number(boq.row.discountPct);
     const lines: Line[] = [];
+    const ahead: OverLimit[] = [];
     body.lines.forEach((l, i) => {
       const item = boq.items.find((x) => x.id === l.boqItemId);
       if (!item) throw fieldError(`lines.${i}.boqItemId`, 'Pick an item of this BOQ');
       const cumulative = round3(item.billedQty + l.quantity);
       if (cumulative > item.quantity) throw fieldError(`lines.${i}.quantity`, `${item.name}: only ${fmtQty(round3(item.quantity - item.billedQty))} ${item.unit} of the BOQ is left to bill`);
-      if (cumulative > item.doneQty) throw fieldError(`lines.${i}.quantity`, `${item.name}: only ${fmtQty(Math.max(0, round3(item.doneQty - item.billedQty)))} ${item.unit} is done and not yet billed`);
+      if (cumulative > item.doneQty) ahead.push({ path: `lines.${i}.quantity`, message: `${item.name}: only ${fmtQty(Math.max(0, round3(item.doneQty - item.billedQty)))} ${item.unit} is done and not yet billed` });
       lines.push({
         boqItemId: item.id, milestoneId: null, description: item.name, code: item.code, hsn: item.hsn, unit: item.unit, rate: item.saleRate, discount, gstRate: item.gstRate,
         boqQty: item.quantity, previousQty: item.billedQty, quantity: l.quantity, cumulativeQty: cumulative, amount: boqAmount(l.quantity, item.saleRate, discount),
       });
     });
+    const needsApproval = this.workflow.over((await this.workflow.controls(member.companyId)).billsAboveWork, ahead, 'Billed ahead of the work done');
     body.milestoneIds.forEach((id, i) => {
       const m = boq.milestones.find((x) => x.id === id);
       if (!m) throw fieldError(`milestoneIds.${i}`, 'Pick a milestone of this BOQ');
@@ -296,7 +302,7 @@ export class BillingService {
     const interState = await resolveInterState(this.prisma, member.companyId, body.clientId, body.interState);
     const totals = computeInvoice({ lines, interState, retentionPct: body.retentionPct, deduction: body.deduction, roundOff: body.roundOff });
     if (totals.dueNow <= 0) throw fieldError('deduction', 'Retention and deductions leave nothing to bill');
-    return { lines, totals, interState };
+    return { lines, totals, interState, needsApproval };
   }
 
   private async find(member: MemberContext, projectId: string, boqId: string, id: string) {

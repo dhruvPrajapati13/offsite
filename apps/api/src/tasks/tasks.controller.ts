@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { daysBetween, round2, taskProgressSchema, taskSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { claimVersion } from '../common/unit-of-work.js';
+import { WorkflowService } from '../common/workflow.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { todayDate } from '../common/today.js';
 import { isoDate, num } from '../common/assert.js';
@@ -42,6 +43,7 @@ export class TasksController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
     private readonly attachments: AttachmentsService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -203,11 +205,16 @@ export class TasksController {
     @Body({ schema: taskProgressSchema }) body: z.output<typeof taskProgressSchema>,
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
-    await this.find(member, projectId, taskId);
+    const task = await this.find(member, projectId, taskId);
     if (await this.prisma.task.count({ where: { parentId: taskId, deletedAt: null } })) {
       throw new BadRequestException('Record progress on the sub-tasks of a group');
     }
     if (body.date > todayDate()) throw fieldError('date', 'Progress can’t be recorded for a future date');
+    await this.workflow.assertDate(member, body.date);
+    const left = round2(Number(task.plannedQty) - Number(task.doneQty));
+    if (body.quantity > left && (await this.workflow.controls(member.companyId)).progressAbovePlan === 'block') {
+      throw fieldError('quantity', `Only ${Math.max(0, left)} ${task.unit} of the plan is left`);
+    }
     await this.prisma.$transaction(async (tx) => {
       const entry = await tx.taskProgress.create({
         data: { taskId, date: body.date, quantity: body.quantity, note: body.note, createdById: member.userId },
@@ -236,6 +243,7 @@ export class TasksController {
     if (!hasPermission(member, 'project', 'delete') && entry.createdById !== member.userId) {
       throw new ForbiddenException('Only the person who recorded this can remove it');
     }
+    await this.workflow.assertDate(member, entry.date);
     await this.prisma.$transaction(async (tx) => {
       await tx.taskProgress.delete({ where: { id: entryId } });
       await tx.task.update({ where: { id: taskId }, data: { doneQty: { decrement: entry.quantity } } });

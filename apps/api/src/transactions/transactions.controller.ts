@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema } from '@offsite/shared';
+import { costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema, writeOffSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
@@ -50,14 +50,14 @@ export async function transactionSummary(prisma: PrismaService, where: Prisma.Tr
     moneyIn,
     moneyOut,
     net: round2(moneyIn - moneyOut),
-    // Material returns are credits against purchases.
-    purchases: round2(get('purchase') - get('material_return')),
-    sales: get('sales_invoice'),
+    // Returns, notes and write-offs are credits against purchases and sales.
+    purchases: round2(get('purchase') - get('material_return') - get('debit_note') - get('write_off_payable')),
+    sales: round2(get('sales_invoice') - get('credit_note') - get('write_off_receivable')),
     // Payments out to Others are expenses too (see costKind).
     expenses: add(sums.filter((s) => costKind(s) === 'expense')),
     salaries: get('salary'),
-    inputGst: round2(gst('purchase') + gst('expense') - gst('material_return')),
-    outputGst: round2(gst('sales_invoice')),
+    inputGst: round2(gst('purchase') + gst('expense') - gst('material_return') - gst('debit_note')),
+    outputGst: round2(gst('sales_invoice') - gst('credit_note')),
   };
 }
 
@@ -160,6 +160,14 @@ export class TransactionsController {
     await getAccessibleProject(this.prisma, member, projectId);
     const id = await this.transactions.create(member, projectId, body);
     return this.detail(member, projectId, id);
+  }
+
+  /** Clears what is left on a bill: rounding, a discount, or a client's bad debt. */
+  @Post('write-off')
+  @RequirePermission('finance', 'edit')
+  async writeOff(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return this.detail(member, projectId, await this.transactions.writeOff(member, this.scope(member, projectId), body));
   }
 
   @Patch(':transactionId')

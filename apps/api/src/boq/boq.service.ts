@@ -30,6 +30,7 @@ import { claimDocNumber } from '../common/numbering.js';
 import type { MemberContext } from '../common/request-context.js';
 import { todayDate } from '../common/today.js';
 import { claimVersion } from '../common/unit-of-work.js';
+import { WorkflowService } from '../common/workflow.service.js';
 import { fieldError, fmtQty } from '../materials/common.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -60,6 +61,7 @@ export class BoqService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   /** @param opts.exceptInvoice leaves out what this invoice bills, while it is being edited. */
@@ -392,6 +394,7 @@ export class BoqService {
     const item = this.item(boq, itemId);
     if (item.links.length) throw new BadRequestException('This item follows its tasks. Record progress on them');
     if (body.date > todayDate()) throw fieldError('date', 'Work can’t be measured for a future date');
+    await this.workflow.assertDate(member, body.date);
     await this.prisma.boqMeasurement.create({ data: { ...body, boqItemId: itemId, createdById: member.userId } });
     await this.log(member, boqId, 'measure', { name: item.name, ...body });
   }

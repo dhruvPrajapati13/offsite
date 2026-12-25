@@ -7,6 +7,7 @@ import {
   Library,
   Settings,
   Stamp,
+  Truck,
   Wallet,
 } from "lucide-react";
 import { can, type MeCompany, type ModuleKey } from "@offsite/shared";
@@ -33,6 +34,7 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
     items: [
       { label: "Projects", href: "projects", icon: Building2, module: "project" },
       { label: "Team Schedule", href: "team-schedule", icon: CalendarDays, module: "teamSchedule" },
+      { label: "Equipment", href: "equipment", icon: Truck, module: "equipment" },
       { label: "Library", href: "library", icon: Library, module: "project" },
     ],
   },

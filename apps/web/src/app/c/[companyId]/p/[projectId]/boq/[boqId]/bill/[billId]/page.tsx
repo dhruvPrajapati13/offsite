@@ -10,28 +10,19 @@ import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { RequirePermission } from "@/components/common/guard";
+import { PrintSheet, SheetParty } from "@/components/common/print-sheet";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Badge, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { HistoryPanel } from "@/features/audit/history";
-import { useCompanyProfile } from "@/features/settings/api";
 import { useProject } from "@/features/projects/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { TransactionFormDrawer } from "@/features/transactions/transaction-form";
 import { boqBase, useBill, useBoq, useInvalidateBoq } from "@/features/boq/api";
 import { BillFormDrawer, BillTotals } from "@/features/boq/bill-form";
 import { fmtQty, today } from "@/features/boq/bits";
-
-/** Only the bill is printed. */
-const PRINT_CSS = `
-@media print {
-  @page { size: A4; margin: 12mm; }
-  body * { visibility: hidden !important; }
-  #bill, #bill * { visibility: visible !important; }
-  #bill { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
-}`;
 
 export default function BillPage() {
   return (
@@ -50,7 +41,6 @@ function BillView() {
   const router = useRouter();
   const query = useBill(projectId, boqId, billId, proforma);
   const boq = useBoq(projectId, boqId);
-  const company = useCompanyProfile();
   const project = useProject(projectId);
   const invalidate = useInvalidateBoq();
   const canBill = usePermission("finance", "create");
@@ -85,7 +75,6 @@ function BillView() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <style>{PRINT_CSS}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href={back} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft className="h-3.5 w-3.5" /> Back to {boq.data.number}</Link>
         <div className="flex flex-wrap items-center gap-2">
@@ -115,34 +104,10 @@ function BillView() {
       )}
       {proforma && b.status === "cancelled" && <p className="rounded-lg bg-surface px-3 py-2 text-sm text-muted">This proforma was cancelled.</p>}
 
-      <article id="bill" className="rounded-xl border border-line bg-white p-5 text-sm text-text shadow-xs sm:p-8">
-        <header className="flex flex-wrap items-start justify-between gap-6 border-b border-line pb-5">
-          <div className="flex items-start gap-3">
-            {company.data?.logoUrl && <img src={company.data.logoUrl} alt="" className="h-12 w-12 rounded object-contain" />}
-            <div>
-              <h1 className="text-lg font-semibold">{company.data?.name}</h1>
-              {company.data?.address && <p className="max-w-sm text-xs text-muted">{company.data.address}</p>}
-              {company.data?.gstin && <p className="text-xs text-muted">GSTIN {company.data.gstin}</p>}
-            </div>
-          </div>
-          <div className="text-right">
-            <p className="text-base font-semibold">{proforma ? "Proforma invoice" : "Tax invoice"}</p>
-            <p>{b.number}</p>
-            <p className="text-xs text-muted">{formatDate(b.date)} · {INVOICE_KIND_LABELS[b.kind]}</p>
-          </div>
-        </header>
+      <PrintSheet title={proforma ? "Proforma invoice" : "Tax invoice"} number={b.number} meta={`${formatDate(b.date)} · ${INVOICE_KIND_LABELS[b.kind]}`} signature={!proforma}>
         <section className="grid gap-4 py-5 sm:grid-cols-2">
-          <div>
-            <p className="text-xs text-muted">Bill to</p>
-            <p className="font-medium">{b.client.name}</p>
-            {b.client.address && <p className="text-xs text-muted">{b.client.address}</p>}
-            {b.client.gstin && <p className="text-xs text-muted">GSTIN {b.client.gstin}</p>}
-          </div>
-          <div className="sm:text-right">
-            <p className="text-xs text-muted">Project</p>
-            <p className="font-medium">{project.data?.name}</p>
-            <p className="text-xs text-muted">{boq.data.number} · {boq.data.title}</p>
-          </div>
+          <SheetParty label="Bill to" name={b.client.name} address={b.client.address} gstin={b.client.gstin} />
+          <SheetParty right label="Project" name={project.data?.name} address={`${boq.data.number} · ${boq.data.title}`} />
         </section>
         <div className="overflow-x-auto">
           <table className={`w-full ${b.kind === "ra" ? "min-w-[720px]" : ""} print:min-w-0`}>
@@ -184,13 +149,8 @@ function BillView() {
           </div>
           <BillTotals totals={b.totals} deductionNote={b.deductionNote} retentionPct={b.retentionPct} />
         </div>
-        {company.data?.signatureUrl && !proforma && (
-          <footer className="mt-8 flex justify-end">
-            <div className="text-center text-xs text-muted"><img src={company.data.signatureUrl} alt="" className="ml-auto h-12 object-contain" />Authorised signatory, {company.data.name}</div>
-          </footer>
-        )}
         {proforma && <p className="mt-6 text-xs text-muted">This is a proforma invoice, not a tax invoice.</p>}
-      </article>
+      </PrintSheet>
 
       {!proforma && (
         <div className="space-y-5 text-sm">

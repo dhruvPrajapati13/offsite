@@ -307,10 +307,12 @@ function ledgerCategory(type: TransactionKind, spentByParty: boolean): LedgerCat
     case 'payment_in':
       return 'paid';
     case 'purchase':
+    case 'debit_note':
       return 'purchase';
     case 'expense':
       return 'expense';
     case 'sales_invoice':
+    case 'credit_note':
       return 'sales';
     default:
       return 'other';

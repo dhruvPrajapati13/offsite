@@ -11,6 +11,9 @@ export const PROJECT_TABS = [
   { slug: "task", label: "Tasks" },
   { slug: "attendance", label: "Attendance" },
   { slug: "material", label: "Material" },
+  { slug: "purchase-orders", label: "Purchase orders", module: "purchasing" },
+  { slug: "subcontracts", label: "Subcontracts", module: "subcontracts" },
+  { slug: "equipment", label: "Equipment", module: "equipment" },
   { slug: "files", label: "Files" },
   { slug: "settings", label: "Settings" },
 ] as const satisfies readonly { slug: string; label: string; module?: ModuleKey }[];

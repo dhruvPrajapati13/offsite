@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { computeMaterialBill, type materialBillSchema, type materialReturnSchema } from '@offsite/shared';
+import { computeMaterialBill, effectiveRate, round3, type materialBillSchema, type materialReturnSchema } from '@offsite/shared';
 import { formatInr } from '../common/money.js';
 import { userNames } from '../common/names.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -11,10 +11,14 @@ import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { lockStock, lockTransactions } from '../common/locks.js';
+import { lockKey, lockStock, lockTransactions } from '../common/locks.js';
 import { resolveInterState } from '../common/gst.js';
 import { claimDocNumber } from '../common/numbering.js';
-import { fieldError, type Tx } from './common.js';
+import { WorkflowService } from '../common/workflow.service.js';
+import { fieldError, fmtQty, ordersKey, type Tx } from './common.js';
+import { billedByOrderLine } from './queries.js';
+import type { OverLimit } from '../common/workflow.service.js';
+import { hasPermission } from '../common/request-context.js';
 import { StockService } from './stock.service.js';
 import { MaterialEntriesService } from './entries.service.js';
 
@@ -36,6 +40,7 @@ export class MaterialBillsService {
     private readonly stock: StockService,
     private readonly attachments: AttachmentsService,
     private readonly audit: AuditService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   private unbilledWhere(member: MemberContext, projectId: string): Prisma.MaterialEntryLineWhereInput {
@@ -59,12 +64,14 @@ export class MaterialBillsService {
         entry: { select: { id: true, number: true, date: true, deliveryChallan: true, vehicleNo: true, eWayBillNo: true, createdById: true } },
         material: { select: { id: true, name: true, unit: true } },
         requestLine: { select: { request: { select: { number: true } } } },
+        orderLine: { select: { rate: true, discount: true, gstRate: true, order: { select: { id: true, number: true } } } },
       },
       orderBy: [{ entry: { date: 'asc' } }, { sort: 'asc' }],
     });
     // The challan and photos taken when the material came in, so whoever prepares the bill can check against them.
     const entryIds = [...new Set(lines.map((l) => l.entry.id))];
     const [files, names] = await Promise.all([this.attachments.listFor('material_entry', entryIds), userNames(this.prisma, lines.map((l) => l.entry.createdById))]);
+    const seesRates = hasPermission(member, 'finance', 'view') || hasPermission(member, 'purchasing', 'edit');
     return lines.map((l) => ({
       lineId: l.id,
       entryId: l.entry.id,
@@ -81,19 +88,30 @@ export class MaterialBillsService {
       quantity: Number(l.quantity),
       specs: l.specs,
       requestNumber: l.requestLine?.request.number ?? null,
+      /** What it was ordered at, for people who may see rates. */
+      order: l.orderLine && {
+        ...l.orderLine.order,
+        ...(seesRates ? { rate: Number(l.orderLine.rate), discount: Number(l.orderLine.discount), gstRate: Number(l.orderLine.gstRate) } : { rate: null, discount: null, gstRate: null }),
+      },
     }));
   }
 
   async createBill(member: MemberContext, projectId: string, body: BillBody) {
+    await this.workflow.assertDate(member, body.date);
+    await this.workflow.assertCostCode(member, body.costCodeId);
     const id = await this.prisma.$transaction(async (tx) => {
       await lockStock(tx, projectId);
       await this.assertRefs(tx, member, body);
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       const picked = body.lines.filter((l) => l.receivedLineId);
+      let needsApproval: string | null = null;
       if (picked.length) {
         const rows = await tx.materialEntryLine.findMany({
           where: { id: { in: picked.map((l) => l.receivedLineId!) }, entry: { companyId: member.companyId, projectId, type: 'received', deletedAt: null } },
-          select: { id: true, materialId: true, billedById: true, entry: { select: { partyId: true } } },
+          select: {
+            id: true, materialId: true, quantity: true, billedById: true, entry: { select: { partyId: true } }, material: { select: { name: true, unit: true } },
+            orderLine: { select: { id: true, quantity: true, rate: true, discount: true, order: { select: { number: true } } } },
+          },
         });
         const byId = new Map(rows.map((r) => [r.id, r]));
         body.lines.forEach((l, i) => {
@@ -103,6 +121,9 @@ export class MaterialBillsService {
           if (r.billedById) throw fieldError(`lines.${i}.receivedLineId`, 'This received item is already billed');
           if (r.entry.partyId && r.entry.partyId !== body.partyId) throw fieldError(`lines.${i}.receivedLineId`, 'This item was received from another party');
         });
+        await lockKey(tx, ordersKey(projectId));
+        const over = this.overOrder(body, byId, await billedByOrderLine(tx, rows.map((r) => r.orderLine?.id).filter((x): x is string => !!x)));
+        needsApproval = this.workflow.over((await this.workflow.controls(member.companyId)).billsAboveOrder, over, 'Billed above the order or receipt');
       }
       const interState = await resolveInterState(tx, member.companyId, body.partyId, body.interState);
       const totals = computeMaterialBill({ lines: body.lines, charges: body.charges, discount: body.discount, deduction: body.deduction, roundOff: body.roundOff, interState });
@@ -162,7 +183,7 @@ export class MaterialBillsService {
             deliveryChallan: null,
             vehicleNo: null,
             notes: body.reference ? `Purchase bill ${body.reference}` : 'Purchase bill',
-            lines: direct.map((l) => ({ materialId: l.materialId, quantity: l.quantity, specs: l.specs, requestLineId: null })),
+            lines: direct.map((l) => ({ materialId: l.materialId, quantity: l.quantity, specs: l.specs, requestLineId: null, orderLineId: null })),
             attachmentIds: [],
           },
           { tx, billId: t.id },
@@ -176,7 +197,7 @@ export class MaterialBillsService {
       await tx.projectParty.upsert({ where: { projectId_partyId: { projectId, partyId: body.partyId } }, create: { projectId, partyId: body.partyId }, update: {} });
       await this.attachments.claim(body.attachmentIds, { companyId: member.companyId, projectId, userId: member.userId }, { type: 'transaction', id: t.id }, tx);
       const party = await tx.party.findUnique({ where: { id: body.partyId }, select: { name: true } });
-      await this.transactions.submitForApproval(tx, member, t.id, projectId, `Material purchase ${formatInr(totals.total)} · ${party?.name ?? ''}`, totals.total);
+      await this.transactions.submitForApproval(tx, member, t.id, projectId, `Material purchase ${formatInr(totals.total)} · ${party?.name ?? ''}`, totals.total, needsApproval);
 
       if (body.paidAmount > 0) {
         const payment: TransactionBody = {
@@ -197,6 +218,7 @@ export class MaterialBillsService {
           // The amount paid now settles this bill (anything above its total stays as an advance).
           staffPaymentType: null,
           chargedToPartyId: null,
+          equipmentId: null,
           settlements: [{ billId: t.id, amount: Math.min(body.paidAmount, totals.total) }],
           attachmentIds: [],
         };
@@ -208,7 +230,35 @@ export class MaterialBillsService {
     return this.transactions.detail(member, { id });
   }
 
+  /** Lines billed above the quantity received or ordered, or above the ordered rate. */
+  private overOrder(
+    body: BillBody,
+    received: Map<string, { quantity: unknown; material: { name: string; unit: string }; orderLine: { id: string; quantity: unknown; rate: unknown; discount: unknown; order: { number: string } } | null }>,
+    billed: Map<string, number>,
+  ) {
+    const over: OverLimit[] = [];
+    const sofar = new Map(billed);
+    body.lines.forEach((l, i) => {
+      const r = l.receivedLineId ? received.get(l.receivedLineId) : null;
+      if (!r) return;
+      const { name, unit } = r.material;
+      const quantity = Number(r.quantity);
+      if (l.quantity > quantity) over.push({ path: `lines.${i}.quantity`, message: `${name}: ${fmtQty(l.quantity)} ${unit} billed, ${fmtQty(quantity)} received` });
+      const o = r.orderLine;
+      if (!o) return;
+      const total = round3((sofar.get(o.id) ?? 0) + l.quantity);
+      sofar.set(o.id, total);
+      if (total > Number(o.quantity)) over.push({ path: `lines.${i}.quantity`, message: `${name}: ${fmtQty(total)} ${unit} billed in all, ${fmtQty(Number(o.quantity))} ordered on ${o.order.number}` });
+      const agreed = effectiveRate({ rate: Number(o.rate), discount: Number(o.discount) });
+      const asked = effectiveRate(l);
+      // Half a paisa for rounding.
+      if (asked > agreed + 0.005) over.push({ path: `lines.${i}.rate`, message: `${name}: ${formatInr(asked)} a ${unit}, ${formatInr(agreed)} on ${o.order.number}` });
+    });
+    return over;
+  }
+
   async createReturn(member: MemberContext, projectId: string, body: ReturnBody) {
+    await this.workflow.assertDate(member, body.date);
     const id = await this.prisma.$transaction(async (tx) => {
       if (!(await tx.party.count({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('partyId', 'Pick a valid party');
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
@@ -280,9 +330,11 @@ export class MaterialBillsService {
       include: { items: { select: { materialId: true } } },
     });
     if (!t || !(t.type === 'material_return' || (t.type === 'purchase' && t.items.some((i) => i.materialId)))) throw new NotFoundException('Material bill not found');
+    await this.workflow.assertDate(member, t.date);
     await this.prisma.$transaction(async (tx) => {
       await lockStock(tx, projectId);
       await lockTransactions(tx, [t.id]);
+      await this.transactions.assertNoWriteOff(tx, t.id);
       if (t.type === 'purchase') {
         await tx.materialEntryLine.updateMany({ where: { billedById: t.id }, data: { billedById: null } });
         const auto = await tx.materialEntry.findMany({ where: { billId: t.id, deletedAt: null }, select: { id: true } });

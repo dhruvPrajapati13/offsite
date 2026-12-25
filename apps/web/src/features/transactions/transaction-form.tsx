@@ -10,6 +10,7 @@ import {
   GST_RATES,
   GST_TYPES,
   ITEMISED_TYPES,
+  NOTE_TYPES,
   NUMBERED_TYPES,
   isInterState,
   OTHER_PARTY_LABEL,
@@ -49,6 +50,7 @@ import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useAccountOptions, usePettyCashOptions, useProjectOptions } from "@/features/finance/api";
 import { ProjectPickerDialog } from "@/features/finance/project-picker";
 import { useProject } from "@/features/projects/api";
+import { EquipmentSelect } from "@/features/equipment/equipment-select";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 import { NEW_TITLES, txBase, useInvalidateMoney, useNextPaymentNumber, useOpenBills, type OpenBill, type TransactionDetail, type TxScope } from "./api";
 
@@ -59,8 +61,10 @@ const PREFERRED_PARTIES: Record<TransactionType, PartyType[]> = {
   purchase: ["vendor", "subcontractor"],
   payment_out: ["vendor", "subcontractor", "labour_contractor", "staff", "worker"],
   expense: ["vendor", "subcontractor", "labour_contractor"],
+  debit_note: ["vendor", "subcontractor"],
+  credit_note: ["client"],
 };
-const COST_CODE_TYPES: TransactionType[] = ["expense", "purchase", "payment_out"];
+const COST_CODE_TYPES: TransactionType[] = ["expense", "purchase", "payment_out", "debit_note"];
 const MODE_TYPES: TransactionType[] = ["payment_in", "payment_out", "expense"];
 /** Option value of a team member who has no party yet. */
 const TEAM = "member:";
@@ -102,6 +106,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
       costCodeId: "",
       paymentMode: "",
       staffPaymentType: "petty_cash",
+      equipmentId: "",
       chargedToPartyId: prefill?.chargedToPartyId ?? "",
       reference: "",
       notes: prefill?.notes ?? "",
@@ -124,6 +129,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
     paymentMode: (t.paymentMode ?? "") as CompanyTransactionInput["paymentMode"],
     staffPaymentType: t.staffPaymentType ?? "petty_cash",
     chargedToPartyId: t.chargedTo?.id ?? "",
+    equipmentId: t.equipment?.id ?? "",
     reference: t.reference ?? "",
     notes: t.notes ?? "",
     amount: ITEMISED_TYPES.includes(t.type as TransactionType) ? "" : String(t.subtotal),
@@ -164,8 +170,10 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const companyId = useCompanyId();
   const type = (transaction?.type ?? newType)! as TransactionType;
   const editing = !!transaction;
+  /** A debit or credit note corrects one bill; its whole total goes against it. */
+  const note = NOTE_TYPES.includes(type);
   /** Payments in and out: numbered, with their own layout. */
-  const numbered = NUMBERED_TYPES.includes(type);
+  const numbered = NUMBERED_TYPES.includes(type) && !note;
   const companyScope = !("projectId" in scope);
   const invalidate = useInvalidateMoney();
   const parties = useParties();
@@ -173,7 +181,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const accounts = useAccountOptions();
   const projects = useProjectOptions(companyScope && !editing);
   const scopeProject = useProject("projectId" in scope ? scope.projectId : "");
-  const nextNumber = useNextPaymentNumber(numbered && !transaction?.number);
+  const nextNumber = useNextPaymentNumber(type, (numbered || note) && !transaction?.number);
   const [files, setFiles] = useState<FileDto[]>(transaction?.attachments ?? []);
   const [newParty, setNewParty] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
@@ -194,13 +202,12 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
   const items = useFieldArray({ control: form.control, name: "items" });
-  const [amount, gstRate, chosenGst, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType, chargedToPartyId, otherParty, number, accountId, notes] = useWatch({
+  const [amount, gstRate, chosenGst, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType, chargedToPartyId, otherParty, number, accountId, notes, equipmentId] = useWatch({
     control: form.control,
-    name: ["amount", "gstRate", "interState", "items", "projectId", "partyId", "paymentMode", "staffPaymentType", "chargedToPartyId", "otherParty", "number", "accountId", "notes"],
+    name: ["amount", "gstRate", "interState", "items", "projectId", "partyId", "paymentMode", "staffPaymentType", "chargedToPartyId", "otherParty", "number", "accountId", "notes", "equipmentId"],
   });
   const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
   const openBills = useOpenBills(scope, SETTLES[type] ? partyId ?? "" : "", { type: SETTLES[type], projectId: settleProject, excludePaymentId: transaction?.id });
-  const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, Number(amount) || 0), [openBills.data, billIds, amount]);
   // Attachments are uploaded against a project (or the company), so they follow the chosen project.
   const attachProjectId = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id ?? null : chosenProject || null;
 
@@ -226,6 +233,8 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
     interState,
     items: (watchedItems ?? []).map((i) => ({ quantity: i.quantity, rate: i.rate })),
   });
+  const settling = note ? totals.total : Number(amount) || 0;
+  const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, settling), [openBills.data, billIds, settling]);
 
   const preferred = PREFERRED_PARTIES[type];
   const partyList = pickable(parties.data, partyId, transaction?.party?.id);
@@ -291,7 +300,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const base = txBase(companyId, scope);
-      const settlements = SETTLES[type] && !staffParty ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
+      const settlements = note ? billIds.map((billId) => ({ billId, amount: totals.total })) : SETTLES[type] && !staffParty ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
       const body = { ...values, date: form.getValues("date"), settlements, attachmentIds: files.map((f) => f.id) };
       const saved = await api<TransactionDetail>(editing ? `${base}/${transaction!.id}` : base, {
         method: editing ? "PATCH" : "POST",
@@ -330,8 +339,9 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
       {(p) => <Input {...p} type="date" max={todayIso()} {...r("date")} />}
     </Field>
   );
+  const canTagEquipment = usePermission("equipment") && (type === "expense" || type === "purchase");
   const referenceField = (
-    <Field label={numbered ? "Reference no." : "Reference"} error={errors.reference?.message} hint={itemised ? "Bill or invoice number" : "Cheque, UTR or receipt no."}>
+    <Field label={numbered ? "Reference no." : "Reference"} error={errors.reference?.message} hint={note ? "Why, or the party’s own note number" : itemised ? "Bill or invoice number" : "Cheque, UTR or receipt no."}>
       {(p) => <Input {...p} {...r("reference")} />}
     </Field>
   );
@@ -473,14 +483,16 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
     </fieldset>
   );
   // A receipt from a party with no open invoice needs no list; a payment out says there is nothing to settle.
-  const settleBills = SETTLES[type] && !!partyId && !staffParty && (type === "payment_out" || !!openBills.data?.length) && (
+  const settleBills = SETTLES[type] && !!partyId && !staffParty && (type !== "payment_in" || !!openBills.data?.length) && (
     <SettleBills
-      invoices={type === "payment_in"}
+      invoices={SETTLES[type] === "sales_invoice"}
+      note={note}
       loading={openBills.isLoading}
       allocation={allocation}
       selected={billIds}
       error={(errors as { settlements?: { message?: string } }).settlements?.message}
       onToggle={(id) => {
+        if (note) return setBillIds(billIds.includes(id) ? [] : [id]);
         const next = billIds.includes(id) ? billIds.filter((b) => b !== id) : [...billIds, id];
         setBillIds(next);
         // With no amount yet, pay what the picked bills owe.
@@ -593,10 +605,29 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
           ) : (
             <>
               <section className="grid grid-cols-2 gap-4">
+                {note && (
+                  <AutoNumberField
+                    label="Note number"
+                    required
+                    className="col-span-2"
+                    error={errors.number?.message}
+                    value={number ?? ""}
+                    suggested={transaction?.number ?? nextNumber.data?.number}
+                    onChange={(v) => {
+                      form.setValue("number", v, { shouldDirty: true });
+                      form.clearErrors("number");
+                    }}
+                  />
+                )}
                 {dateField}
                 {referenceField}
                 {partyField}
                 {costCodeField}
+                {canTagEquipment && (
+                  <Field label="Equipment" error={errors.equipmentId?.message} hint="When this is spent on a machine">
+                    {(p) => <EquipmentSelect {...p} value={equipmentId ?? ""} onChange={(v) => form.setValue("equipmentId", v, { shouldDirty: true })} current={transaction?.equipment} />}
+                  </Field>
+                )}
                 {paidByField}
                 {accountField}
                 {MODE_TYPES.includes(type) && !numbered && (
@@ -720,6 +751,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
                 </div>
               </section>
 
+              {note && settleBills}
               <section className="space-y-4 border-t border-line pt-5">
                 {notesField}
                 <div>
@@ -778,6 +810,7 @@ function allocate(bills: OpenBill[], picked: string[], amount: number): Allocati
 function SettleBills({
   loading,
   invoices,
+  note,
   allocation,
   selected,
   error,
@@ -786,6 +819,8 @@ function SettleBills({
   loading: boolean;
   /** Sales invoices a receipt settles, rather than purchase bills. */
   invoices: boolean;
+  /** A note: one bill, for the note's whole total. */
+  note: boolean;
   allocation: Allocation;
   selected: string[];
   error?: string;
@@ -794,13 +829,13 @@ function SettleBills({
   return (
     <section className="space-y-2 border-t border-line pt-5">
       <div>
-        <h3 className="text-[13px] font-medium">{invoices ? "Settle invoices" : "Settle bills"}</h3>
-        <p className="text-xs text-muted">{invoices ? "Pick the invoices this receipt is for. The amount goes to the oldest invoice first." : "Pick the party’s outstanding bills this payment settles. The amount goes to the oldest bill first."}</p>
+        <h3 className="text-[13px] font-medium">{note ? (invoices ? "Invoice it corrects" : "Bill it corrects") : invoices ? "Settle invoices" : "Settle bills"}</h3>
+        <p className="text-xs text-muted">{note ? "Pick one, and the note lowers what is due on it. Leave it empty to keep the note on the party’s account." : invoices ? "Pick the invoices this receipt is for. The amount goes to the oldest invoice first." : "Pick the party’s outstanding bills this payment settles. The amount goes to the oldest bill first."}</p>
       </div>
       {loading ? (
         <p className="text-xs text-muted">Loading bills…</p>
       ) : !allocation.lines.length ? (
-        <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">No outstanding bills for this party. The payment is kept as an advance.</p>
+        <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">{note ? `No open ${invoices ? "invoices" : "bills"} for this party. The note is kept on their account.` : "No outstanding bills for this party. The payment is kept as an advance."}</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {allocation.lines.map(({ bill, amount }) => {
@@ -825,7 +860,7 @@ function SettleBills({
                       <>
                         <span className="num block text-xs text-muted line-through">{formatINR(bill.balanceDue, true)}</span>
                         <span className="num block font-medium">{formatINR(Math.round((bill.balanceDue - amount) * 100) / 100, true)}</span>
-                        <span className="block text-xs text-muted">due after this payment</span>
+                        <span className="block text-xs text-muted">due after this {note ? "note" : "payment"}</span>
                         <span className="num block text-xs font-medium text-brand-700">{formatINR(amount, true)} settled</span>
                       </>
                     ) : (
@@ -841,7 +876,8 @@ function SettleBills({
           })}
         </ul>
       )}
-      {(allocation.settled > 0 || allocation.advance > 0) && (
+      {note && selected.length > 0 && allocation.advance > 0 && <p className="text-xs text-red-600">The note is {formatINR(allocation.advance, true)} more than what is due on this {invoices ? "invoice" : "bill"}.</p>}
+      {!note && (allocation.settled > 0 || allocation.advance > 0) && (
         <p className="text-xs text-muted">
           {formatINR(allocation.settled, true)} settles {invoices ? "invoices" : "bills"}
           {allocation.advance > 0 && ` · ${formatINR(allocation.advance, true)} kept as an advance`}

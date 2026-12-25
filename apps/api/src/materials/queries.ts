@@ -15,6 +15,53 @@ export async function receivedByRequestLine(db: Tx, lineIds: string[]) {
   return map;
 }
 
+/** Quantity received against each purchase order line. */
+export async function receivedByOrderLine(db: Tx, lineIds: string[]) {
+  const map = new Map<string, number>();
+  if (!lineIds.length) return map;
+  const rows = await db.materialEntryLine.findMany({ where: { orderLineId: { in: lineIds }, entry: { deletedAt: null, type: 'received' } }, select: { orderLineId: true, quantity: true } });
+  for (const r of rows) map.set(r.orderLineId!, r3((map.get(r.orderLineId!) ?? 0) + Number(r.quantity)));
+  return map;
+}
+
+/** Quantity billed against each purchase order line, bills awaiting approval included. */
+export async function billedByOrderLine(db: Tx, lineIds: string[]) {
+  const map = new Map<string, number>();
+  if (!lineIds.length) return map;
+  const received = await db.materialEntryLine.findMany({ where: { orderLineId: { in: lineIds } }, select: { id: true, orderLineId: true } });
+  const orderLine = new Map(received.map((r) => [r.id, r.orderLineId!]));
+  const items = await db.transactionItem.findMany({
+    where: { receivedLineId: { in: received.map((r) => r.id) }, transaction: { type: 'purchase', deletedAt: null, approvalStatus: { not: 'rejected' } } },
+    select: { receivedLineId: true, quantity: true },
+  });
+  for (const i of items) {
+    const id = orderLine.get(i.receivedLineId!)!;
+    map.set(id, r3((map.get(id) ?? 0) + Number(i.quantity)));
+  }
+  return map;
+}
+
+/** Quantity on purchase orders for each request line: orders not cancelled or rejected. Of a closed order, only what came. */
+export async function orderedByRequestLine(db: Tx, lineIds: string[], opts: { exceptOrder?: string } = {}) {
+  const map = new Map<string, { quantity: number; pending: number; orders: { id: string; number: string }[] }>();
+  if (!lineIds.length) return map;
+  const lines = await db.purchaseOrderLine.findMany({
+    where: { requestLineId: { in: lineIds }, order: { status: { not: 'cancelled' }, approvalStatus: { not: 'rejected' }, ...(opts.exceptOrder ? { id: { not: opts.exceptOrder } } : {}) } },
+    select: { id: true, requestLineId: true, quantity: true, order: { select: { id: true, number: true, status: true } } },
+  });
+  const received = await receivedByOrderLine(db, lines.map((l) => l.id));
+  for (const l of lines) {
+    const got = received.get(l.id) ?? 0;
+    const m = map.get(l.requestLineId!) ?? { quantity: 0, pending: 0, orders: [] };
+    m.quantity = r3(m.quantity + (l.order.status === 'closed' ? got : Math.max(got, Number(l.quantity))));
+    // Still to come on open orders.
+    if (l.order.status === 'open') m.pending = r3(m.pending + Math.max(0, Number(l.quantity) - got));
+    m.orders.push({ id: l.order.id, number: l.order.number });
+    map.set(l.requestLineId!, m);
+  }
+  return map;
+}
+
 /** Transfers sent to a project that it hasn't received yet. */
 export async function pendingTransfers(db: PrismaService, companyId: string, projectId: string) {
   const outs = await db.materialEntry.findMany({
@@ -50,20 +97,24 @@ export async function openRequestLines(db: PrismaService, companyId: string, pro
 /** Names to show for entries: the party, the other project, or the task. */
 export async function entryNames(
   db: PrismaService,
-  entries: { partyId: string | null; toProjectId: string | null; taskId: string | null; sourceEntryId: string | null }[],
+  entries: { partyId: string | null; toProjectId: string | null; taskId: string | null; sourceEntryId: string | null; equipmentId: string | null; workOrderId: string | null }[],
 ) {
-  const ids = (k: 'partyId' | 'toProjectId' | 'taskId' | 'sourceEntryId') => [...new Set(entries.map((e) => e[k]).filter(Boolean))] as string[];
-  const [parties, projects, tasks, sources] = await Promise.all([
+  const ids = (k: 'partyId' | 'toProjectId' | 'taskId' | 'sourceEntryId' | 'equipmentId' | 'workOrderId') => [...new Set(entries.map((e) => e[k]).filter(Boolean))] as string[];
+  const [parties, projects, tasks, sources, machines, workOrders] = await Promise.all([
     db.party.findMany({ where: { id: { in: ids('partyId') } }, select: { id: true, name: true } }),
     db.project.findMany({ where: { id: { in: ids('toProjectId') } }, select: { id: true, name: true } }),
     db.task.findMany({ where: { id: { in: ids('taskId') } }, select: { id: true, name: true } }),
     db.materialEntry.findMany({ where: { id: { in: ids('sourceEntryId') } }, select: { id: true, number: true, project: { select: { id: true, name: true } } } }),
+    db.equipment.findMany({ where: { id: { in: ids('equipmentId') } }, select: { id: true, name: true, code: true } }),
+    db.workOrder.findMany({ where: { id: { in: ids('workOrderId') } }, select: { id: true, number: true, title: true, party: { select: { id: true, name: true } } } }),
   ]);
   return {
     party: new Map(parties.map((x) => [x.id, x])),
     project: new Map(projects.map((x) => [x.id, x])),
     task: new Map(tasks.map((x) => [x.id, x])),
     source: new Map(sources.map((x) => [x.id, x])),
+    machine: new Map(machines.map((x) => [x.id, x])),
+    workOrder: new Map(workOrders.map((x) => [x.id, x])),
   };
 }
 
@@ -71,7 +122,7 @@ export type EntryNames = Awaited<ReturnType<typeof entryNames>>;
 
 /** One line saying who/where an entry is about, e.g. the vendor, "To Tower B", the task. */
 export function entryCounterpart(
-  e: { type: string; partyId: string | null; toProjectId: string | null; taskId: string | null; sourceEntryId: string | null; equipment: string | null },
+  e: { type: string; partyId: string | null; toProjectId: string | null; taskId: string | null; sourceEntryId: string | null; equipment: string | null; equipmentId: string | null; workOrderId: string | null },
   names: EntryNames,
 ) {
   switch (e.type) {
@@ -83,6 +134,10 @@ export function entryCounterpart(
     case 'transfer_in':
       return e.sourceEntryId ? `From ${names.source.get(e.sourceEntryId)?.project.name ?? 'another project'}` : null;
     default:
-      return [e.taskId ? names.task.get(e.taskId)?.name : null, e.equipment].filter(Boolean).join(' · ') || null;
+      return [
+        e.workOrderId ? `To ${names.workOrder.get(e.workOrderId)?.party.name ?? 'subcontractor'}` : null,
+        e.taskId ? names.task.get(e.taskId)?.name : null,
+        e.equipmentId ? names.machine.get(e.equipmentId)?.name : e.equipment,
+      ].filter(Boolean).join(' · ') || null;
   }
 }

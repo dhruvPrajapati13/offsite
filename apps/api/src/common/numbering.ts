@@ -13,19 +13,19 @@ export async function nextPartyCode(db: Db, companyId: string) {
   return String(row.n);
 }
 
-/** The next free payment number, e.g. PAY-12. Payments in and out share one series per company. */
-export async function nextPaymentNumber(db: Db, companyId: string) {
-  const pattern = `^${PAYMENT_NUMBER_PREFIX}[0-9]{1,8}$`;
+/** The next free payment, note or write-off number, e.g. PAY-12. Payments in and out share one series per company. */
+export async function nextPaymentNumber(db: Db, companyId: string, prefix = PAYMENT_NUMBER_PREFIX) {
+  const pattern = `^${prefix}[0-9]{1,8}$`;
   const [row] = await db.$queryRaw<{ n: number }[]>`
     SELECT COALESCE(MAX(CASE WHEN "number" ~* ${pattern} THEN SUBSTRING("number" FROM '[0-9]+$')::int END), 0) + 1 AS n
     FROM "Transaction" WHERE "companyId" = ${companyId}::uuid`;
-  return `${PAYMENT_NUMBER_PREFIX}${row.n}`;
+  return `${prefix}${row.n}`;
 }
 
 /** Held until the transaction ends, so two people saving at once never get the same number. */
 const lock = (tx: Db, series: string, companyId: string) => lockKey(tx, `${series}:${companyId}`);
 
-export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET' | 'INV' | 'PI' | 'BOQ';
+export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET' | 'INV' | 'PI' | 'BOQ' | 'PO' | 'WO';
 
 /**
  * The number a new document gets: the one typed if it's free, else the next in its series (GRN-12 after GRN-11).
@@ -71,12 +71,12 @@ export async function claimPartyCode(tx: Db, companyId: string, typed: string | 
 }
 
 /** The payment number to save: the one typed if it's free, else the next one. Run inside a transaction. */
-export async function claimPaymentNumber(tx: Db, companyId: string, typed: string | null, transactionId?: string) {
+export async function claimPaymentNumber(tx: Db, companyId: string, typed: string | null, transactionId?: string, prefix = PAYMENT_NUMBER_PREFIX) {
   await lock(tx, 'payment', companyId);
-  if (!typed) return nextPaymentNumber(tx, companyId);
+  if (!typed) return nextPaymentNumber(tx, companyId, prefix);
   const used = await tx.transaction.count({
     where: { companyId, number: { equals: typed, mode: 'insensitive' }, ...(transactionId ? { id: { not: transactionId } } : {}) },
   });
-  if (used) throw taken('number', `Payment number ${typed} is already used`);
+  if (used) throw taken('number', `${prefix === PAYMENT_NUMBER_PREFIX ? 'Payment number' : 'Number'} ${typed} is already used`);
   return typed;
 }

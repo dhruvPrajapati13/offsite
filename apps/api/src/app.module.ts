@@ -32,6 +32,8 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { MaterialsModule } from './materials/materials.module.js';
 import { BoqModule } from './boq/boq.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { EquipmentModule } from './equipment/equipment.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -55,6 +57,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ReportsModule,
     MaterialsModule,
     BoqModule,
+    OrdersModule,
+    EquipmentModule,
   ],
   controllers: [
     HealthController,

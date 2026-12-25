@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArrowLeft, CalendarCheck, ClipboardList, Files, Handshake, HardHat, LayoutDashboard,
-  MapPin, Package, PencilRuler, Pin, Receipt, Settings,
+  ArrowLeft, CalendarCheck, ClipboardList, Files, Hammer, Handshake, HardHat, LayoutDashboard,
+  MapPin, Package, PencilRuler, Pin, Receipt, Settings, ShoppingCart, Truck,
 } from "lucide-react";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
@@ -27,6 +27,9 @@ const sectionIcons = {
   task: HardHat,
   attendance: CalendarCheck,
   material: Package,
+  "purchase-orders": ShoppingCart,
+  subcontracts: Hammer,
+  equipment: Truck,
   files: Files,
   settings: Settings,
 };
@@ -128,11 +131,11 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 pt-1 pb-3 text-sm transition-colors @min-[66rem]:px-3",
+                  "flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 pt-1 pb-3 text-sm transition-colors @min-[76rem]:px-3",
                   active ? "border-brand-600 font-semibold text-brand-700" : "border-transparent text-muted hover:border-line-strong hover:text-text",
                 )}
               >
-                <Icon size={16} aria-hidden className="hidden @min-[62rem]:block" />
+                <Icon size={16} aria-hidden className="hidden @min-[94rem]:block" />
                 {t.label}
               </Link>
             );

@@ -177,7 +177,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await expect(page.getByText("Payment out saved")).toBeVisible();
   const paidView = page.getByRole("dialog", { name: "Material purchase" });
   await expect(paidView.getByText("Paid", { exact: true })).toBeVisible();
-  await expect(paidView.getByText("Payments (hisab)")).toBeVisible();
+  await expect(paidView.getByText("Payments and adjustments (hisab)")).toBeVisible();
   await shot(page, "mat-06c-bill-paid");
   await page.keyboard.press("Escape");
 

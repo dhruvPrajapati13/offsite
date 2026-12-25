@@ -2,8 +2,10 @@
 import {
   ageOutstanding,
   AGEING_BUCKETS,
+  COST_TYPES,
   costKind,
   dayDate,
+  INCOME_TYPES,
   MONEY_IN_TYPES,
   MONEY_OUT_TYPES,
   partyDisplayName,
@@ -137,7 +139,7 @@ const projectSales: ReportDef = {
       projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
         by: ['projectId', 'type'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['sales_invoice', 'payment_in'] }, projectId: { not: null } },
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: [...INCOME_TYPES, 'payment_in'] }, projectId: { not: null } },
         _sum: { total: true, subtotal: true },
         _count: { _all: true },
       }),
@@ -155,18 +157,19 @@ const projectSales: ReportDef = {
       rows: projects.map((p) => {
         const inv = get(p.id, 'sales_invoice');
         const rec = get(p.id, 'payment_in');
-        const invoiced = money(inv?._sum.total);
+        const less = (f: 'total' | 'subtotal') => money(get(p.id, 'credit_note')?._sum[f]) + money(get(p.id, 'write_off_receivable')?._sum[f]);
+        const invoiced = round2(money(inv?._sum.total) - less('total'));
         const received = money(rec?._sum.total);
         return {
           project: p.name,
           invoices: inv?._count._all ?? 0,
-          taxable: money(inv?._sum.subtotal),
+          taxable: round2(money(inv?._sum.subtotal) - less('subtotal')),
           invoiced,
           received,
           balance: round2(invoiced - received),
         };
       }),
-      notes: ['A negative balance means the client has paid ahead of invoices (an advance).'],
+      notes: ['Credit notes and write-offs are taken off what was invoiced.', 'A negative balance means the client has paid ahead of invoices (an advance).'],
     };
   },
 };
@@ -181,24 +184,26 @@ const gstSummary: ReportDef = {
   needs: FINANCE,
   async run(ctx) {
     const rows = await ctx.prisma.transaction.findMany({
-      where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['sales_invoice', 'purchase', 'expense'] } },
+      where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['sales_invoice', 'purchase', 'expense', 'material_return', 'debit_note', 'credit_note'] } },
       select: { date: true, type: true, subtotal: true, cgst: true, sgst: true, igst: true },
     });
     const byMonth = new Map<string, { outTaxable: number; outCgst: number; outSgst: number; outIgst: number; inTaxable: number; inCgst: number; inSgst: number; inIgst: number }>();
     for (const t of rows) {
       const k = monthKey(t.date);
       const m = byMonth.get(k) ?? { outTaxable: 0, outCgst: 0, outSgst: 0, outIgst: 0, inTaxable: 0, inCgst: 0, inSgst: 0, inIgst: 0 };
-      if (t.type === 'sales_invoice') {
-        m.outTaxable += money(t.subtotal);
-        m.outCgst += money(t.cgst);
-        m.outSgst += money(t.sgst);
-        m.outIgst += money(t.igst);
+      // Notes and returns take back the tax of the bill they correct.
+      const sign = t.type === 'material_return' || t.type === 'debit_note' || t.type === 'credit_note' ? -1 : 1;
+      if (t.type === 'sales_invoice' || t.type === 'credit_note') {
+        m.outTaxable += sign * money(t.subtotal);
+        m.outCgst += sign * money(t.cgst);
+        m.outSgst += sign * money(t.sgst);
+        m.outIgst += sign * money(t.igst);
       } else if (money(t.cgst) + money(t.sgst) + money(t.igst) > 0) {
         // By the tax itself: a bill whose lines carry different rates has none of its own.
-        m.inTaxable += money(t.subtotal);
-        m.inCgst += money(t.cgst);
-        m.inSgst += money(t.sgst);
-        m.inIgst += money(t.igst);
+        m.inTaxable += sign * money(t.subtotal);
+        m.inCgst += sign * money(t.cgst);
+        m.inSgst += sign * money(t.sgst);
+        m.inIgst += sign * money(t.igst);
       }
       byMonth.set(k, m);
     }
@@ -483,7 +488,7 @@ const expenseByCostCode: ReportDef = {
       ctx.prisma.costCode.findMany({ where: { companyId: ctx.member.companyId }, select: { id: true, code: true, name: true } }),
       ctx.prisma.transaction.groupBy({
         by: ['costCodeId', 'type', 'otherParty'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return', 'payment_out'] } },
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: [...COST_TYPES, 'payment_out'] } },
         _sum: { subtotal: true },
       }),
     ]);
@@ -496,9 +501,10 @@ const expenseByCostCode: ReportDef = {
       const v = byCode.get(k) ?? { purchases: 0, expenses: 0, salaries: 0 };
       const amt = money(s._sum.subtotal);
       if (kind === 'purchase') v.purchases += amt;
-      else if (kind === 'material_return') v.purchases -= amt;
       else if (kind === 'expense') v.expenses += amt;
-      else v.salaries += amt;
+      else if (kind === 'salary') v.salaries += amt;
+      // Returns, debit notes and write-offs.
+      else v.purchases -= amt;
       byCode.set(k, v);
     }
     const grand = [...byCode.values()].reduce((s, v) => s + v.purchases + v.expenses + v.salaries, 0);
@@ -544,7 +550,7 @@ const budgetVsActual: ReportDef = {
       projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
         by: ['projectId', 'type', 'otherParty'],
-        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['purchase', 'expense', 'salary', 'material_return', 'payment_out'] }, projectId: { not: null } },
+        where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: [...COST_TYPES, 'payment_out'] }, projectId: { not: null } },
         _sum: { subtotal: true },
       }),
     ]);
@@ -562,7 +568,7 @@ const budgetVsActual: ReportDef = {
       ],
       rows: projects.map((p) => {
         const budget = money(p.estimatedBudget);
-        const purchases = round2(get(p.id, 'purchase') - get(p.id, 'material_return'));
+        const purchases = round2(get(p.id, 'purchase') - get(p.id, 'material_return') - get(p.id, 'debit_note') - get(p.id, 'write_off_payable'));
         const expenses = get(p.id, 'expense');
         const salaries = get(p.id, 'salary');
         const actual = round2(purchases + expenses + salaries);

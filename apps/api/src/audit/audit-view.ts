@@ -8,17 +8,18 @@ const obj = (v: unknown): Values => (v && typeof v === 'object' && !Array.isArra
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Columns holding another record's id, and where its name is. */
-const REFERENCES: Record<string, 'party' | 'project' | 'account' | 'role' | 'costCode' | 'material' | 'materialCategory' | 'branch' | 'department' | 'task' | 'member'> = {
+const REFERENCES: Record<string, 'party' | 'project' | 'account' | 'role' | 'costCode' | 'material' | 'materialCategory' | 'branch' | 'department' | 'task' | 'equipment' | 'member'> = {
   partyId: 'party', chargedToPartyId: 'party', orderedPartyId: 'party', vendorId: 'party', contractorId: 'party', clientId: 'party',
   projectId: 'project', toProjectId: 'project', fromProjectId: 'project',
   accountId: 'account', fromAccountId: 'account', toAccountId: 'account',
   roleId: 'role', costCodeId: 'costCode', materialId: 'material', categoryId: 'materialCategory',
   branchId: 'branch', departmentId: 'department', parentId: 'task', dependsOnId: 'task',
   groupId: 'costCode',
+  equipmentId: 'equipment', fuelMaterialId: 'material',
   assigneeId: 'member', memberId: 'member', approverId: 'member',
 };
 /** Say nothing to a reader. */
-const HIDDEN = new Set(['deletedAt', 'attachmentIds', 'aadhaarFileIds', 'panFileIds', 'settlements', 'sort', 'items', 'lines', 'extras', 'permissions', 'entries', 'levels', 'transactionId', 'logoFileId', 'signatureFileId', 'stampFileId', 'decidedById', 'approvedById', 'boqId', 'boqItemId', 'milestoneIds', 'invoiceId', 'agreedById', 'rows']);
+const HIDDEN = new Set(['deletedAt', 'attachmentIds', 'aadhaarFileIds', 'panFileIds', 'settlements', 'sort', 'items', 'lines', 'extras', 'permissions', 'entries', 'levels', 'transactionId', 'logoFileId', 'signatureFileId', 'stampFileId', 'decidedById', 'approvedById', 'boqId', 'boqItemId', 'milestoneIds', 'invoiceId', 'agreedById', 'rows', 'workOrderId', 'workItemId', 'requestLineId', 'orderLineId', 'billId', 'itemId', 'orderId']);
 
 /** Names for every id that appears in the entries. */
 export async function referenceNames(prisma: PrismaService, rows: Row[]) {

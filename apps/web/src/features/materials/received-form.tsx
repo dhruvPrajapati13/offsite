@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
+import { useWorkflowControls } from "@/features/settings/api";
 import { fmtQty, projectBase, todayIso, useInvalidateMaterials } from "./api";
 import { Labelled, LineCard, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
 import { MaterialPickerDrawer } from "./material-picker";
@@ -20,6 +21,8 @@ export interface ReceiveLine {
   specs?: string | null;
   /** The approved request line this receives against. */
   requestLine?: { lineId: string; number: string; remaining: number } | null;
+  /** The purchase order line this receives against. */
+  orderLine?: { lineId: string; number: string; remaining: number } | null;
 }
 
 /** "Material received" (GRN): material arriving at site, against approved requests or freely. */
@@ -41,6 +44,7 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
   const [files, setFiles] = useState<FileDto[]>([]);
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const controls = useWorkflowControls().data;
   const fromRequests = lines.filter((l) => l.requestLine).length;
 
   const update = (i: number, patch: Partial<ReceiveLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -57,7 +61,7 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
           deliveryChallan: challan?.trim() || null,
           vehicleNo: vehicle?.trim() || null,
           notes: notes?.trim() || null,
-          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), specs: l.specs?.trim() || null, requestLineId: l.requestLine?.lineId ?? null })),
+          lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity), specs: l.specs?.trim() || null, requestLineId: l.requestLine?.lineId ?? null, orderLineId: l.orderLine?.lineId ?? null })),
           attachmentIds: files.map((f) => f.id),
         },
       });
@@ -125,10 +129,17 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
             </div>
             {lines.map((l, i) => (
               <LineCard
-                key={`${l.material.id}-${l.requestLine?.lineId ?? i}`}
+                key={`${l.material.id}-${l.orderLine?.lineId ?? l.requestLine?.lineId ?? i}`}
                 title={l.material.name}
                 subtitle={
-                  l.requestLine ? (
+                  l.orderLine ? (
+                    <span className="inline-flex items-center gap-1">
+                      {l.orderLine.number} · {fmtQty(l.orderLine.remaining)} {l.material.unit} to receive
+                      <button type="button" aria-label="Receive without the order" title="Receive without the order" onClick={() => update(i, { orderLine: null })}>
+                        <XCircle className="h-3.5 w-3.5 text-muted hover:text-red-700" />
+                      </button>
+                    </span>
+                  ) : l.requestLine ? (
                     <span className="inline-flex items-center gap-1">
                       #{l.requestLine.number} · {fmtQty(l.requestLine.remaining)} {l.material.unit} to receive
                       <button type="button" aria-label="Receive without the request" title="Receive without the request" onClick={() => update(i, { requestLine: null })}>
@@ -139,7 +150,7 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
                 }
                 onRemove={() => setLines((ls) => ls.filter((_, k) => k !== i))}
               >
-                <QtyInput value={l.quantity} onChange={(v) => update(i, { quantity: v })} unit={l.material.unit} error={err.get(`lines.${i}.quantity`) ?? err.get(`lines.${i}.requestLineId`)} />
+                <QtyInput value={l.quantity} onChange={(v) => update(i, { quantity: v })} unit={l.material.unit} error={err.get(`lines.${i}.quantity`) ?? err.get(`lines.${i}.requestLineId`) ?? err.get(`lines.${i}.orderLineId`)} />
                 <div className="mt-2 flex justify-end">
                   <OptionalField label="Add specifications" shown={l.specs !== null && l.specs !== undefined} onShow={() => update(i, { specs: l.material.specs ?? "" })} onHide={() => update(i, { specs: null })}>
                     <Input value={l.specs ?? ""} onChange={(e) => update(i, { specs: e.target.value })} placeholder="Brand, grade, size…" aria-label="Specifications" />
@@ -151,14 +162,16 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
         )}
 
         <div className="space-y-3">
-          <OptionalField label="Add delivery challan" shown={challan !== null} onShow={() => setChallan("")} onHide={() => setChallan(null)}>
-            <Labelled label="Delivery challan">
-              <Input value={challan ?? ""} onChange={(e) => setChallan(e.target.value)} placeholder="DC-7781" />
+          <OptionalField label="Add delivery challan" shown={challan !== null || !!controls?.receiptChallanRequired} onShow={() => setChallan("")} onHide={() => setChallan(null)}>
+            <Labelled label={controls?.receiptChallanRequired ? "Delivery challan (required)" : "Delivery challan"}>
+              <Input value={challan ?? ""} onChange={(e) => setChallan(e.target.value)} placeholder="DC-7781" aria-invalid={!!err.get("deliveryChallan")} />
+              {err.get("deliveryChallan") && <span className="block text-xs text-red-600">{err.get("deliveryChallan")}</span>}
             </Labelled>
           </OptionalField>
-          <OptionalField label="Add vehicle number" shown={vehicle !== null} onShow={() => setVehicle("")} onHide={() => setVehicle(null)}>
-            <Labelled label="Vehicle number">
-              <Input value={vehicle ?? ""} onChange={(e) => setVehicle(e.target.value)} placeholder="UP16 BT 4412" />
+          <OptionalField label="Add vehicle number" shown={vehicle !== null || !!controls?.receiptVehicleRequired} onShow={() => setVehicle("")} onHide={() => setVehicle(null)}>
+            <Labelled label={controls?.receiptVehicleRequired ? "Vehicle number (required)" : "Vehicle number"}>
+              <Input value={vehicle ?? ""} onChange={(e) => setVehicle(e.target.value)} placeholder="UP16 BT 4412" aria-invalid={!!err.get("vehicleNo")} />
+              {err.get("vehicleNo") && <span className="block text-xs text-red-600">{err.get("vehicleNo")}</span>}
             </Labelled>
           </OptionalField>
           <OptionalField label="Add note" shown={notes !== null} onShow={() => setNotes("")} onHide={() => setNotes(null)}>
@@ -172,7 +185,7 @@ function ReceivedForm({ open, onClose, projectId, initial = [], partyId: initial
         onClose={() => setPicking(false)}
         mode="library"
         projectId={projectId}
-        selectedIds={lines.filter((l) => !l.requestLine).map((l) => l.material.id)}
+        selectedIds={lines.filter((l) => !l.requestLine && !l.orderLine).map((l) => l.material.id)}
         onPick={(picked) => setLines((ls) => [...ls, ...picked.map((p) => ({ material: p.material, quantity: "", specs: null, requestLine: null }))])}
       />
     </Drawer>

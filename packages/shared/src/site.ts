@@ -140,7 +140,7 @@ export const projectPartySchema = z.object({ partyId: z.uuid('Pick a party') });
 
 // ---------- Transactions ----------
 /** Entries people add by hand. */
-export const TRANSACTION_TYPES = ['payment_in', 'payment_out', 'purchase', 'expense', 'sales_invoice'] as const;
+export const TRANSACTION_TYPES = ['payment_in', 'payment_out', 'purchase', 'expense', 'sales_invoice', 'debit_note', 'credit_note'] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 /** Entries Offsite posts itself: salaries from a paid payroll run, and salary advances. */
 export const SYSTEM_TRANSACTION_TYPES = ['salary', 'salary_advance'] as const;
@@ -148,8 +148,18 @@ export type SystemTransactionType = (typeof SYSTEM_TRANSACTION_TYPES)[number];
 /** Entries the Material section posts: returns to a vendor, and transfers out to another project (for information). */
 export const MATERIAL_TRANSACTION_TYPES = ['material_return', 'material_transfer'] as const;
 export type MaterialTransactionType = (typeof MATERIAL_TRANSACTION_TYPES)[number];
-export type TransactionKind = TransactionType | SystemTransactionType | MaterialTransactionType;
-export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES];
+/** What is left on a bill and will never be paid: on a purchase bill (payable) or a sales invoice (receivable). */
+export const WRITE_OFF_TYPES = ['write_off_payable', 'write_off_receivable'] as const;
+export type WriteOffType = (typeof WRITE_OFF_TYPES)[number];
+export const WRITE_OFF_KINDS = ['rounding', 'discount', 'bad_debt'] as const;
+export type WriteOffKind = (typeof WRITE_OFF_KINDS)[number];
+export const WRITE_OFF_KIND_LABELS: Record<WriteOffKind, string> = { rounding: 'Rounding', discount: 'Discount', bad_debt: 'Bad debt' };
+/** Rounding is for paise and a few rupees; anything larger is a discount or a bad debt. */
+export const MAX_ROUNDING = 10;
+/** Notes to a party that correct a bill: a debit note lowers a purchase bill, a credit note a sales invoice. */
+export const NOTE_TYPES: readonly TransactionKind[] = ['debit_note', 'credit_note'];
+export type TransactionKind = TransactionType | SystemTransactionType | MaterialTransactionType | WriteOffType;
+export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES, ...WRITE_OFF_TYPES];
 export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   payment_in: 'Payment in',
   payment_out: 'Payment out',
@@ -160,18 +170,25 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   salary_advance: 'Salary advance',
   material_return: 'Material return',
   material_transfer: 'Material transfer out',
+  debit_note: 'Debit note',
+  credit_note: 'Credit note',
+  write_off_payable: 'Write-off (payable)',
+  write_off_receivable: 'Write-off (receivable)',
 };
 /** Money that left a bank/cash account. */
 export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expense', 'salary', 'salary_advance'];
 /** Money that came into a bank/cash account. */
 export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
-/** Payments carry a payment number (PAY-1, PAY-2, ...). */
-export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out'];
+/** Payments and notes carry a number of their own (PAY-1, DN-1, CN-1, ...). */
+export const NUMBER_PREFIXES: Partial<Record<TransactionKind, string>> = {
+  payment_in: 'PAY-', payment_out: 'PAY-', debit_note: 'DN-', credit_note: 'CN-', write_off_payable: 'JV-', write_off_receivable: 'JV-',
+};
+export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'debit_note', 'credit_note'];
 export const PAYMENT_NUMBER_PREFIX = 'PAY-';
 /** Bills carry line items; the others are a single amount. */
-export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice'];
+export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice', 'debit_note', 'credit_note'];
 /** Types that must name a party. */
-export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice'];
+export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice', 'debit_note', 'credit_note'];
 /** Types that can be with "Others": people not kept as parties, e.g. one-day workers. Bills always name a party. */
 export const OTHER_PARTY_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'expense'];
 export const OTHER_PARTY_LABEL = 'Others';
@@ -185,7 +202,13 @@ export const partyDisplayName = (t: { party?: { name: string } | null; otherPart
 /** Types that can be paid out of the petty cash a staff or worker party holds. */
 export const PETTY_CASH_SPEND_TYPES: readonly TransactionType[] = ['expense', 'payment_out'];
 /** Types where GST applies. */
-export const GST_TYPES: readonly TransactionType[] = ['purchase', 'expense', 'sales_invoice'];
+export const GST_TYPES: readonly TransactionType[] = ['purchase', 'expense', 'sales_invoice', 'debit_note', 'credit_note'];
+/** What adds to a project's cost (+1) or takes from it (-1). Payments settle bills already counted; see costKind for Others. */
+export const COST_SIGNS: Partial<Record<TransactionKind, 1 | -1>> = { purchase: 1, expense: 1, salary: 1, material_return: -1, debit_note: -1, write_off_payable: -1 };
+/** What adds to income (+1) or takes from it (-1). */
+export const INCOME_SIGNS: Partial<Record<TransactionKind, 1 | -1>> = { sales_invoice: 1, credit_note: -1, write_off_receivable: -1 };
+export const COST_TYPES = Object.keys(COST_SIGNS) as TransactionKind[];
+export const INCOME_TYPES = Object.keys(INCOME_SIGNS) as TransactionKind[];
 
 /** 12% and 28% are older rates, kept for bills already entered. */
 export const GST_RATES = [0, 5, 12, 18, 28, 40] as const;
@@ -240,6 +263,8 @@ const transactionFields = {
   items: z.array(transactionItemSchema).max(200).default([]),
   /** Bank or cash account the money moved through (payments and expenses). */
   accountId: optionalId,
+  /** Expenses and purchase bills for a machine in the equipment register. */
+  equipmentId: optionalId,
   /** Payment in/out with a staff or worker party: petty cash or salary (petty cash when not given). */
   staffPaymentType: z.union([z.enum(STAFF_PAYMENT_TYPES), z.literal(''), z.null()]).optional().transform((v) => v || null),
   /** Expense or payment out paid from the petty cash of this staff/worker party (instead of a company account). */
@@ -287,17 +312,35 @@ function checkTransaction(
   }
   const settlements = t.settlements ?? [];
   if (settlements.length) {
-    if (!SETTLES[t.type]) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment settles bills' });
+    if (!SETTLES[t.type]) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment or a note settles bills' });
+    else if (NOTE_TYPES.includes(t.type) && settlements.length > 1) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'A note corrects one bill' });
     else {
       const settled = round2(settlements.reduce((s, x) => s + (Number(x.amount) || 0), 0));
-      if (settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the payment' });
+      // A note's total is known once its GST is worked out; the API checks it.
+      if (!NOTE_TYPES.includes(t.type) && settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the payment' });
       if (new Set(settlements.map((x) => x.billId)).size !== settlements.length) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Each bill can be picked once' });
     }
   }
 }
 
-/** The kind of bill a payment settles. */
-export const SETTLES: Partial<Record<TransactionKind, 'purchase' | 'sales_invoice'>> = { payment_out: 'purchase', payment_in: 'sales_invoice' };
+/** The kind of bill a payment, note or write-off settles. */
+export const SETTLES: Partial<Record<TransactionKind, 'purchase' | 'sales_invoice'>> = {
+  payment_out: 'purchase',
+  payment_in: 'sales_invoice',
+  debit_note: 'purchase',
+  credit_note: 'sales_invoice',
+  write_off_payable: 'purchase',
+  write_off_receivable: 'sales_invoice',
+};
+
+/** Writes off what is left on a bill, or part of it. */
+export const writeOffSchema = z.object({
+  billId: z.uuid('Pick a bill'),
+  kind: z.enum(WRITE_OFF_KINDS),
+  date: requiredDate,
+  amount: amount(0.01, 1e12, 'an amount'),
+  notes: optionalText(1000),
+});
 
 export const BILL_PAYMENT_STATUSES = ['unpaid', 'partly_paid', 'paid'] as const;
 export type BillPaymentStatus = (typeof BILL_PAYMENT_STATUSES)[number];
@@ -345,16 +388,21 @@ export function computeTransactionTotals(t: {
 /**
  * How a transaction moves a party's balance on a project. Positive means the party owes the company
  * (to receive), negative means the company owes the party (to pay).
- * Sales invoice, payment out and material return raise it; payment in and purchase bills lower it. Expenses are paid on the spot.
+ * Sales invoices, payments out, material returns, debit notes and write-offs of a payable raise it; payments in, purchase
+ * bills, credit notes and write-offs of a receivable lower it. Expenses are paid on the spot.
  */
 export function partyBalanceEffect(type: TransactionKind, total: number): number {
   switch (type) {
     case 'sales_invoice':
     case 'payment_out':
     case 'material_return':
+    case 'debit_note':
+    case 'write_off_payable':
       return total;
     case 'payment_in':
     case 'purchase':
+    case 'credit_note':
+    case 'write_off_receivable':
       return -total;
     default:
       return 0;
@@ -362,7 +410,7 @@ export function partyBalanceEffect(type: TransactionKind, total: number): number
 }
 
 export const transactionListQuerySchema = z.object({
-  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES]).optional(),
+  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES, ...WRITE_OFF_TYPES]).optional(),
   partyId: z.uuid().optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),

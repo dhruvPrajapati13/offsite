@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { companyTransactionSchema, financeTransactionQuerySchema, SYSTEM_TRANSACTION_TYPES, type TransactionKind } from '@offsite/shared';
+import { companyTransactionSchema, financeTransactionQuerySchema, NUMBER_PREFIXES, NUMBERED_TYPES, SYSTEM_TRANSACTION_TYPES, writeOffSchema, type TransactionKind, type TransactionType } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
@@ -87,8 +87,8 @@ export class FinanceTransactionsController {
   /** The number a new payment gets if it's left as suggested. */
   @Get('next-number')
   @RequirePermission('finance', 'create')
-  async nextNumber(@CurrentMember() member: MemberContext) {
-    return { number: await nextPaymentNumber(this.prisma, member.companyId) };
+  async nextNumber(@CurrentMember() member: MemberContext, @Query({ schema: z.object({ type: z.enum(NUMBERED_TYPES as [TransactionType, ...TransactionType[]]).optional() }) }) q: { type?: TransactionType }) {
+    return { number: await nextPaymentNumber(this.prisma, member.companyId, NUMBER_PREFIXES[q.type ?? 'payment_out']) };
   }
 
   @Get(':transactionId')
@@ -103,6 +103,11 @@ export class FinanceTransactionsController {
     if (projectId) await getAccessibleProject(this.prisma, member, projectId);
     const id = await this.transactions.create(member, projectId, rest);
     return this.detail(member, id);
+  }
+
+  @Post('write-off')
+  async writeOff(@CurrentMember() member: MemberContext, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
+    return this.detail(member, await this.transactions.writeOff(member, this.finance.transactionScope(member), body));
   }
 
   /** The project of an entry doesn't change on edit. */

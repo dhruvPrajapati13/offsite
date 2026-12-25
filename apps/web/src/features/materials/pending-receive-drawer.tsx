@@ -10,9 +10,9 @@ import { EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components
 import { fmtQty, usePendingReceive, type PendingReceive } from "./api";
 import type { ReceiveLine } from "./received-form";
 
-type Tab = "transfers" | "requests";
+type Tab = "orders" | "transfers" | "requests";
 
-/** "Pending to receive": transfers sent here from other projects, and approved request items still to arrive. */
+/** "Pending to receive": purchase orders, transfers from other projects, and approved request items not yet ordered. */
 export function PendingReceiveDrawer({
   open,
   onClose,
@@ -31,8 +31,9 @@ export function PendingReceiveDrawer({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const transfers = data.data?.transfers ?? [];
   const groups = data.data?.requestItems ?? [];
+  const orders = data.data?.orders ?? [];
   const itemCount = groups.reduce((s, g) => s + g.lines.length, 0);
-  const active: Tab = tab ?? (transfers.length || !itemCount ? "transfers" : "requests");
+  const active: Tab = tab ?? (orders.length ? "orders" : transfers.length || !itemCount ? "transfers" : "requests");
 
   const allLines = groups.flatMap((g) => g.lines.map((l) => ({ ...l, vendor: g.vendor })));
   const chosen = allLines.filter((l) => selected.has(l.lineId));
@@ -68,10 +69,11 @@ export function PendingReceiveDrawer({
       }
     >
       <div className="space-y-4">
-        <div className={cn(segTrack, "grid w-full grid-cols-2")} role="tablist">
+        <div className={cn(segTrack, "grid w-full grid-cols-3")} role="tablist">
           {(
             [
-              ["transfers", "Transferred items", transfers.length],
+              ["orders", "Purchase orders", orders.length],
+              ["transfers", "Transferred", transfers.length],
               ["requests", "Request items", itemCount],
             ] as const
           ).map(([key, label, n]) => (
@@ -92,6 +94,40 @@ export function PendingReceiveDrawer({
           <Spinner />
         ) : data.error ? (
           <ErrorState error={data.error} onRetry={() => data.refetch()} />
+        ) : active === "orders" ? (
+          !orders.length ? (
+            <EmptyState title="No orders waiting">Approved purchase orders show here until everything on them is received.</EmptyState>
+          ) : (
+            <ul className="space-y-2">
+              {orders.map((o) => (
+                <li key={o.id}>
+                  <button
+                    type="button"
+                    onClick={() => onReceiveItems(o.lines.map((l) => ({ material: l.material, quantity: String(l.remaining), specs: l.specs, orderLine: { lineId: l.lineId, number: o.number, remaining: l.remaining } })), o.vendor.id)}
+                    className="w-full rounded-lg border border-line p-3 text-left hover:border-brand-300 hover:bg-brand-50/30"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold">{o.vendor.name}</p>
+                      <ChevronRight className="h-4 w-4 text-muted" />
+                    </div>
+                    <p className="text-xs text-muted">
+                      {o.number} · {formatDate(o.date)}
+                      {o.deliveryDate && ` · due ${formatDate(o.deliveryDate)}`}
+                    </p>
+                    {o.lines.map((l) => (
+                      <p key={l.lineId} className="mt-1 flex justify-between gap-3 text-sm">
+                        <span>{l.material.name}</span>
+                        <span className="text-right">
+                          {fmtQty(l.remaining)} {l.material.unit}
+                          {l.received > 0 && <span className="block text-xs text-muted">{fmtQty(l.received)} of {fmtQty(l.quantity)} received</span>}
+                        </span>
+                      </p>
+                    ))}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
         ) : active === "transfers" ? (
           !transfers.length ? (
             <EmptyState title="No pending material found">Transfers sent to this project from other sites show here.</EmptyState>

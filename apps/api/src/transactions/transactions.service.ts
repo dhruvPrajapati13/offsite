@@ -8,13 +8,18 @@ import {
   GST_TYPES,
   ITEMISED_TYPES,
   MATERIAL_TRANSACTION_TYPES,
+  NOTE_TYPES,
+  NUMBER_PREFIXES,
   NUMBERED_TYPES,
+  MAX_ROUNDING,
+  WRITE_OFF_KIND_LABELS,
+  WRITE_OFF_TYPES,
   STAFF_PARTY_TYPES,
   TRANSACTION_TYPE_LABELS,
   type PartyType,
 } from '@offsite/shared';
 import type { z } from 'zod';
-import type { transactionSchema } from '@offsite/shared';
+import type { transactionSchema, writeOffSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
@@ -27,6 +32,7 @@ import { hasPermission, type MemberContext } from '../common/request-context.js'
 import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { NotificationsService } from '../approvals/notifications.service.js';
+import { WorkflowService } from '../common/workflow.service.js';
 import { formatInr } from '../common/money.js';
 import { seenBy } from '../common/own-transactions.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -39,11 +45,12 @@ export const TRANSACTION_INCLUDE = {
   items: true,
   account: { select: { id: true, name: true } },
   project: { select: { id: true, name: true } },
+  equipment: { select: { id: true, name: true, code: true } },
   /** Payment: the bills it settles. */
   settles: { select: { billId: true, amount: true, bill: { select: { reference: true, date: true, total: true, deletedAt: true } } } },
   /** Bill or invoice: the payments settling it. */
   settledBy: {
-    select: { amount: true, payment: { select: { id: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
+    select: { amount: true, payment: { select: { id: true, type: true, number: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
   },
 } satisfies Prisma.TransactionInclude;
 export type TransactionRow = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
@@ -64,6 +71,7 @@ export class TransactionsService implements OnModuleInit {
     private readonly attachments: AttachmentsService,
     private readonly approvals: ApprovalsService,
     private readonly notifications: NotificationsService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   onModuleInit() {
@@ -89,6 +97,8 @@ export class TransactionsService implements OnModuleInit {
    * - payment for a payment request: the request is waiting to be paid again.
    */
   private async releaseRejected(tx: Tx, id: string, type: string) {
+    // Writing off part of a bill that no longer counts means nothing.
+    await tx.transaction.updateMany({ where: { type: { in: [...WRITE_OFF_TYPES] }, settles: { some: { billId: id } }, deletedAt: null }, data: { deletedAt: new Date() } });
     if (type === 'purchase') {
       await tx.materialEntryLine.updateMany({ where: { billedById: id }, data: { billedById: null } });
       await tx.materialEntry.updateMany({ where: { billId: id, deletedAt: null }, data: { billId: null } });
@@ -133,6 +143,10 @@ export class TransactionsService implements OnModuleInit {
       /** Sales invoice raised from a BOQ; changed only there. */
       boqId: t.boqId,
       invoiceKind: t.invoiceKind as 'ra' | 'milestone' | null,
+      /** Bill for a subcontract work order; changed only there. */
+      workOrderId: t.workOrderId,
+      equipment: t.equipment,
+      writeOffKind: t.writeOffKind,
       retention: num(t.retention)!,
       retentionPct: num(t.retentionPct)!,
       retentionReleasedAt: isoDate(t.retentionReleasedAt),
@@ -186,6 +200,8 @@ export class TransactionsService implements OnModuleInit {
       payments: live
         .map((x) => ({
           id: x.payment.id,
+          type: x.payment.type,
+          number: x.payment.number,
           date: isoDate(x.payment.date),
           reference: x.payment.reference,
           paymentMode: x.payment.paymentMode,
@@ -250,7 +266,7 @@ export class TransactionsService implements OnModuleInit {
   }
 
   /** Replaces the bills a payment settles, after checking each is a live bill of the party with enough left. */
-  private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; type: TransactionBody['type']; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
+  private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; type: TransactionBody['type'] | (typeof WRITE_OFF_TYPES)[number]; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
     await tx.billSettlement.deleteMany({ where: { paymentId: payment.id } });
     const billType = SETTLES[payment.type];
     if (!settlements.length || !billType) return;
@@ -319,15 +335,18 @@ export class TransactionsService implements OnModuleInit {
    */
   async create(member: MemberContext, projectId: string | null, body: TransactionBody, opts: { preApproved?: boolean; tx?: Prisma.TransactionClient } = {}) {
     body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
+    // Entries made from something already approved follow its dates and codes.
+    if (!opts.preApproved) await this.assertControls(member, body);
     body.interState = GST_TYPES.includes(body.type) && (await resolveInterState(opts.tx ?? this.prisma, member.companyId, body.partyId, body.interState));
     const totals = computeTransactionTotals(body);
+    if (NOTE_TYPES.includes(body.type)) body.settlements = body.settlements.map((x) => ({ ...x, amount: totals.total }));
     const write = async (tx: Prisma.TransactionClient) => {
       if (body.type === 'sales_invoice') body.reference = await claimDocNumber(tx, member.companyId, 'INV', body.reference, 'reference');
       const t = await tx.transaction.create({
         data: {
           companyId: member.companyId,
           projectId,
-          number: NUMBERED_TYPES.includes(body.type) ? await claimPaymentNumber(tx, member.companyId, body.number) : null,
+          number: NUMBERED_TYPES.includes(body.type) ? await claimPaymentNumber(tx, member.companyId, body.number, undefined, NUMBER_PREFIXES[body.type]) : null,
           ...this.fields(body, totals),
           createdById: member.userId,
           items: { create: this.items(body, totals) },
@@ -346,17 +365,19 @@ export class TransactionsService implements OnModuleInit {
     return id;
   }
 
-  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null; number: string | null; reference: string | null }, body: TransactionBody) {
+  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null; number: string | null; reference: string | null; date: Date }, body: TransactionBody) {
     if (existing.type !== body.type) throw new BadRequestException('The type of a transaction can’t be changed');
     body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
+    await this.assertControls(member, body, existing.date);
     body.interState = GST_TYPES.includes(body.type) && (await resolveInterState(this.prisma, member.companyId, body.partyId, body.interState));
     const totals = computeTransactionTotals(body);
+    if (NOTE_TYPES.includes(body.type)) body.settlements = body.settlements.map((x) => ({ ...x, amount: totals.total }));
     const transactionId = existing.id;
     const projectId = existing.projectId;
     await this.prisma.$transaction(async (tx) => {
       // Left empty, the payment keeps the number it has.
       const renumber = NUMBERED_TYPES.includes(body.type) && (!existing.number || (!!body.number && body.number !== existing.number));
-      const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId) } : {};
+      const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId, NUMBER_PREFIXES[body.type]) } : {};
       if (body.type === 'sales_invoice') body.reference = await changeInvoiceNumber(tx, member.companyId, existing, body.reference);
       await lockTransactions(tx, [transactionId, ...body.settlements.map((x) => x.billId)]);
       await claimVersion(tx, 'transaction', transactionId);
@@ -404,9 +425,47 @@ export class TransactionsService implements OnModuleInit {
     if (total < settled) throw badField('items', `${formatInr(settled)} is already paid against this bill, so its total can’t go below that`);
   }
 
+  /** A bill with something written off can't go before the write-off does. */
+  async assertNoWriteOff(tx: Tx, billId: string) {
+    const w = await tx.transaction.findFirst({ where: { type: { in: [...WRITE_OFF_TYPES] }, settles: { some: { billId } }, deletedAt: null }, select: { number: true } });
+    if (w) throw new BadRequestException(`Part of this bill is written off (${w.number ?? 'write-off'}); delete the write-off first`);
+  }
+
+  /** Clears what is left on a bill, or part of it, without money moving. */
+  async writeOff(member: MemberContext, where: Prisma.TransactionWhereInput, body: z.output<typeof writeOffSchema>) {
+    const found = () => this.prisma.transaction.findFirst({ where: { AND: [where, { id: body.billId, type: { in: ['purchase', 'sales_invoice'] }, deletedAt: null }] } });
+    const type = (await found())?.type === 'sales_invoice' ? 'write_off_receivable' : 'write_off_payable';
+    // The number before the bill, as payments do, so the two can't wait for each other.
+    const number = await claimPaymentNumber(this.prisma, member.companyId, null, undefined, NUMBER_PREFIXES[type]);
+    await lockTransactions(this.prisma, [body.billId]);
+    const bill = await found();
+    if (!bill) throw badField('billId', 'Pick an open bill');
+    if (bill.approvalStatus !== 'approved') throw badField('billId', 'Only an approved bill can be written off');
+    if (body.kind === 'bad_debt' && bill.type !== 'sales_invoice') throw badField('kind', 'Bad debt is for sales invoices a client will not pay');
+    if (body.kind === 'rounding' && body.amount > MAX_ROUNDING) throw badField('amount', `Rounding is up to ${formatInr(MAX_ROUNDING)}. Use a discount for more`);
+    if (body.date < bill.date) throw badField('date', 'Pick a date on or after the bill’s');
+    await this.workflow.assertDate(member, body.date);
+    const due = await this.billDue(this.prisma, bill.id);
+    if (body.amount > due) throw badField('amount', `Only ${formatInr(due)} is left on this bill`);
+    const t = await this.prisma.transaction.create({
+      data: {
+        companyId: member.companyId, projectId: bill.projectId, type, writeOffKind: body.kind, date: body.date, partyId: bill.partyId, costCodeId: bill.costCodeId,
+        number,
+        reference: bill.reference, notes: body.notes, subtotal: body.amount, total: body.amount, createdById: member.userId,
+      },
+    });
+    await this.writeSettlements(this.prisma, member, { id: t.id, type, projectId: bill.projectId, partyId: bill.partyId }, [{ billId: bill.id, amount: body.amount }]);
+    await this.submitForApproval(this.prisma, member, t.id, bill.projectId, `${WRITE_OFF_KIND_LABELS[body.kind]} write-off ${formatInr(body.amount)}${bill.reference ? ` on ${bill.reference}` : ''}`, body.amount);
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'transaction', entityId: t.id, action: 'write_off', changes: { ...body } });
+    return t.id;
+  }
+
   async remove(member: MemberContext, transactionId: string) {
+    const { date } = await this.prisma.transaction.findUniqueOrThrow({ where: { id: transactionId }, select: { date: true } });
+    await this.workflow.assertDate(member, date);
     await this.prisma.$transaction(async (tx) => {
       await lockTransactions(tx, [transactionId]);
+      await this.assertNoWriteOff(tx, transactionId);
       await this.reopenPaymentRequest(tx, transactionId);
       await tx.paymentRequest.updateMany({ where: { billId: transactionId }, data: { billId: null } });
       await tx.transaction.update({ where: { id: transactionId }, data: { deletedAt: new Date() } });
@@ -434,12 +493,13 @@ export class TransactionsService implements OnModuleInit {
   }
 
   /** BOQ invoices are edited from the BOQ, where quantities are checked. */
-  assertNotBoq(t: { boqId: string | null }) {
+  assertNotBoq(t: { boqId: string | null; workOrderId: string | null }) {
     if (t.boqId) throw new BadRequestException('This invoice was raised from a BOQ; change it there');
+    if (t.workOrderId) throw new BadRequestException('This bill belongs to a work order; change it there');
   }
 
   /** Starts approval for an entry written elsewhere (material bills and returns). */
-  async submitForApproval(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, title: string, total: number) {
+  async submitForApproval(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, title: string, total: number, reason: string | null = null) {
     const status = await this.approvals.submit(
       {
         companyId: member.companyId,
@@ -450,10 +510,17 @@ export class TransactionsService implements OnModuleInit {
         amount: total,
         link: projectId ? `/c/${member.companyId}/p/${projectId}/transaction?open=${id}` : `/c/${member.companyId}/finance/transactions?open=${id}`,
         requestedBy: member,
+        reason,
       },
       tx,
     );
     await tx.transaction.update({ where: { id }, data: { approvalStatus: status } });
+  }
+
+  /** Date lock and mandatory cost code. */
+  private async assertControls(member: MemberContext, body: TransactionBody, before?: Date) {
+    await this.workflow.assertDate(member, body.date, before);
+    if (body.type === 'purchase' || body.type === 'expense') await this.workflow.assertCostCode(member, body.costCodeId);
   }
 
   private async submit(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, body: TransactionBody, total: number) {
@@ -545,6 +612,7 @@ export class TransactionsService implements OnModuleInit {
       type: body.type,
       date: body.date,
       partyId: body.partyId,
+      equipmentId: body.type === 'purchase' || body.type === 'expense' ? body.equipmentId : null,
       otherParty: body.otherParty,
       costCodeId: body.costCodeId,
       accountId: body.accountId,
@@ -580,6 +648,9 @@ export class TransactionsService implements OnModuleInit {
     }
     if (body.accountId && !(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('accountId', 'Pick a valid account');
+    }
+    if (body.equipmentId && !(await this.prisma.equipment.count({ where: { id: body.equipmentId, companyId: member.companyId, deletedAt: null } }))) {
+      throw bad('equipmentId', 'Pick equipment from the register');
     }
     if (body.chargedToPartyId) {
       const holder = await this.prisma.party.findFirst({

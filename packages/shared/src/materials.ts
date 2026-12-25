@@ -95,7 +95,7 @@ export const receivedSchema = z.object({
   vehicleNo: optionalText(30),
   notes: optionalText(1000),
   lines: z
-    .array(z.object({ materialId: z.uuid('Pick a material'), quantity: qty, specs: optionalText(500), requestLineId: optionalId }))
+    .array(z.object({ materialId: z.uuid('Pick a material'), quantity: qty, specs: optionalText(500), requestLineId: optionalId, orderLineId: optionalId }))
     .min(1, 'Add at least one material')
     .max(100),
   attachmentIds,
@@ -105,7 +105,11 @@ export const usageSchema = z.object({
   type: z.enum(['used', 'wastage']),
   date: requiredDate,
   taskId: optionalId,
+  /** Typed by hand; kept for older entries. New ones pick from the register. */
   equipment: optionalText(100),
+  equipmentId: optionalId,
+  /** Material issued to a subcontractor. */
+  workOrderId: optionalId,
   notes: optionalText(1000),
   lines: z.array(z.object({ materialId: z.uuid('Pick a material'), quantity: qty })).min(1, 'Add at least one material').max(100),
   attachmentIds,

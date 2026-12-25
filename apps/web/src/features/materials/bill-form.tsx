@@ -29,17 +29,18 @@ interface Line {
   discount: string;
   specs: string;
   /** Picked from received (GRN) items: the received line and its GRN number. */
-  received?: { lineId: string; grn: string | null; requestNumber: string | null; entryId: string; date: string; receipt: ReceiptInfo } | null;
+  received?: { lineId: string; grn: string | null; requestNumber: string | null; entryId: string; date: string; receipt: ReceiptInfo; order: UnbilledItem["order"] } | null;
 }
 
 const fromUnbilled = (i: UnbilledItem): Line => ({
   material: i.material,
   quantity: String(i.quantity),
-  rate: "",
-  gstRate: 0,
-  discount: "",
+  // Rates come from the purchase order it was received against.
+  rate: i.order?.rate != null ? String(i.order.rate) : "",
+  gstRate: i.order?.gstRate ?? 0,
+  discount: i.order?.discount ? String(i.order.discount) : "",
   specs: i.specs ?? "",
-  received: { lineId: i.lineId, grn: i.grn, requestNumber: i.requestNumber, entryId: i.entryId, date: i.date, receipt: i.receipt },
+  received: { lineId: i.lineId, grn: i.grn, requestNumber: i.requestNumber, entryId: i.entryId, date: i.date, receipt: i.receipt, order: i.order },
 });
 
 /**
@@ -177,7 +178,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
                   <div>
                     <p className="text-sm font-medium">{l.material.name}</p>
                     <p className="text-xs text-muted">
-                      {l.received ? [l.received.grn && `GRN ${l.received.grn}`, l.received.requestNumber].filter(Boolean).join(" · ") : "Received with this bill"}
+                      {l.received ? [l.received.grn && `GRN ${l.received.grn}`, l.received.order?.number ?? l.received.requestNumber].filter(Boolean).join(" · ") : "Received with this bill"}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -192,7 +193,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
                     <Input inputMode="decimal" value={l.quantity} onChange={(e) => update(i, { quantity: e.target.value })} aria-invalid={!!err.get(`lines.${i}.quantity`)} />
                   </Labelled>
                   <Labelled label="Unit rate (₹)">
-                    <Input inputMode="decimal" value={l.rate} onChange={(e) => update(i, { rate: e.target.value })} placeholder="0" />
+                    <Input inputMode="decimal" value={l.rate} onChange={(e) => update(i, { rate: e.target.value })} placeholder="0" aria-invalid={!!err.get(`lines.${i}.rate`)} />
                   </Labelled>
                   <Labelled label="Tax %">
                     <Select value={l.gstRate} onChange={(e) => update(i, { gstRate: Number(e.target.value) })}>
@@ -208,9 +209,10 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
                   </Labelled>
                 </div>
                 <Input className="mt-2" value={l.specs} onChange={(e) => update(i, { specs: e.target.value })} placeholder="Specifications (optional)" aria-label="Specifications" />
-                {(err.get(`lines.${i}.receivedLineId`) || err.get(`lines.${i}.quantity`)) && (
-                  <p className="mt-1 text-xs text-red-600">{err.get(`lines.${i}.receivedLineId`) ?? err.get(`lines.${i}.quantity`)}</p>
-                )}
+                {["receivedLineId", "quantity", "rate"].map((f) => {
+                  const message = err.get(`lines.${i}.${f}`);
+                  return message && <p key={f} className="mt-1 text-xs text-red-600">{message}</p>;
+                })}
               </div>
             ))}
           </div>

@@ -79,6 +79,7 @@ export class ApprovalsController {
     });
     if (rows[0]) await this.approvals.assertDocumentAccess(member, rows[0]);
     const [view] = await this.approvals.toViews(rows, member);
+    if (view && !view.canAct && !this.approvals.seesAmount(member, view.docType)) view.amount = null;
     return view ?? null;
   }
 

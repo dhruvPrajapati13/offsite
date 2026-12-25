@@ -132,7 +132,8 @@ export function EntryDetailDrawer({ projectId, entryId, onClose }: { projectId: 
             {e.toProject && <Item label="To project" value={e.toProject.name} />}
             {e.fromProject && <Item label="From project" value={e.fromProject.name} />}
             {e.task && <Item label="Task" value={e.task.name} />}
-            {e.equipment && <Item label="Equipment" value={e.equipment} />}
+            {(e.machine || e.equipment) && <Item label="Equipment" value={e.machine ? `${e.machine.name} (${e.machine.code})` : e.equipment!} />}
+            {e.workOrder && <Item label="Issued to" value={`${e.workOrder.party} · ${e.workOrder.number}`} />}
             {e.deliveryChallan && <Item label="Delivery challan" value={e.deliveryChallan} />}
             {e.vehicleNo && <Item label="Vehicle no." value={e.vehicleNo} />}
             {e.eWayBillNo && <Item label="E-way bill no." value={e.eWayBillNo} />}
@@ -154,6 +155,7 @@ export function EntryDetailDrawer({ projectId, entryId, onClose }: { projectId: 
                 <tr key={l.id} className="border-b border-line last:border-0">
                   <td className="py-2">
                     {l.material.name}
+                    {l.order && <span className="block text-xs text-muted">Ordered on {l.order.number}</span>}
                     {l.request && <span className="block text-xs text-muted">Against {l.request.number}</span>}
                     {l.specs && <span className="block text-xs text-muted">{l.specs}</span>}
                     {l.billed && <Badge tone="green">Billed</Badge>}

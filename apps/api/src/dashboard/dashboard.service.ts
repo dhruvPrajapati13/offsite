@@ -29,8 +29,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 const DAY = 86_400_000;
 /** Money that counts as project cost: material bills, site expenses (payments out to Others included, see costKind) and salary shares. */
 const EXPENSE_TYPES = ['purchase', 'expense', 'salary'] as const;
-/** Credits against expense (material returns). */
-const EXPENSE_CREDITS = ['material_return'] as const;
+/** Credits against expense: material returns, debit notes and what vendors were not paid. */
+const EXPENSE_CREDITS = ['material_return', 'debit_note', 'write_off_payable'] as const;
 
 const dayDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const monthOf = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 7) : d.toISOString().slice(0, 7));
@@ -516,7 +516,7 @@ export class DashboardService {
     const projectBalance = round2(moneyIn - moneyOut);
     return {
       estimatedBudget: budget,
-      salesInvoiced: get(['sales_invoice']),
+      salesInvoiced: round2(get(['sales_invoice']) - get(['credit_note', 'write_off_receivable'])),
       expense,
       expensePct: budget ? round2((expense / budget) * 100) : null,
       moneyIn,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType } from "@offsite/shared";
+import { SYSTEM_TRANSACTION_TYPES, WRITE_OFF_TYPES, type BillPaymentStatus, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
@@ -35,14 +35,14 @@ export interface TransactionItem {
 export type ApprovalState = "approved" | "pending" | "rejected";
 
 export interface BillPayment {
-  /** Settled by approved payments. */
+  /** Settled by approved payments, notes and write-offs. */
   settled: number;
   /** Part of an invoice the client keeps until it is released; not due yet. */
   retentionHeld: number;
   balanceDue: number;
   status: BillPaymentStatus;
   /** Every payment set against the bill, pending ones included. */
-  payments: { id: string; date: string; reference: string | null; paymentMode: string | null; approvalStatus: ApprovalState; amount: number }[];
+  payments: { id: string; type: TransactionKind; number: string | null; date: string; reference: string | null; paymentMode: string | null; approvalStatus: ApprovalState; amount: number }[];
 }
 
 /** A purchase bill (or sales invoice) of a party with something left to settle (pending payments count as settled here). */
@@ -104,6 +104,11 @@ export interface Transaction {
   total: number;
   /** Sales invoice raised from a BOQ; changed there. */
   boqId?: string | null;
+  /** Subcontractor bill raised from a work order; changed there. */
+  workOrderId?: string | null;
+  /** The machine an expense or purchase bill is for. */
+  equipment?: { id: string; name: string; code: string } | null;
+  writeOffKind?: WriteOffKind | null;
   approvalStatus: ApprovalState;
   /** Made in the Material section; changed or deleted there. */
   isMaterial?: boolean;
@@ -186,12 +191,12 @@ export function useTransaction(scope: TxScope, id: string | null) {
   });
 }
 
-/** The number a new payment gets. */
-export function useNextPaymentNumber(enabled: boolean) {
+/** The number a new payment or note gets. */
+export function useNextPaymentNumber(type: TransactionType, enabled: boolean) {
   const companyId = useCompanyId();
   return useQuery({
-    queryKey: ["transactions", companyId, "next-number"],
-    queryFn: () => api<{ number: string }>(`/companies/${companyId}/finance/transactions/next-number`),
+    queryKey: ["transactions", companyId, "next-number", type],
+    queryFn: () => api<{ number: string }>(`/companies/${companyId}/finance/transactions/next-number?type=${type}`),
     enabled,
   });
 }
@@ -216,6 +221,9 @@ export const shownType = (t: Pick<Transaction, "type" | "myType">): TransactionK
 /** Entries posted by Payroll: shown everywhere, edited only in Payroll. */
 export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(t);
 
+/** Changed or removed as a whole, never edited. */
+export const isWriteOff = (t: TransactionKind) => (WRITE_OFF_TYPES as readonly string[]).includes(t);
+
 /** Money moving in reads green; money out stays in text ink (paying is normal, not an error). Bills don't move money. */
 export function amountTone(t: TransactionKind) {
   if (t === "payment_in" || t === "material_return") return "text-money-in";
@@ -234,6 +242,10 @@ export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blu
   salary_advance: "neutral",
   material_return: "green",
   material_transfer: "neutral",
+  debit_note: "green",
+  credit_note: "amber",
+  write_off_payable: "neutral",
+  write_off_receivable: "neutral",
 };
 
 export const NEW_TITLES: Record<TransactionType, string> = {
@@ -242,4 +254,6 @@ export const NEW_TITLES: Record<TransactionType, string> = {
   purchase: "New purchase bill",
   expense: "New expense",
   sales_invoice: "New sales invoice",
+  debit_note: "New debit note",
+  credit_note: "New credit note",
 };

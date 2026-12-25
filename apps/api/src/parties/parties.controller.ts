@@ -208,6 +208,13 @@ export class PartiesController {
     await this.findParty(member, partyId);
     const used = await this.prisma.transaction.count({ where: { partyId, deletedAt: null } });
     if (used) throw new BadRequestException('This party has transactions; it can’t be deleted');
+    const [orders, work, machines] = await Promise.all([
+      this.prisma.purchaseOrder.count({ where: { vendorId: partyId, status: 'open' } }),
+      this.prisma.workOrder.count({ where: { partyId, status: 'open' } }),
+      this.prisma.equipment.count({ where: { vendorId: partyId, active: true, deletedAt: null } }),
+    ]);
+    if (orders || work) throw new BadRequestException('This party has open orders. Close or cancel them first');
+    if (machines) throw new BadRequestException('Equipment is rented from this party. Mark it inactive first');
     await this.prisma.party.update({ where: { id: partyId }, data: { deletedAt: new Date() } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: partyId, action: 'delete' });
   }

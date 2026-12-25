@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, PackagePlus, Search } from "lucide-react";
 import { api } from "@/lib/api";
-import { useCompanyId } from "@/lib/company";
+import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import { Input, Textarea } from "@/components/ui/form";
 import { Dialog, Drawer } from "@/components/ui/overlay";
 import { Badge } from "@/components/ui/misc";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
+import { SearchSelect } from "@/components/ui/search-select";
+import { EquipmentSelect } from "@/features/equipment/equipment-select";
+import { useWorkOrders } from "@/features/orders/api";
 import { useTasks } from "@/features/tasks/api";
 import { fmtQty, projectBase, todayIso, useInvalidateMaterials, useProjectMaterials, type MaterialView } from "./api";
 import { LineCard, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
@@ -37,7 +40,12 @@ function UsageForm({ open, onClose, projectId, type, initial = [] }: Parameters<
   const [date, setDate] = useState(todayIso());
   const [lines, setLines] = useState<Line[]>(initial.map((m) => ({ material: m, quantity: "" })));
   const [taskId, setTaskId] = useState<string | null>(null);
-  const [equipment, setEquipment] = useState<string | null>(null);
+  const [equipmentId, setEquipment] = useState<string | null>(null);
+  const [workOrderId, setWorkOrder] = useState<string | null>(null);
+  const canTag = usePermission("equipment");
+  const canIssue = usePermission("subcontracts");
+  const workOrders = useWorkOrders(projectId, canIssue && type === "used");
+  const openOrders = (workOrders.data ?? []).filter((o) => o.status === "open" && o.approvalStatus === "approved");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<FileDto[]>([]);
   const [picking, setPicking] = useState(false);
@@ -55,7 +63,8 @@ function UsageForm({ open, onClose, projectId, type, initial = [] }: Parameters<
           type,
           date,
           taskId: used ? taskId : null,
-          equipment: used ? equipment?.trim() || null : null,
+          equipmentId: used ? equipmentId || null : null,
+          workOrderId: used ? workOrderId || null : null,
           notes: notes.trim() || null,
           lines: lines.map((l) => ({ materialId: l.material.id, quantity: toNum(l.quantity) })),
           attachmentIds: files.map((f) => f.id),
@@ -150,11 +159,29 @@ function UsageForm({ open, onClose, projectId, type, initial = [] }: Parameters<
               </div>
             )}
             {err.get("taskId") && <p className="text-xs text-red-600">{err.get("taskId")}</p>}
-            <div className="flex justify-end">
-              <OptionalField label="Tag equipment" shown={equipment !== null} onShow={() => setEquipment("")} onHide={() => setEquipment(null)}>
-                <Input value={equipment ?? ""} onChange={(e) => setEquipment(e.target.value)} placeholder="e.g. Concrete mixer 1" aria-label="Equipment" />
-              </OptionalField>
-            </div>
+            {canTag && (
+              <div className="flex justify-end">
+                <OptionalField label="Used by equipment (fuel, oil)" shown={equipmentId !== null} onShow={() => setEquipment("")} onHide={() => setEquipment(null)}>
+                  <EquipmentSelect aria-label="Equipment" value={equipmentId ?? ""} onChange={setEquipment} projectId={projectId} aria-invalid={!!err.get("equipmentId")} />
+                </OptionalField>
+              </div>
+            )}
+            {err.get("equipmentId") && <p className="text-xs text-red-600">{err.get("equipmentId")}</p>}
+            {openOrders.length > 0 && (
+              <div className="flex justify-end">
+                <OptionalField label="Issued to a subcontractor" shown={workOrderId !== null} onShow={() => setWorkOrder("")} onHide={() => setWorkOrder(null)}>
+                  <SearchSelect
+                    aria-label="Work order"
+                    aria-invalid={!!err.get("workOrderId")}
+                    value={workOrderId ?? ""}
+                    onChange={setWorkOrder}
+                    placeholder="Select the work order"
+                    options={openOrders.map((o) => ({ value: o.id, label: `${o.number} · ${o.title}`, hint: o.party.name }))}
+                  />
+                </OptionalField>
+              </div>
+            )}
+            {err.get("workOrderId") && <p className="text-xs text-red-600">{err.get("workOrderId")}</p>}
           </div>
         )}
 

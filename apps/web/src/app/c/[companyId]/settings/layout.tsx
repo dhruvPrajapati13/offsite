@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { ArrowUpRight, Building2, History, ListChecks, Ruler, ShieldCheck, Users } from "lucide-react";
+import { ArrowUpRight, Building2, History, ListChecks, Ruler, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { useCompany, usePermission } from "@/lib/company";
 import { SectionLinks } from "@/components/layout/section-links";
 import { PageHeader } from "@/components/ui/misc";
@@ -14,6 +14,7 @@ const SECTIONS: { slug: string; label: string; icon: typeof Users; adminOnly?: b
   { slug: "roles", label: "Roles & permissions", icon: ShieldCheck },
   { slug: "masters", label: "Cost codes & units", icon: Ruler },
   { slug: "approvals", label: "Multi-level approval", icon: ListChecks },
+  { slug: "workflow-controls", label: "Workflow controls", icon: SlidersHorizontal, adminOnly: true },
   { slug: "activity", label: "Activity log", icon: History, adminOnly: true },
 ];
 /** Set up inside their own sections, linked here so they're easy to find. */
