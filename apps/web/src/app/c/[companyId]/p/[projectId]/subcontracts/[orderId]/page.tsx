@@ -120,26 +120,34 @@ function OrderView() {
         {tab === "work" && (
           <>
             <Card className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full text-sm sm:min-w-[720px]">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-4 py-2.5 font-medium">Item</th>
                     <th className="px-3 py-2.5 text-right font-medium">Order</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Measured</th>
-                    <th className="px-3 py-2.5 font-medium">Progress</th>
-                    {money && <><th className="px-3 py-2.5 text-right font-medium">Billed</th><th className="px-3 py-2.5 text-right font-medium">Rate</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></>}
-                    {live && o.canMeasure && <th className="w-28" />}
+                    <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Measured</th>
+                    <th className="hidden px-3 py-2.5 font-medium sm:table-cell">Progress</th>
+                    {money && <><th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Billed</th><th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Rate</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></>}
+                    {live && o.canMeasure && <th className="hidden w-28 sm:table-cell" />}
                   </tr>
                 </thead>
                 <tbody>
                   {o.items.map((i) => (
                     <tr key={i.id} className="border-b border-line last:border-0">
-                      <td className="px-4 py-3">{i.description}</td>
+                      <td className="px-4 py-3">
+                        {i.description}
+                        {/* On a phone, what is done and the button sit under the item, not off to the side. */}
+                        <div className="mt-1.5 space-y-2 sm:hidden">
+                          <p className="text-xs text-muted">{fmtQty(i.doneQty)} {i.unit} measured</p>
+                          <ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} />
+                          {live && o.canMeasure && <Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button>}
+                        </div>
+                      </td>
                       <td className="num whitespace-nowrap px-3 py-3 text-right">{fmtQty(i.quantity)} {i.unit}</td>
-                      <td className={`num px-3 py-3 text-right font-medium ${i.doneQty > i.quantity ? "text-amber-700" : ""}`}>{fmtQty(i.doneQty)}</td>
-                      <td className="px-3 py-3"><ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} /></td>
-                      {money && <><td className="num px-3 py-3 text-right">{fmtQty(i.billedQty)}</td><td className="num px-3 py-3 text-right">{formatINR(i.rate, true)}</td><td className="num px-4 py-3 text-right">{formatINR(i.amount, true)}</td></>}
-                      {live && o.canMeasure && <td className="px-3 py-3 text-right"><Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button></td>}
+                      <td className={`num hidden px-3 py-3 text-right font-medium sm:table-cell ${i.doneQty > i.quantity ? "text-amber-700" : ""}`}>{fmtQty(i.doneQty)}</td>
+                      <td className="hidden px-3 py-3 sm:table-cell"><ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} /></td>
+                      {money && <><td className="num hidden px-3 py-3 text-right sm:table-cell">{fmtQty(i.billedQty)}</td><td className="num hidden px-3 py-3 text-right sm:table-cell">{formatINR(i.rate, true)}</td><td className="num px-4 py-3 text-right">{formatINR(i.amount, true)}</td></>}
+                      {live && o.canMeasure && <td className="hidden px-3 py-3 text-right sm:table-cell"><Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button></td>}
                     </tr>
                   ))}
                 </tbody>
