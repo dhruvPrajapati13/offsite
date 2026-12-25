@@ -12,6 +12,7 @@ import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockStock, lockTransactions } from '../common/locks.js';
+import { resolveInterState } from '../common/gst.js';
 import { claimDocNumber } from '../common/numbering.js';
 import { fieldError, type Tx } from './common.js';
 import { StockService } from './stock.service.js';
@@ -103,7 +104,8 @@ export class MaterialBillsService {
           if (r.entry.partyId && r.entry.partyId !== body.partyId) throw fieldError(`lines.${i}.receivedLineId`, 'This item was received from another party');
         });
       }
-      const totals = computeMaterialBill({ lines: body.lines, charges: body.charges, discount: body.discount, deduction: body.deduction, roundOff: body.roundOff });
+      const interState = await resolveInterState(tx, member.companyId, body.partyId, body.interState);
+      const totals = computeMaterialBill({ lines: body.lines, charges: body.charges, discount: body.discount, deduction: body.deduction, roundOff: body.roundOff, interState });
       const rates = [...new Set(body.lines.map((l) => l.gstRate))];
       const materials = await this.materialNames(tx, body.lines.map((l) => l.materialId));
       const t = await tx.transaction.create({
@@ -120,6 +122,8 @@ export class MaterialBillsService {
           subtotal: totals.subtotal,
           cgst: totals.cgst,
           sgst: totals.sgst,
+          igst: totals.igst,
+          interState,
           total: totals.total,
           extras: { charges: totals.charges, discount: totals.discount, deduction: totals.deduction, roundOff: totals.roundOff, paidAmount: body.paidAmount },
           createdById: member.userId,
@@ -180,6 +184,7 @@ export class MaterialBillsService {
           number: null,
           date: body.date,
           partyId: body.partyId,
+          interState: null,
           otherParty: false,
           costCodeId: body.costCodeId,
           paymentMode: body.paymentMode,
@@ -208,7 +213,8 @@ export class MaterialBillsService {
       if (!(await tx.party.count({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('partyId', 'Pick a valid party');
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
       await this.stock.assertAvailable(tx, projectId, body.lines);
-      const totals = computeMaterialBill({ lines: body.lines, gstRate: body.gstRate, discount: body.discount, charges: body.charges });
+      const interState = await resolveInterState(tx, member.companyId, body.partyId, body.interState);
+      const totals = computeMaterialBill({ lines: body.lines, gstRate: body.gstRate, discount: body.discount, charges: body.charges, interState });
       const number = await claimDocNumber(tx, member.companyId, 'MRET', body.number);
       const materials = await this.materialNames(tx, body.lines.map((l) => l.materialId));
       const t = await tx.transaction.create({
@@ -224,6 +230,8 @@ export class MaterialBillsService {
           subtotal: totals.subtotal,
           cgst: totals.cgst,
           sgst: totals.sgst,
+          igst: totals.igst,
+          interState,
           total: totals.total,
           extras: { charges: totals.charges, discount: totals.discount, deduction: 0, roundOff: 0, vendorReference: body.reference },
           createdById: member.userId,

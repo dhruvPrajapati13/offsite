@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { branchSchema, costCodeSchema, departmentSchema, unitSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -53,6 +53,7 @@ export class MastersController {
   @RequirePermission('settings', 'edit')
   async create(@CurrentMember() member: MemberContext, @Param('kind', kindParam) kind: Kind, @Body() raw: unknown) {
     const data = parseOrThrow(KINDS[kind].schema, raw) as Record<string, unknown>;
+    await this.assertGroup(member, kind, data);
     const row = await this.delegate(kind).create({ data: { ...data, companyId: member.companyId } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: kind, entityId: row.id, action: 'create', changes: data });
     return row;
@@ -68,6 +69,7 @@ export class MastersController {
   ) {
     const data = parseOrThrow(KINDS[kind].schema, raw) as Record<string, unknown>;
     await this.findOrThrow(member, kind, id);
+    await this.assertGroup(member, kind, data, id);
     const row = await this.delegate(kind).update({ where: { id }, data });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: kind, entityId: id, action: 'update', changes: data });
     return row;
@@ -78,8 +80,20 @@ export class MastersController {
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('kind', kindParam) kind: Kind, @Param('id', uuid) id: string) {
     await this.findOrThrow(member, kind, id);
+    if (kind === 'cost-codes') await this.prisma.costCode.updateMany({ where: { groupId: id }, data: { groupId: null } });
     await this.delegate(kind).update({ where: { id }, data: { deletedAt: new Date() } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: kind, entityId: id, action: 'delete' });
+  }
+
+  /** Cost codes nest one level: a code with codes under it can't go under another. */
+  private async assertGroup(member: MemberContext, kind: Kind, data: Record<string, unknown>, id?: string) {
+    const groupId = data.groupId as string | null | undefined;
+    if (kind !== 'cost-codes' || !groupId) return;
+    const bad = (message: string) => new BadRequestException({ message, errors: [{ path: 'groupId', message }] });
+    const group = await this.prisma.costCode.findFirst({ where: { id: groupId, companyId: member.companyId, deletedAt: null } });
+    if (!group || group.id === id) throw bad('Pick another cost code');
+    if (group.groupId) throw bad(`${group.name} is itself under another cost code`);
+    if (id && (await this.prisma.costCode.count({ where: { groupId: id, deletedAt: null } }))) throw bad('This cost code has codes under it');
   }
 
   private async findOrThrow(member: MemberContext, kind: Kind, id: string) {

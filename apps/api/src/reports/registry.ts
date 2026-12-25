@@ -1,5 +1,7 @@
 import type { ActionKey, ModuleKey, ReportCell, ReportColumn, ReportFilterKey, ReportGroup, ReportQuery } from '@offsite/shared';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { BoqService } from '../boq/boq.service.js';
+import type { CommercialService } from '../boq/commercial.service.js';
 import type { MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -11,6 +13,8 @@ export interface ResolvedQuery extends ReportQuery {
 
 export interface ReportContext {
   prisma: PrismaService;
+  boqs: BoqService;
+  commercial: CommercialService;
   member: MemberContext;
   q: ResolvedQuery;
   /** Projects the member may see (and, when a project filter is set, just that one). */

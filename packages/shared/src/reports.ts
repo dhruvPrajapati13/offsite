@@ -1,10 +1,11 @@
 /** Milestone 4: report catalogue, filters and result shapes (shared by the API and the Reports pages). */
 import { z } from 'zod';
 
-export const REPORT_GROUPS = ['sales', 'payments', 'progress', 'purchase', 'parties', 'materials', 'team'] as const;
+export const REPORT_GROUPS = ['sales', 'boq', 'payments', 'progress', 'purchase', 'parties', 'materials', 'team'] as const;
 export type ReportGroup = (typeof REPORT_GROUPS)[number];
 export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
   sales: 'Sales',
+  boq: 'BOQ & client billing',
   payments: 'Payments',
   progress: 'Progress & tasks',
   purchase: 'Purchase & expense',

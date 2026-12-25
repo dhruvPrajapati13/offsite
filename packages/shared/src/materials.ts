@@ -4,7 +4,8 @@
  */
 import { z } from 'zod';
 import { optionalText, trimmed } from './schemas.js';
-import { amount, attachmentIds, GST_RATES, optionalId, PAYMENT_MODES, requiredDate, round2 } from './site.js';
+import { gstRate, interState, nonNegative, optionalMoney, percent, qty } from './fields.js';
+import { attachmentIds, optionalId, PAYMENT_MODES, requiredDate, round2, taxSplit } from './site.js';
 
 // ---------- Entry types ----------
 export const MATERIAL_ENTRY_TYPES = ['received', 'transfer_in', 'used', 'wastage', 'transfer_out', 'returned'] as const;
@@ -33,36 +34,6 @@ export const REQUEST_TAB_LABELS: Record<RequestTab, string> = {
 };
 
 // ---------- Helpers ----------
-const qty = amount(0.001, 1e9, 'a quantity');
-const nonNegative = (label: string) => amount(0, 1e12, label);
-const optionalMoney = z
-  .union([z.number(), z.string(), z.null()])
-  .optional()
-  .transform((v, ctx) => {
-    if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 0;
-    const n = typeof v === 'number' ? v : Number(v.replace(/,/g, ''));
-    if (Number.isNaN(n) || Math.abs(n) > 1e12) {
-      ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
-      return z.NEVER;
-    }
-    return n;
-  });
-const percent = z
-  .union([z.number(), z.string(), z.null()])
-  .optional()
-  .transform((v, ctx) => {
-    if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return 0;
-    const n = Number(v);
-    if (Number.isNaN(n) || n < 0 || n > 100) {
-      ctx.addIssue({ code: 'custom', message: 'Enter 0 to 100' });
-      return z.NEVER;
-    }
-    return n;
-  });
-const gstRate = z.coerce
-  .number()
-  .refine((r) => (GST_RATES as readonly number[]).includes(r), 'Pick a GST rate')
-  .default(0);
 const docNumber = optionalText(30);
 
 // ---------- Library ----------
@@ -196,6 +167,7 @@ export const materialBillSchema = z
     accountId: optionalId,
     paymentMode: z.union([z.enum(PAYMENT_MODES), z.literal(''), z.null()]).optional().transform((v) => v || null),
     costCodeId: optionalId,
+    interState,
     notes: optionalText(1000),
     attachmentIds,
   })
@@ -214,6 +186,7 @@ export const materialReturnSchema = z.object({
     .min(1, 'Add at least one material')
     .max(100),
   gstRate,
+  interState,
   discount: optionalMoney,
   charges: optionalMoney,
   reference: optionalText(60),
@@ -226,6 +199,7 @@ export interface MaterialBillTotals {
   subtotal: number;
   cgst: number;
   sgst: number;
+  igst: number;
   charges: number;
   discount: number;
   deduction: number;
@@ -240,7 +214,7 @@ const n = (v: unknown) => {
 
 /**
  * Totals of a material bill, return or transfer. Per line: taxable = qty × rate less the line discount %,
- * tax = taxable × GST % (the line's, else the bill's). Total = taxable + GST (split equally into CGST and SGST)
+ * tax = taxable × GST % (the line's, else the bill's). Total = taxable + GST (CGST and SGST in halves, or IGST between states)
  * + additional charges − bill discount − deduction + round-off.
  */
 export function computeMaterialBill(b: {
@@ -250,6 +224,7 @@ export function computeMaterialBill(b: {
   discount?: number | string | null;
   deduction?: number | string | null;
   roundOff?: number | string | null;
+  interState?: boolean;
 }): MaterialBillTotals {
   const lines = b.lines.map((l) => {
     const taxable = round2(n(l.quantity) * n(l.rate) * (1 - n(l.discount) / 100));
@@ -258,7 +233,7 @@ export function computeMaterialBill(b: {
     return { taxable, tax, amount: round2(taxable + tax) };
   });
   const subtotal = round2(lines.reduce((s, l) => s + l.taxable, 0));
-  const half = round2(lines.reduce((s, l) => s + l.tax, 0) / 2);
+  const { cgst, sgst, igst } = taxSplit(lines.reduce((s, l) => s + l.tax, 0), !!b.interState);
   const charges = round2(n(b.charges));
   const discount = round2(n(b.discount));
   const deduction = round2(n(b.deduction));
@@ -266,13 +241,14 @@ export function computeMaterialBill(b: {
   return {
     lines,
     subtotal,
-    cgst: half,
-    sgst: half,
+    cgst,
+    sgst,
+    igst,
     charges,
     discount,
     deduction,
     roundOff,
-    total: round2(subtotal + half * 2 + charges - discount - deduction + roundOff),
+    total: round2(subtotal + cgst + sgst + igst + charges - discount - deduction + roundOff),
   };
 }
 

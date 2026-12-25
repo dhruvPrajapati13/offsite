@@ -161,6 +161,8 @@ export class TasksController {
   async remove(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Param('taskId', uuid) taskId: string) {
     await getAccessibleProject(this.prisma, member, projectId);
     await this.find(member, projectId, taskId);
+    const linked = await this.prisma.taskBoqItem.findFirst({ where: { task: { OR: [{ id: taskId }, { parentId: taskId }], deletedAt: null } }, select: { item: { select: { name: true } } } });
+    if (linked) throw new BadRequestException(`This task carries out the BOQ item “${linked.item.name}”. Take it off the item first`);
     const now = new Date();
     await this.prisma.$transaction([
       this.prisma.task.updateMany({ where: { OR: [{ id: taskId }, { parentId: taskId }] }, data: { deletedAt: now } }),

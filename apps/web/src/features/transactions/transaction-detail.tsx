@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS } from "@offsite/shared";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -33,7 +34,7 @@ export function TransactionDetailDrawer({
   transactionId: string | null;
   onClose: () => void;
   onEdit: (t: TransactionDetail) => void;
-  /** "+ Payment out" on a bill with a balance due. */
+  /** "+ Payment out" on a bill, or "+ Payment in" on an invoice, with a balance due. */
   onPayOut?: (bill: TransactionDetail) => void;
   /** Opens another transaction (a payment of the bill, or a bill the payment settled). */
   onOpen?: (id: string) => void;
@@ -50,7 +51,10 @@ export function TransactionDetailDrawer({
   // Salary entries are posted by Payroll and changed there; material entries in the Material section.
   const system = !!t && isSystemType(t.type);
   const material = !!t?.isMaterial;
-  const showEdit = canEdit && !t?.viewOnly && !system && !material;
+  // A BOQ invoice is changed on the BOQ, where its quantities are checked.
+  const showEdit = canEdit && !t?.viewOnly && !system && !material && !t?.boqId;
+  const sale = t?.type === "sales_invoice";
+  const perLineGst = material || !!t?.boqId;
   const showDelete = canDeleteTx(t);
   const title = t ? (material && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[shownType(t)]) : "Transaction";
 
@@ -104,6 +108,15 @@ export function TransactionDetailDrawer({
               </p>
             )}
             {system && <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">Posted by Payroll. Change it from the payroll run.</p>}
+            {t.boqId && t.project && (
+              <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">
+                Raised from a BOQ.{" "}
+                <Link href={`/c/${companyId}/p/${t.project.id}/boq/${t.boqId}/bill/${t.id}`} className="font-medium text-brand-700 hover:underline">
+                  Open the bill
+                </Link>{" "}
+                to edit or print it.
+              </p>
+            )}
             {material && (
               <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">
                 {t.type === "material_transfer"
@@ -143,7 +156,7 @@ export function TransactionDetailDrawer({
                       <th className="px-3 py-2 font-medium">Item</th>
                       <th className="px-3 py-2 text-right font-medium">Qty</th>
                       <th className="px-3 py-2 text-right font-medium">Rate</th>
-                      {material && <th className="px-3 py-2 text-right font-medium">GST</th>}
+                      {perLineGst && <th className="px-3 py-2 text-right font-medium">GST</th>}
                       <th className="px-3 py-2 text-right font-medium">Amount</th>
                     </tr>
                   </thead>
@@ -158,7 +171,7 @@ export function TransactionDetailDrawer({
                           {formatINR(i.rate, true)}
                           {!!i.discount && <span className="block text-xs text-muted">−{i.discount}%</span>}
                         </td>
-                        {material && <td className="num px-3 py-2 text-right">{i.gstRate ?? 0}%</td>}
+                        {perLineGst && <td className="num px-3 py-2 text-right">{i.gstRate ?? 0}%</td>}
                         <td className="num px-3 py-2 text-right">{formatINR(i.amount, true)}</td>
                       </tr>
                     ))}
@@ -169,7 +182,8 @@ export function TransactionDetailDrawer({
 
             <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3">
               <Total label="Subtotal">{formatINR(t.subtotal, true)}</Total>
-              {material && (t.cgst > 0 || t.sgst > 0) && (
+              {t.igst > 0 && <Total label={perLineGst ? "IGST" : `IGST (${t.gstRate}%)`}>{formatINR(t.igst, true)}</Total>}
+              {perLineGst && (t.cgst > 0 || t.sgst > 0) && (
                 <>
                   <Total label="CGST">{formatINR(t.cgst, true)}</Total>
                   <Total label="SGST">{formatINR(t.sgst, true)}</Total>
@@ -179,7 +193,7 @@ export function TransactionDetailDrawer({
               {!!t.extras?.discount && <Total label="Discount">−{formatINR(t.extras.discount, true)}</Total>}
               {!!t.extras?.deduction && <Total label="Deduction">−{formatINR(t.extras.deduction, true)}</Total>}
               {!!t.extras?.roundOff && <Total label="Round off">{formatINR(t.extras.roundOff, true)}</Total>}
-              {!material && t.gstRate > 0 && (
+              {!perLineGst && t.gstRate > 0 && !t.igst && (
                 <>
                   <Total label={`CGST (${t.gstRate / 2}%)`}>{formatINR(t.cgst, true)}</Total>
                   <Total label={`SGST (${t.gstRate / 2}%)`}>{formatINR(t.sgst, true)}</Total>
@@ -191,7 +205,8 @@ export function TransactionDetailDrawer({
               </div>
               {t.billPayment && (
                 <>
-                  <Total label="Settled amount">{formatINR(t.billPayment.settled, true)}</Total>
+                  <Total label={sale ? "Received" : "Settled amount"}>{formatINR(t.billPayment.settled, true)}</Total>
+                  {t.billPayment.retentionHeld > 0 && <Total label="Retention held">{formatINR(t.billPayment.retentionHeld, true)}</Total>}
                   <div className={cn("-mx-2 mt-1 flex justify-between rounded-md px-2 py-1.5 font-semibold", t.billPayment.balanceDue > 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800")}>
                     <dt>Balance due</dt>
                     <dd className="num">{formatINR(t.billPayment.balanceDue, true)}</dd>
@@ -204,10 +219,10 @@ export function TransactionDetailDrawer({
               <div className="ml-auto flex max-w-xs flex-col gap-2">
                 {onPayOut && (
                   <Button onClick={() => onPayOut(t)}>
-                    <Plus className="h-4 w-4" /> Payment out
+                    <Plus className="h-4 w-4" /> {sale ? "Payment in" : "Payment out"}
                   </Button>
                 )}
-                {canRequest && t.project && (
+                {canRequest && t.project && !sale && (
                   <Button variant="secondary" onClick={() => setRequesting(true)}>
                     <Plus className="h-4 w-4" /> Payment request
                   </Button>
@@ -223,7 +238,7 @@ export function TransactionDetailDrawer({
                     <LinkRow key={p.id} onClick={onOpen ? () => onOpen(p.id) : undefined}>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
-                          Payment out{p.reference ? <span className="text-muted">#{p.reference}</span> : null}
+                          {sale ? "Payment in" : "Payment out"}{p.reference ? <span className="text-muted">#{p.reference}</span> : null}
                           {p.approvalStatus !== "approved" && <ApprovalBadge status={p.approvalStatus} />}
                         </span>
                         <span className="block text-xs text-muted">
@@ -238,14 +253,14 @@ export function TransactionDetailDrawer({
               </div>
             )}
 
-            {t.type === "payment_out" && t.settles.length > 0 && (
+            {t.settles.length > 0 && (
               <div>
                 <h3 className="mb-2 text-xs font-medium text-muted">Bills settled</h3>
                 <ul className="divide-y divide-line rounded-lg border border-line">
                   {t.settles.map((b) => (
                     <LinkRow key={b.billId} onClick={onOpen ? () => onOpen(b.billId) : undefined}>
                       <span className="min-w-0 flex-1">
-                        Purchase bill{b.reference ? <span className="text-muted"> #{b.reference}</span> : null}
+                        {t.type === "payment_in" ? "Sales invoice" : "Purchase bill"}{b.reference ? <span className="text-muted"> #{b.reference}</span> : null}
                         <span className="block text-xs text-muted">
                           {formatDate(b.date)} · Bill {formatINR(b.billTotal, true)}
                         </span>
@@ -256,7 +271,7 @@ export function TransactionDetailDrawer({
                 </ul>
                 {t.total > t.settles.reduce((s, b) => s + b.amount, 0) + 0.005 && (
                   <p className="mt-1.5 text-xs text-muted">
-                    {formatINR(t.total - t.settles.reduce((s, b) => s + b.amount, 0), true)} kept as an advance to the party.
+                    {formatINR(t.total - t.settles.reduce((s, b) => s + b.amount, 0), true)} kept as an advance {t.type === "payment_in" ? "from" : "to"} the party.
                   </p>
                 )}
               </div>

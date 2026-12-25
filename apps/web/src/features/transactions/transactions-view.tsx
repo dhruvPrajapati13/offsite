@@ -53,7 +53,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [newType, setNewType] = useState<TransactionType | null>(null);
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
   // "+ Payment out" from a bill: the form opens prefilled, and the bill opens again once it's saved.
-  const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string }) | null>(null);
+  const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string; type: "payment_in" | "payment_out" }) | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
   const canDeleteTx = useCanDeleteTransaction();
@@ -297,12 +297,13 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         onPayOut={(bill) => {
           setOpenId(null);
           setPayOut({
+            type: bill.type === "sales_invoice" ? "payment_in" : "payment_out",
             billId: bill.id,
             partyId: bill.party!.id,
             projectId: bill.project?.id ?? null,
             amount: bill.billPayment?.balanceDue ?? bill.total,
             billIds: [bill.id],
-            notes: `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}${bill.reference ? ` ${bill.reference}` : ""}`,
+            notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}`}${bill.reference ? ` ${bill.reference}` : ""}`,
           });
         }}
       />
@@ -342,7 +343,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       {payOut && (
         <TransactionFormDrawer
           scope={scope}
-          type="payment_out"
+          type={payOut.type}
           prefill={payOut}
           onClose={() => setPayOut(null)}
           onSaved={() => setOpenId(payOut.billId)}

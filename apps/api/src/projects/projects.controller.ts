@@ -290,7 +290,11 @@ export class ProjectsController {
     @Param('projectId', uuid) projectId: string,
     @Body({ schema: projectSchema }) body: z.output<typeof projectSchema>,
   ) {
-    await getAccessibleProject(this.prisma, member, projectId);
+    const project = await getAccessibleProject(this.prisma, member, projectId);
+    if (body.estimatedBudget !== num(project.estimatedBudget) && (await this.prisma.projectBudgetLine.count({ where: { projectId } }))) {
+      const message = 'The budget is set by cost code, in the project’s BOQ section';
+      throw new BadRequestException({ message, errors: [{ path: 'estimatedBudget', message }] });
+    }
     await this.assertBranch(member, body.branchId);
     await claimVersion(this.prisma, 'project', projectId);
     await this.prisma.project.update({

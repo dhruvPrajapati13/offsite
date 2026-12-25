@@ -22,6 +22,7 @@ import { todayIso } from '../common/today.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { ownEntries, seenBy } from '../common/own-transactions.js';
 import { FilesService } from '../files/files.service.js';
+import { CommercialService } from '../boq/commercial.service.js';
 import { FinanceService } from '../finance/finance.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -77,6 +78,7 @@ export class DashboardService {
     private readonly prisma: PrismaService,
     private readonly approvals: ApprovalsService,
     private readonly files: FilesService,
+    private readonly commercial: CommercialService,
   ) {
     // FinanceService only needs Prisma; its module doesn't export it, so the balance rules are reused directly.
     this.finance = new FinanceService(prisma);
@@ -452,11 +454,12 @@ export class DashboardService {
     const today = todayIso();
     const canFinance = hasPermission(member, 'finance', 'view');
     const canTeam = hasPermission(member, 'teamSchedule', 'view');
-    const [financial, operational] = await Promise.all([
+    const [financial, commercial, operational] = await Promise.all([
       canFinance ? this.projectFinancial(member, project, today) : null,
+      canFinance && hasPermission(member, 'boq', 'view') ? this.commercial.project(member, project.id) : null,
       this.projectOperational(project, today, canTeam),
     ]);
-    return { financial, operational };
+    return { financial, commercial, operational };
   }
 
   private async projectFinancial(member: MemberContext, project: { id: string; startDate: Date | null; estimatedBudget: Prisma.Decimal | null }, today: string) {

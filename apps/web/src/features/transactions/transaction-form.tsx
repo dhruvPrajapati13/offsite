@@ -11,6 +11,7 @@ import {
   GST_TYPES,
   ITEMISED_TYPES,
   NUMBERED_TYPES,
+  isInterState,
   OTHER_PARTY_LABEL,
   OTHER_PARTY_TYPES,
   PARTY_REQUIRED_TYPES,
@@ -19,6 +20,7 @@ import {
   PAYMENT_MODES,
   PAYMENT_MODE_LABELS,
   PETTY_CASH_SPEND_TYPES,
+  SETTLES,
   STAFF_PARTY_TYPES,
   STAFF_PAYMENT_TYPES,
   STAFF_PAYMENT_TYPE_LABELS,
@@ -40,7 +42,7 @@ import { Drawer } from "@/components/ui/overlay";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { AutoNumberField } from "@/components/common/auto-number-field";
 import { MoreDetails } from "@/components/common/more-details";
-import { useMasters } from "@/features/settings/api";
+import { useCompanyProfile, useMasters } from "@/features/settings/api";
 import { OTHER_PARTY, pickable, useInvalidateParties, useParties, useTeamWithoutParty } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
@@ -105,6 +107,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
       notes: prefill?.notes ?? "",
       amount: prefill?.amount != null ? String(prefill.amount) : "",
       gstRate: 0,
+      interState: null,
       items: ITEMISED_TYPES.includes(type) ? [emptyItem] : [],
       attachmentIds: [],
     };
@@ -125,6 +128,7 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
     notes: t.notes ?? "",
     amount: ITEMISED_TYPES.includes(t.type as TransactionType) ? "" : String(t.subtotal),
     gstRate: t.gstRate,
+    interState: t.interState,
     items: t.items.map((i) => ({ description: i.description, quantity: String(i.quantity), unit: i.unit ?? "", rate: String(i.rate) })),
     attachmentIds: [],
   };
@@ -185,17 +189,17 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
     resolver: zodResolver(companyTransactionSchema),
     defaultValues: defaults(type, transaction, "projectId" in scope ? scope.projectId : undefined, prefill),
   });
-  // Payment out: the bills it settles (picked here; amounts are split oldest bill first).
+  // The bills this payment settles (picked here; amounts are split oldest bill first).
   const [billIds, setBillIds] = useState<string[]>(prefill?.billIds ?? transaction?.settles.map((x) => x.billId) ?? []);
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
   const items = useFieldArray({ control: form.control, name: "items" });
-  const [amount, gstRate, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType, chargedToPartyId, otherParty, number, accountId, notes] = useWatch({
+  const [amount, gstRate, chosenGst, watchedItems, chosenProject, partyId, paymentMode, staffPaymentType, chargedToPartyId, otherParty, number, accountId, notes] = useWatch({
     control: form.control,
-    name: ["amount", "gstRate", "items", "projectId", "partyId", "paymentMode", "staffPaymentType", "chargedToPartyId", "otherParty", "number", "accountId", "notes"],
+    name: ["amount", "gstRate", "interState", "items", "projectId", "partyId", "paymentMode", "staffPaymentType", "chargedToPartyId", "otherParty", "number", "accountId", "notes"],
   });
   const settleProject = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id : chosenProject || undefined;
-  const openBills = useOpenBills(scope, type === "payment_out" ? partyId ?? "" : "", { projectId: settleProject, excludePaymentId: transaction?.id });
+  const openBills = useOpenBills(scope, SETTLES[type] ? partyId ?? "" : "", { type: SETTLES[type], projectId: settleProject, excludePaymentId: transaction?.id });
   const allocation = useMemo(() => allocate(openBills.data ?? [], billIds, Number(amount) || 0), [openBills.data, billIds, amount]);
   // Attachments are uploaded against a project (or the company), so they follow the chosen project.
   const attachProjectId = "projectId" in scope ? scope.projectId : editing ? transaction?.project?.id ?? null : chosenProject || null;
@@ -212,10 +216,14 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const itemised = ITEMISED_TYPES.includes(type);
   const hasGst = GST_TYPES.includes(type);
   const rate = Number(gstRate) || 0;
+  const company = useCompanyProfile();
+  const autoInterState = isInterState(company.data?.gstin, parties.data?.find((p) => p.id === partyId)?.gstin);
+  const interState = chosenGst ?? autoInterState;
   const totals = computeTransactionTotals({
     type,
     amount: amount as number | string | null | undefined,
     gstRate: rate,
+    interState,
     items: (watchedItems ?? []).map((i) => ({ quantity: i.quantity, rate: i.rate })),
   });
 
@@ -283,7 +291,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const base = txBase(companyId, scope);
-      const settlements = type === "payment_out" && !staffParty ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
+      const settlements = SETTLES[type] && !staffParty ? allocation.lines.filter((l) => l.amount > 0).map((l) => ({ billId: l.bill.id, amount: l.amount })) : [];
       const body = { ...values, date: form.getValues("date"), settlements, attachmentIds: files.map((f) => f.id) };
       const saved = await api<TransactionDetail>(editing ? `${base}/${transaction!.id}` : base, {
         method: editing ? "PATCH" : "POST",
@@ -464,8 +472,10 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
       </p>
     </fieldset>
   );
-  const settleBills = type === "payment_out" && !!partyId && !staffParty && (
+  // A receipt from a party with no open invoice needs no list; a payment out says there is nothing to settle.
+  const settleBills = SETTLES[type] && !!partyId && !staffParty && (type === "payment_out" || !!openBills.data?.length) && (
     <SettleBills
+      invoices={type === "payment_in"}
       loading={openBills.isLoading}
       allocation={allocation}
       selected={billIds}
@@ -668,7 +678,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   {hasGst ? (
-                    <Field label="GST rate" error={errors.gstRate?.message} hint="Split equally into CGST and SGST">
+                    <Field label="GST rate" error={errors.gstRate?.message} hint={interState ? "Charged as IGST" : "Split equally into CGST and SGST"}>
                       {(p) => (
                         <Select {...p} {...r("gstRate")}>
                           {GST_RATES.map((g) => (
@@ -682,9 +692,21 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
                   ) : (
                     <div />
                   )}
+                  {hasGst && rate > 0 && (
+                    <Field label="GST type">
+                      {(p) => (
+                        <Select {...p} value={chosenGst == null ? "auto" : chosenGst ? "igst" : "split"} onChange={(e) => form.setValue("interState", e.target.value === "auto" ? null : e.target.value === "igst", { shouldDirty: true })}>
+                          <option value="auto">From GST numbers ({autoInterState ? "IGST" : "CGST + SGST"})</option>
+                          <option value="split">CGST + SGST (same state)</option>
+                          <option value="igst">IGST (another state)</option>
+                        </Select>
+                      )}
+                    </Field>
+                  )}
                   <dl className="space-y-1 rounded-lg bg-surface px-4 py-3 text-sm">
                     <TotalRow label="Subtotal">{formatINR(totals.subtotal, true)}</TotalRow>
-                    {hasGst && (
+                    {hasGst && interState && <TotalRow label={`IGST (${rate}%)`}>{formatINR(totals.igst, true)}</TotalRow>}
+                    {hasGst && !interState && (
                       <>
                         <TotalRow label={`CGST (${rate / 2}%)`}>{formatINR(totals.cgst, true)}</TotalRow>
                         <TotalRow label={`SGST (${rate / 2}%)`}>{formatINR(totals.sgst, true)}</TotalRow>
@@ -755,12 +777,15 @@ function allocate(bills: OpenBill[], picked: string[], amount: number): Allocati
 /** "Settle bills": the party's open purchase bills, each with what this payment puts against it. */
 function SettleBills({
   loading,
+  invoices,
   allocation,
   selected,
   error,
   onToggle,
 }: {
   loading: boolean;
+  /** Sales invoices a receipt settles, rather than purchase bills. */
+  invoices: boolean;
   allocation: Allocation;
   selected: string[];
   error?: string;
@@ -769,8 +794,8 @@ function SettleBills({
   return (
     <section className="space-y-2 border-t border-line pt-5">
       <div>
-        <h3 className="text-[13px] font-medium">Settle bills</h3>
-        <p className="text-xs text-muted">Pick the party’s outstanding bills this payment settles. The amount goes to the oldest bill first.</p>
+        <h3 className="text-[13px] font-medium">{invoices ? "Settle invoices" : "Settle bills"}</h3>
+        <p className="text-xs text-muted">{invoices ? "Pick the invoices this receipt is for. The amount goes to the oldest invoice first." : "Pick the party’s outstanding bills this payment settles. The amount goes to the oldest bill first."}</p>
       </div>
       {loading ? (
         <p className="text-xs text-muted">Loading bills…</p>
@@ -786,13 +811,13 @@ function SettleBills({
                   <input type="checkbox" className="mt-1 accent-brand-600" checked={checked} onChange={() => onToggle(bill.id)} />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm">
-                      {bill.isMaterial ? "Material purchase" : "Purchase bill"}
+                      {invoices ? "Sales invoice" : bill.isMaterial ? "Material purchase" : "Purchase bill"}
                       {bill.reference && <span className="text-muted">#{bill.reference}</span>}
                       {bill.approvalStatus === "pending" && <Badge tone="amber">Pending approval</Badge>}
                     </span>
                     <span className="block text-xs text-muted">
                       {formatDate(bill.date)}
-                      {bill.project ? ` · ${bill.project.name}` : ""} · Bill {formatINR(bill.total, true)}
+                      {bill.project ? ` · ${bill.project.name}` : ""} · {invoices ? "Total" : "Bill"} {formatINR(bill.total, true)}
                     </span>
                   </span>
                   <span className="text-right text-sm">
@@ -818,7 +843,7 @@ function SettleBills({
       )}
       {(allocation.settled > 0 || allocation.advance > 0) && (
         <p className="text-xs text-muted">
-          {formatINR(allocation.settled, true)} settles bills
+          {formatINR(allocation.settled, true)} settles {invoices ? "invoices" : "bills"}
           {allocation.advance > 0 && ` · ${formatINR(allocation.advance, true)} kept as an advance`}
         </p>
       )}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Download, Eye, FileBarChart2, IndianRupee, ListChecks, Receipt, Scale, Search, ShoppingCart, Truck, Users, X } from "lucide-react";
+import { ClipboardList, Download, Eye, FileBarChart2, IndianRupee, ListChecks, Receipt, Scale, Search, ShoppingCart, Truck, Users, X } from "lucide-react";
 import type { ReportCatalogueItem, ReportGroup } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -15,6 +15,7 @@ import { useReportCatalogue } from "@/features/reports/api";
 
 const GROUP_ICONS: Record<ReportGroup, typeof Receipt> = {
   sales: Receipt,
+  boq: ClipboardList,
   payments: IndianRupee,
   progress: ListChecks,
   purchase: ShoppingCart,

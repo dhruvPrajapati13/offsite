@@ -187,7 +187,20 @@ export const PETTY_CASH_SPEND_TYPES: readonly TransactionType[] = ['expense', 'p
 /** Types where GST applies. */
 export const GST_TYPES: readonly TransactionType[] = ['purchase', 'expense', 'sales_invoice'];
 
-export const GST_RATES = [0, 5, 12, 18, 28] as const;
+/** 12% and 28% are older rates, kept for bills already entered. */
+export const GST_RATES = [0, 5, 12, 18, 28, 40] as const;
+
+/** GST is IGST between states and CGST + SGST (half each) within one. */
+export function taxSplit(tax: number, interState: boolean) {
+  const half = round2(tax / 2);
+  return interState ? { cgst: 0, sgst: 0, igst: round2(tax) } : { cgst: half, sgst: half, igst: 0 };
+}
+
+/** Whether two GST numbers are from different states (their first two digits). Unknown when either is missing: no. */
+export function isInterState(a: string | null | undefined, b: string | null | undefined) {
+  const [x, y] = [a, b].map((g) => /^\d{2}/.exec(g?.trim() ?? '')?.[0]);
+  return !!x && !!y && x !== y;
+}
 export const PAYMENT_MODES = ['cash', 'bank_transfer', 'upi', 'cheque', 'card'] as const;
 export const PAYMENT_MODE_LABELS: Record<(typeof PAYMENT_MODES)[number], string> = {
   cash: 'Cash',
@@ -222,6 +235,8 @@ const transactionFields = {
     .number()
     .refine((r) => (GST_RATES as readonly number[]).includes(r), 'Pick a GST rate')
     .default(0),
+  /** true: IGST; false: CGST + SGST; not given: decided from the two GST numbers. */
+  interState: z.boolean().nullish().transform((v) => v ?? null),
   items: z.array(transactionItemSchema).max(200).default([]),
   /** Bank or cash account the money moved through (payments and expenses). */
   accountId: optionalId,
@@ -229,7 +244,7 @@ const transactionFields = {
   staffPaymentType: z.union([z.enum(STAFF_PAYMENT_TYPES), z.literal(''), z.null()]).optional().transform((v) => v || null),
   /** Expense or payment out paid from the petty cash of this staff/worker party (instead of a company account). */
   chargedToPartyId: optionalId,
-  /** Payment out: the purchase bills of the party it settles, and how much of each. */
+  /** The bills of the party it settles, and how much of each: a payment out settles purchase bills, a payment in sales invoices. */
   settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
   attachmentIds,
 };
@@ -272,14 +287,17 @@ function checkTransaction(
   }
   const settlements = t.settlements ?? [];
   if (settlements.length) {
-    if (t.type !== 'payment_out') ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment out settles bills' });
+    if (!SETTLES[t.type]) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment settles bills' });
     else {
       const settled = round2(settlements.reduce((s, x) => s + (Number(x.amount) || 0), 0));
-      if (settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the amount paid' });
+      if (settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the payment' });
       if (new Set(settlements.map((x) => x.billId)).size !== settlements.length) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Each bill can be picked once' });
     }
   }
 }
+
+/** The kind of bill a payment settles. */
+export const SETTLES: Partial<Record<TransactionKind, 'purchase' | 'sales_invoice'>> = { payment_out: 'purchase', payment_in: 'sales_invoice' };
 
 export const BILL_PAYMENT_STATUSES = ['unpaid', 'partly_paid', 'paid'] as const;
 export type BillPaymentStatus = (typeof BILL_PAYMENT_STATUSES)[number];
@@ -304,22 +322,24 @@ export interface TransactionTotals {
   subtotal: number;
   cgst: number;
   sgst: number;
+  igst: number;
   total: number;
 }
 
-/** Subtotal, CGST and SGST (each half the GST rate) and total, rounded to paise. */
+/** Subtotal, GST (CGST and SGST in halves, or IGST between states) and total, rounded to paise. */
 export function computeTransactionTotals(t: {
   type: TransactionType;
   amount?: number | string | null;
   gstRate?: number | string | null;
   items?: { quantity: number | string; rate: number | string }[];
+  interState?: boolean | null;
 }): TransactionTotals {
   const itemised = ITEMISED_TYPES.includes(t.type);
   const items = itemised ? (t.items ?? []).map((i) => ({ amount: round2((Number(i.quantity) || 0) * (Number(i.rate) || 0)) })) : [];
   const subtotal = itemised ? round2(items.reduce((s, i) => s + i.amount, 0)) : round2(Number(t.amount) || 0);
   const rate = GST_TYPES.includes(t.type) ? Number(t.gstRate) || 0 : 0;
-  const half = round2((subtotal * rate) / 200);
-  return { items, subtotal, cgst: half, sgst: half, total: round2(subtotal + half * 2) };
+  const { cgst, sgst, igst } = taxSplit((subtotal * rate) / 100, !!t.interState);
+  return { items, subtotal, cgst, sgst, igst, total: round2(subtotal + cgst + sgst + igst) };
 }
 
 /**

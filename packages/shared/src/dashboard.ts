@@ -3,6 +3,7 @@
  * Blocks a member's role can't see come back as null.
  */
 import { z } from 'zod';
+import type { ProjectCommercial } from './boq.js';
 
 const optionalUuid = z
   .union([z.uuid(), z.literal('')])
@@ -112,6 +113,8 @@ export interface ProjectDashboard {
     byCostCode: { code: string; name: string; amount: number }[];
     monthly: { months: string[]; moneyIn: number[]; moneyOut: number[] };
   } | null;
+  /** Finance viewers who can also open the BOQ. */
+  commercial: ProjectCommercial | null;
   operational: {
     progress: { months: string[]; values: number[] };
     tasks: { total: number; completed: number; inProgress: number; delayed: number; notStarted: number };

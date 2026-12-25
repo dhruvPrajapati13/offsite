@@ -112,7 +112,7 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await expect(m.locator('option[value="boq"]')).toHaveCount(0);
   await expect(m.getByRole("navigation", { name: "Shortcuts" }).getByRole("link", { name: restricted })).toHaveCount(0);
   await m.goto(m.url().replace(/\/dashboard$/, "/boq"));
-  await expect(m.getByText("404", { exact: true })).toBeVisible();
+await expect(m.getByText("You don't have access to this")).toBeVisible();
   for (const path of ["settings/team", "dashboard", "approvals", "finance", "finance/my-petty-cash", "finance/accounts"]) {
     await m.goto(url.pathname.replace("/projects", `/${path}`));
     await expect(m.getByText("You don't have access to this")).toBeVisible();

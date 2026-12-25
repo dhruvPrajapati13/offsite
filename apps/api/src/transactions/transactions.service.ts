@@ -4,6 +4,7 @@ import {
   computeTransactionTotals,
   partyDisplayName,
   round2,
+  SETTLES,
   GST_TYPES,
   ITEMISED_TYPES,
   MATERIAL_TRANSACTION_TYPES,
@@ -20,7 +21,8 @@ import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
 import { lockStock, lockTransactions } from '../common/locks.js';
-import { claimPaymentNumber } from '../common/numbering.js';
+import { resolveInterState } from '../common/gst.js';
+import { changeInvoiceNumber, claimDocNumber, claimPaymentNumber } from '../common/numbering.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -37,9 +39,9 @@ export const TRANSACTION_INCLUDE = {
   items: true,
   account: { select: { id: true, name: true } },
   project: { select: { id: true, name: true } },
-  /** Payment out: the bills it settles. */
+  /** Payment: the bills it settles. */
   settles: { select: { billId: true, amount: true, bill: { select: { reference: true, date: true, total: true, deletedAt: true } } } },
-  /** Purchase bill: the payments settling it. */
+  /** Bill or invoice: the payments settling it. */
   settledBy: {
     select: { amount: true, payment: { select: { id: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
   },
@@ -82,6 +84,7 @@ export class TransactionsService implements OnModuleInit {
    * A rejected entry lets go of what it held:
    * - purchase bill: goods it received stay in stock as an ordinary receipt waiting to be billed, payments made against
    *   it become advances, and the labour days it covered can be billed again;
+   * - sales invoice: receipts set against it become advances;
    * - material return: the goods go back into stock;
    * - payment for a payment request: the request is waiting to be paid again.
    */
@@ -94,6 +97,7 @@ export class TransactionsService implements OnModuleInit {
       const labour = await tx.labourSettlement.findMany({ where: { transactionId: id }, select: { id: true } });
       if (labour.length) await tx.attendance.updateMany({ where: { settlementId: { in: labour.map((x) => x.id) } }, data: { settlementId: null } });
     }
+    if (type === 'sales_invoice') await tx.billSettlement.deleteMany({ where: { billId: id } });
     if (type === 'material_return') await tx.materialEntry.updateMany({ where: { transactionId: id, deletedAt: null }, data: { deletedAt: new Date() } });
     await this.reopenPaymentRequest(tx, id);
   }
@@ -123,11 +127,19 @@ export class TransactionsService implements OnModuleInit {
       gstRate: num(t.gstRate)!,
       cgst: num(t.cgst)!,
       sgst: num(t.sgst)!,
+      igst: num(t.igst)!,
+      interState: t.interState,
       total: num(t.total)!,
+      /** Sales invoice raised from a BOQ; changed only there. */
+      boqId: t.boqId,
+      invoiceKind: t.invoiceKind as 'ra' | 'milestone' | null,
+      retention: num(t.retention)!,
+      retentionPct: num(t.retentionPct)!,
+      retentionReleasedAt: isoDate(t.retentionReleasedAt),
       approvalStatus: t.approvalStatus,
       /** Made in the Material section (material purchase, return or transfer); changed only there. */
       isMaterial: (MATERIAL_TRANSACTION_TYPES as readonly string[]).includes(t.type) || t.items.some((i) => i.materialId),
-      extras: (t.extras ?? null) as { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number } | null,
+      extras: (t.extras ?? null) as { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number; deductionNote?: string | null } | null,
       items: [...t.items]
         .sort((a, b) => a.sort - b.sort)
         .map((i) => ({
@@ -141,14 +153,15 @@ export class TransactionsService implements OnModuleInit {
           gstRate: num(i.gstRate)!,
           discount: num(i.discount)!,
           receivedLineId: i.receivedLineId,
+          hsn: i.hsn,
         })),
       staffPaymentType: t.staffPaymentType,
       /** Paid out of this staff/worker party's petty cash (no company account moved). */
       chargedTo: t.chargedTo,
-      /** Purchase bill: what is paid against it (approved payments) and what is still due. */
-      billPayment: t.type === 'purchase' ? this.billPayment(t) : null,
-      /** Payment out: the bills it settles. */
-      settles: t.type === 'payment_out'
+      /** Purchase bill or sales invoice: what is paid against it (approved payments) and what is still due. */
+      billPayment: t.type === 'purchase' || t.type === 'sales_invoice' ? this.billPayment(t) : null,
+      /** Payment: the bills it settles. */
+      settles: SETTLES[t.type]
         ? t.settles
             .filter((x) => !x.bill.deletedAt)
             .map((x) => ({ billId: x.billId, reference: x.bill.reference, date: isoDate(x.bill.date), billTotal: num(x.bill.total)!, amount: num(x.amount)! }))
@@ -163,9 +176,12 @@ export class TransactionsService implements OnModuleInit {
     const live = t.settledBy.filter((x) => !x.payment.deletedAt);
     const settled = round2(live.filter((x) => x.payment.approvalStatus === 'approved').reduce((s, x) => s + num(x.amount)!, 0));
     const total = num(t.total)!;
+    const retentionHeld = heldRetention(t);
     return {
       settled,
-      balanceDue: Math.max(0, round2(total - settled)),
+      /** Kept by the client until released; not due yet. */
+      retentionHeld,
+      balanceDue: Math.max(0, round2(total - retentionHeld - settled)),
       status: billPaymentStatus(total, settled),
       payments: live
         .map((x) => ({
@@ -181,13 +197,13 @@ export class TransactionsService implements OnModuleInit {
   }
 
   /**
-   * Purchase bills of a party with something left to settle, oldest first. "settled" here counts pending payments
-   * too, so the same amount isn't promised twice; a payment being edited is left out.
+   * Purchase bills (or sales invoices, for a payment in) of a party with something left to settle, oldest first.
+   * "settled" here counts pending payments too, so the same amount isn't promised twice; a payment being edited is left out.
    */
-  async openBills(where: Prisma.TransactionWhereInput, partyId: string, excludePaymentId?: string) {
+  async openBills(where: Prisma.TransactionWhereInput, partyId: string, excludePaymentId?: string, type: 'purchase' | 'sales_invoice' = 'purchase') {
     const bills = await this.prisma.transaction.findMany({
-      where: { AND: [where, { partyId, type: 'purchase', deletedAt: null, approvalStatus: { not: 'rejected' } }] },
-      select: { id: true, date: true, reference: true, total: true, approvalStatus: true, project: { select: { id: true, name: true } }, items: { select: { materialId: true } } },
+      where: { AND: [where, { partyId, type, deletedAt: null, approvalStatus: { not: 'rejected' } }] },
+      select: { id: true, date: true, reference: true, total: true, retention: true, retentionReleasedAt: true, approvalStatus: true, project: { select: { id: true, name: true } }, items: { select: { materialId: true } } },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     });
     const reserved = await this.reserved(this.prisma, bills.map((b) => b.id), excludePaymentId);
@@ -204,7 +220,7 @@ export class TransactionsService implements OnModuleInit {
           approvalStatus: b.approvalStatus,
           total,
           settled,
-          balanceDue: Math.max(0, round2(total - settled)),
+          balanceDue: Math.max(0, round2(total - heldRetention(b) - settled)),
         };
       })
       .filter((b) => b.balanceDue > 0);
@@ -233,14 +249,15 @@ export class TransactionsService implements OnModuleInit {
     return Math.max(0, round2(num(bill.total)! - settled));
   }
 
-  /** Replaces the bills a payment out settles, after checking each is a live bill of the party with enough left. */
-  private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
+  /** Replaces the bills a payment settles, after checking each is a live bill of the party with enough left. */
+  private async writeSettlements(tx: Tx, member: MemberContext, payment: { id: string; type: TransactionBody['type']; projectId: string | null; partyId: string | null }, settlements: Settlement[]) {
     await tx.billSettlement.deleteMany({ where: { paymentId: payment.id } });
-    if (!settlements.length) return;
+    const billType = SETTLES[payment.type];
+    if (!settlements.length || !billType) return;
     // Two payments, or a payment and an edit of the bill, are checked one after the other.
     await lockTransactions(tx, settlements.map((x) => x.billId));
     const bills = await tx.transaction.findMany({
-      where: { id: { in: settlements.map((x) => x.billId) }, companyId: member.companyId, type: 'purchase', deletedAt: null },
+      where: { id: { in: settlements.map((x) => x.billId) }, companyId: member.companyId, type: billType, deletedAt: null },
       select: { id: true, partyId: true, projectId: true, total: true, approvalStatus: true },
     });
     const byId = new Map(bills.map((b) => [b.id, b]));
@@ -248,10 +265,10 @@ export class TransactionsService implements OnModuleInit {
     settlements.forEach((x, i) => {
       const b = byId.get(x.billId);
       if (!b || b.approvalStatus === 'rejected' || b.partyId !== payment.partyId || (payment.projectId && b.projectId !== payment.projectId)) {
-        throw badField(`settlements.${i}.billId`, 'Pick an open purchase bill of this party');
+        throw badField(`settlements.${i}.billId`, billType === 'purchase' ? 'Pick an open purchase bill of this party' : 'Pick an open sales invoice of this party');
       }
       const due = round2(num(b.total)! - (reserved.get(b.id) ?? 0));
-      if (round2(x.amount) > due) throw badField(`settlements.${i}.amount`, `Only ${formatInr(Math.max(0, due))} is left to settle on this bill`);
+      if (round2(x.amount) > due) throw badField(`settlements.${i}.amount`, `Only ${formatInr(Math.max(0, due))} is left to settle on this ${billType === 'purchase' ? 'bill' : 'invoice'}`);
     });
     await tx.billSettlement.createMany({ data: settlements.map((x) => ({ paymentId: payment.id, billId: x.billId, amount: x.amount })) });
   }
@@ -302,8 +319,10 @@ export class TransactionsService implements OnModuleInit {
    */
   async create(member: MemberContext, projectId: string | null, body: TransactionBody, opts: { preApproved?: boolean; tx?: Prisma.TransactionClient } = {}) {
     body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
+    body.interState = GST_TYPES.includes(body.type) && (await resolveInterState(opts.tx ?? this.prisma, member.companyId, body.partyId, body.interState));
     const totals = computeTransactionTotals(body);
     const write = async (tx: Prisma.TransactionClient) => {
+      if (body.type === 'sales_invoice') body.reference = await claimDocNumber(tx, member.companyId, 'INV', body.reference, 'reference');
       const t = await tx.transaction.create({
         data: {
           companyId: member.companyId,
@@ -315,7 +334,7 @@ export class TransactionsService implements OnModuleInit {
         },
       });
       await this.linkParty(tx, projectId, body.partyId);
-      if (body.type === 'payment_out') await this.writeSettlements(tx, member, { id: t.id, projectId, partyId: body.partyId }, body.settlements);
+      await this.writeSettlements(tx, member, { id: t.id, type: body.type, projectId, partyId: body.partyId }, body.settlements);
       await this.attachments.claim(body.attachmentIds, { companyId: member.companyId, projectId, userId: member.userId }, { type: 'transaction', id: t.id }, tx);
       if (!opts.preApproved) await this.submit(tx, member, t.id, projectId, body, totals.total);
       return t.id;
@@ -327,9 +346,10 @@ export class TransactionsService implements OnModuleInit {
     return id;
   }
 
-  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null; number: string | null }, body: TransactionBody) {
+  async update(member: MemberContext, existing: { id: string; type: string; projectId: string | null; number: string | null; reference: string | null }, body: TransactionBody) {
     if (existing.type !== body.type) throw new BadRequestException('The type of a transaction can’t be changed');
     body = { ...body, staffPaymentType: staffPaymentType(body, await this.assertRefs(member, body)) };
+    body.interState = GST_TYPES.includes(body.type) && (await resolveInterState(this.prisma, member.companyId, body.partyId, body.interState));
     const totals = computeTransactionTotals(body);
     const transactionId = existing.id;
     const projectId = existing.projectId;
@@ -337,13 +357,14 @@ export class TransactionsService implements OnModuleInit {
       // Left empty, the payment keeps the number it has.
       const renumber = NUMBERED_TYPES.includes(body.type) && (!existing.number || (!!body.number && body.number !== existing.number));
       const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId) } : {};
+      if (body.type === 'sales_invoice') body.reference = await changeInvoiceNumber(tx, member.companyId, existing, body.reference);
       await lockTransactions(tx, [transactionId, ...body.settlements.map((x) => x.billId)]);
       await claimVersion(tx, 'transaction', transactionId);
       await this.assertEditable(tx, transactionId, body, totals.total);
       await tx.transactionItem.deleteMany({ where: { transactionId } });
       await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), ...number, items: { create: this.items(body, totals) } } });
       await this.linkParty(tx, projectId, body.partyId);
-      await this.writeSettlements(tx, member, { id: transactionId, projectId, partyId: body.partyId }, body.type === 'payment_out' ? body.settlements : []);
+      await this.writeSettlements(tx, member, { id: transactionId, type: body.type, projectId, partyId: body.partyId }, body.settlements);
       // attachmentIds is the full list to keep: drop the others, claim the new ones.
       const current = await tx.fileObject.findMany({ where: { ownerType: 'transaction', ownerId: transactionId, deletedAt: null }, select: { id: true } });
       const keep = new Set(body.attachmentIds);
@@ -369,13 +390,17 @@ export class TransactionsService implements OnModuleInit {
     if (await tx.paymentRequest.count({ where: { transactionId: id, deletedAt: null } })) {
       throw new BadRequestException('This paid a payment request. To change it, delete it and pay the request again');
     }
-    if (body.type !== 'purchase') return;
-    if (await tx.labourSettlement.count({ where: { transactionId: id } })) {
+    if (body.type === 'purchase' && (await tx.labourSettlement.count({ where: { transactionId: id } }))) {
       throw new BadRequestException('This bill was made from labour attendance. To change it, delete it and bill the days again');
     }
+    if (body.type === 'purchase' || body.type === 'sales_invoice') await this.assertCovers(tx, id, now.partyId, body.partyId, total);
+  }
+
+  /** A bill or invoice already paid against keeps its party and stays at least as large as what is paid. */
+  async assertCovers(tx: Tx, id: string, partyBefore: string | null, partyId: string | null, total: number) {
     const settled = (await this.reserved(tx, [id])).get(id) ?? 0;
     if (!settled) return;
-    if (body.partyId !== now.partyId) throw badField('partyId', `${formatInr(settled)} is already paid against this bill, so its party can’t be changed`);
+    if (partyId !== partyBefore) throw badField('partyId', `${formatInr(settled)} is already paid against this bill, so its party can’t be changed`);
     if (total < settled) throw badField('items', `${formatInr(settled)} is already paid against this bill, so its total can’t go below that`);
   }
 
@@ -388,6 +413,7 @@ export class TransactionsService implements OnModuleInit {
       await this.approvals.cancel('transaction', transactionId, tx);
       // A deleted payment no longer settles bills; a deleted bill frees the payments set against it (they become advances).
       await tx.billSettlement.deleteMany({ where: { OR: [{ paymentId: transactionId }, { billId: transactionId }] } });
+      await tx.proformaInvoice.updateMany({ where: { invoiceId: transactionId }, data: { status: 'open', invoiceId: null } });
       // A deleted labour bill frees the attendance days it covered, so they can be billed again.
       const settlements = await tx.labourSettlement.findMany({ where: { transactionId }, select: { id: true } });
       if (settlements.length) {
@@ -405,6 +431,11 @@ export class TransactionsService implements OnModuleInit {
       (MATERIAL_TRANSACTION_TYPES as readonly string[]).includes(t.type) ||
       (await this.prisma.transactionItem.count({ where: { transactionId: t.id, materialId: { not: null } } })) > 0;
     if (material) throw new BadRequestException('This entry was made in the Material section; change or delete it there');
+  }
+
+  /** BOQ invoices are edited from the BOQ, where quantities are checked. */
+  assertNotBoq(t: { boqId: string | null }) {
+    if (t.boqId) throw new BadRequestException('This invoice was raised from a BOQ; change it there');
   }
 
   /** Starts approval for an entry written elsewhere (material bills and returns). */
@@ -528,6 +559,8 @@ export class TransactionsService implements OnModuleInit {
       subtotal: totals.subtotal,
       cgst: totals.cgst,
       sgst: totals.sgst,
+      igst: totals.igst,
+      interState: !!body.interState,
       total: totals.total,
     };
   }
@@ -561,6 +594,9 @@ export class TransactionsService implements OnModuleInit {
   }
 }
 
+
+/** Retention the client still holds back. */
+const heldRetention = (t: { retention: Prisma.Decimal; retentionReleasedAt: Date | null }) => (t.retentionReleasedAt ? 0 : num(t.retention)!);
 
 /** Payments in and out with a staff or worker party are petty cash (the default) or salary; nothing else carries the type. */
 function staffPaymentType(body: TransactionBody, partyType: PartyType | null) {

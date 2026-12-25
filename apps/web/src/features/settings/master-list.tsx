@@ -7,17 +7,19 @@ import { Plus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/form";
+import { Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
 import { Card, RowMenu, Spinner } from "@/components/ui/misc";
 import { useMasters, type MasterKind, type MasterRow } from "./api";
 
 export interface MasterField {
-  key: "name" | "code" | "symbol" | "address";
+  key: "name" | "code" | "symbol" | "address" | "groupId";
   label: string;
   required?: boolean;
   placeholder?: string;
   width?: string;
+  /** Picks another row of the same list. */
+  pick?: boolean;
 }
 
 /** Editable list for a company master (branches, departments, cost codes, units). */
@@ -94,7 +96,7 @@ export function MasterList({
             <li key={row.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
               {fields.map((f, i) => (
                 <span key={f.key} className={i === 0 ? `${f.width ?? "flex-1"} font-medium` : `${f.width ?? "flex-1"} text-muted truncate`}>
-                  {row[f.key] || "—"}
+                  {(f.pick ? list.data.find((r) => r.id === row[f.key])?.name : row[f.key]) || "—"}
                 </span>
               ))}
               {canEdit && (
@@ -114,7 +116,16 @@ export function MasterList({
         <form onSubmit={save} className="space-y-4 text-text" noValidate>
           {fields.map((f, i) => (
             <Field key={f.key} label={f.label} required={f.required} error={errors[f.key]}>
-              {(p) => (
+              {(p) => f.pick ? (
+                <Select {...p} value={values[f.key] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}>
+                  <option value="">None</option>
+                  {list.data?.filter((r) => !r[f.key] && (editing === "new" || r.id !== editing?.id)).map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.code} {r.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
                 <Input
                   {...p}
                   autoFocus={i === 0}

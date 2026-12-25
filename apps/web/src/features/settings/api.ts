@@ -12,6 +12,8 @@ export interface MasterRow {
   address?: string | null;
   code?: string;
   symbol?: string;
+  /** Cost codes: the code this one sits under. */
+  groupId?: string | null;
 }
 
 export function useMasters(kind: MasterKind) {

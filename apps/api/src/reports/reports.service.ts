@@ -15,12 +15,15 @@ import { POSTED } from '../common/money.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { todayIso } from '../common/today.js';
 import type { ReportDef, ResolvedQuery } from './registry.js';
+import { BoqService } from '../boq/boq.service.js';
+import { CommercialService } from '../boq/commercial.service.js';
+import { BOQ_REPORTS } from './defs/boq.js';
 import { MONEY_REPORTS } from './defs/money.js';
 import { PROGRESS_REPORTS } from './defs/progress.js';
 import { TEAM_REPORTS } from './defs/team.js';
 import { MATERIAL_REPORTS } from './defs/materials.js';
 
-const REPORTS: ReportDef[] = [...MONEY_REPORTS, ...PROGRESS_REPORTS, ...MATERIAL_REPORTS, ...TEAM_REPORTS];
+const REPORTS: ReportDef[] = [...MONEY_REPORTS, ...BOQ_REPORTS, ...PROGRESS_REPORTS, ...MATERIAL_REPORTS, ...TEAM_REPORTS];
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 
 const dateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -34,7 +37,11 @@ const bad = (path: string, message: string) => new BadRequestException({ message
  */
 @Injectable()
 export class ReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly boqs: BoqService,
+    private readonly commercial: CommercialService,
+  ) {}
 
   private allowed(member: MemberContext, def: ReportDef) {
     if (def.adminOnly && !member.isAdmin) return false;
@@ -89,6 +96,8 @@ export class ReportsService {
 
     const out = await def.run({
       prisma: this.prisma,
+      boqs: this.boqs,
+      commercial: this.commercial,
       member,
       q,
       projectIds,

@@ -11,3 +11,4 @@ export * from './dashboard.js';
 export * from './materials.js';
 export * from './dates.js';
 export * from './audit.js';
+export * from './boq.js';

@@ -75,7 +75,7 @@ export default function ProjectOverview() {
                 ))}
               </div>
             )}
-            {active === "financial" && d.financial ? <Financial f={d.financial} /> : <Operational o={d.operational} base={base} />}
+            {active === "financial" && d.financial ? <Financial f={d.financial} c={d.commercial} /> : <Operational o={d.operational} base={base} />}
           </>
         )}
       </div>
@@ -154,12 +154,28 @@ export default function ProjectOverview() {
   );
 }
 
-function Financial({ f }: { f: NonNullable<ProjectDashboard["financial"]> }) {
+/** The BOQ against what is billed, received and spent. Income and cost are before GST. */
+function Commercial({ c }: { c: NonNullable<ProjectDashboard["commercial"]> }) {
+  const share = (n: number) => (c.boqValue ? `${((n / c.boqValue) * 100).toFixed(1)}% of the BOQ` : undefined);
+  return (
+    <section aria-label="BOQ and margin" className="grid grid-cols-2 gap-3 @2xl:grid-cols-3">
+      <Figure label="BOQ value" value={formatINRShort(c.boqValue)} hint={`${c.boqCount} agreed BOQ${c.boqCount === 1 ? "" : "s"}, before GST`} />
+      <Figure label="Work done" value={formatINRShort(c.workDone)} hint={share(c.workDone)} />
+      <Figure label="Invoiced" value={formatINRShort(c.invoiced)} hint="Before GST" />
+      <Figure label="Received" value={formatINRShort(c.received)} hint="From the client, with GST" />
+      <Figure label={c.unbilled < 0 ? "Billed ahead of work" : "Done, not billed"} value={formatINRShort(Math.abs(c.unbilled))} hint="Before GST" />
+      <Figure label="Margin" value={formatINRShort(c.margin)} hint={`${c.marginPct !== null ? `${c.marginPct.toFixed(1)}% · ` : ""}invoiced less cost of ${formatINRShort(c.cost)}`} tone={c.margin < 0 ? "red" : undefined} />
+    </section>
+  );
+}
+
+function Financial({ f, c }: { f: NonNullable<ProjectDashboard["financial"]>; c: ProjectDashboard["commercial"] }) {
   const [breakup, setBreakup] = useState(false);
   return (
     <div className="space-y-5">
+      {c && c.boqCount > 0 && <Commercial c={c} />}
       <div className="grid gap-3 @xs:grid-cols-2 @2xl:grid-cols-4">
-        <Figure label="Sales invoiced" value={formatINRShort(f.salesInvoiced)} hint="Sales invoices raised" />
+        <Figure label="Sales invoiced" value={formatINRShort(f.salesInvoiced)} hint="All sales invoices, with GST" />
         <Figure
           label="Cost to date"
           value={formatINRShort(f.expense)}

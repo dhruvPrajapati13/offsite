@@ -15,7 +15,7 @@ import { TRANSACTION_INCLUDE, TransactionsService, type TransactionBody } from '
 import { transactionsWorkbook } from './export.js';
 
 const uuid = { schema: z.uuid() };
-export const openBillsQuerySchema = z.object({ partyId: z.uuid(), excludePaymentId: z.uuid().optional(), projectId: z.uuid().optional() });
+export const openBillsQuerySchema = z.object({ partyId: z.uuid(), excludePaymentId: z.uuid().optional(), projectId: z.uuid().optional(), type: z.enum(['purchase', 'sales_invoice']).default('purchase') });
 const listQuerySchema = transactionListQuerySchema.extend(pageQuery.shape);
 type Query = z.output<typeof transactionListQuerySchema>;
 
@@ -37,11 +37,11 @@ export function transactionFilters(member: MemberContext, q: Query): Prisma.Tran
 
 /** Totals by type over approved entries. */
 export async function transactionSummary(prisma: PrismaService, where: Prisma.TransactionWhereInput) {
-  const sums = await prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where: { ...where, approvalStatus: 'approved' }, _sum: { total: true, cgst: true, sgst: true } });
+  const sums = await prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where: { ...where, approvalStatus: 'approved' }, _sum: { total: true, cgst: true, sgst: true, igst: true } });
   const add = (rows: typeof sums) => round2(rows.reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
   const get = (type: string) => add(sums.filter((s) => s.type === type));
   const gst = (type: string) => {
-    return sums.filter((x) => x.type === type).reduce((s, x) => s + Number(x._sum.cgst ?? 0) + Number(x._sum.sgst ?? 0), 0);
+    return sums.filter((x) => x.type === type).reduce((s, x) => s + Number(x._sum.cgst ?? 0) + Number(x._sum.sgst ?? 0) + Number(x._sum.igst ?? 0), 0);
   };
   const moneyIn = get('payment_in');
   // Petty cash counts when it's given, not again when it's spent.
@@ -135,7 +135,7 @@ export class TransactionsController {
     });
   }
 
-  /** Purchase bills of a party with a balance due, for a payment out to settle. */
+  /** Purchase bills (or sales invoices) of a party with a balance due, for a payment to settle. */
   @Get('open-bills')
   @RequirePermission('finance', 'create')
   async openBills(
@@ -144,7 +144,7 @@ export class TransactionsController {
     @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>,
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
-    return this.transactions.openBills({ companyId: member.companyId, projectId }, q.partyId, q.excludePaymentId);
+    return this.transactions.openBills({ companyId: member.companyId, projectId }, q.partyId, q.excludePaymentId, q.type);
   }
 
   @Get(':transactionId')
@@ -175,6 +175,7 @@ export class TransactionsController {
     if (!existing) throw new NotFoundException('Transaction not found');
     assertManual(existing.type);
     await this.transactions.assertNotMaterial(existing);
+    this.transactions.assertNotBoq(existing);
     await this.transactions.update(member, existing, body);
     return this.detail(member, projectId, transactionId);
   }

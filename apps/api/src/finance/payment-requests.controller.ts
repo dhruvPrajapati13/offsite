@@ -189,6 +189,7 @@ export class PaymentRequestsController implements OnModuleInit {
       notes: req.purpose,
       amount: Number(req.amount),
       gstRate: 0,
+      interState: null,
       items: [],
       staffPaymentType: null,
       chargedToPartyId: null,

@@ -31,6 +31,7 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
     { header: 'GST %', key: 'gstRate', width: 8 },
     { header: 'CGST (₹)', key: 'cgst', width: 14 },
     { header: 'SGST (₹)', key: 'sgst', width: 14 },
+    { header: 'IGST (₹)', key: 'igst', width: 14 },
     { header: 'Total (₹)', key: 'total', width: 16 },
     { header: 'Status', key: 'status', width: 16 },
     { header: 'Notes', key: 'notes', width: 30 },
@@ -52,12 +53,13 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
       gstRate: num(t.gstRate),
       cgst: num(t.cgst),
       sgst: num(t.sgst),
+      igst: num(t.igst),
       total: num(t.total),
       status: APPROVAL_LABELS[t.approvalStatus],
       notes: t.notes,
     });
   }
-  for (const k of ['subtotal', 'cgst', 'sgst', 'total']) ws.getColumn(k).numFmt = '#,##,##0.00';
+  for (const k of ['subtotal', 'cgst', 'sgst', 'igst', 'total']) ws.getColumn(k).numFmt = '#,##,##0.00';
   ws.getColumn('date').numFmt = 'dd mmm yyyy';
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

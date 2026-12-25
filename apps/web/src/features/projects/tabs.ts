@@ -1,7 +1,11 @@
+import type { ModuleKey } from "@offsite/shared";
+import { useCompany } from "@/lib/company";
+
+/** A section shows only to roles that may view its module; the others need just the project. */
 export const PROJECT_TABS = [
   { slug: "dashboard", label: "Overview" },
   { slug: "design", label: "Design" },
-  { slug: "boq", label: "BOQ" },
+  { slug: "boq", label: "BOQ", module: "boq" },
   { slug: "party", label: "Party" },
   { slug: "transaction", label: "Transactions" },
   { slug: "task", label: "Tasks" },
@@ -9,16 +13,9 @@ export const PROJECT_TABS = [
   { slug: "material", label: "Material" },
   { slug: "files", label: "Files" },
   { slug: "settings", label: "Settings" },
-] as const;
+] as const satisfies readonly { slug: string; label: string; module?: ModuleKey }[];
 
-export function projectTabs(roleKey: string | null | undefined) {
-  return PROJECT_TABS.filter((tab) => tab.slug !== "boq" || roleKey !== "site_engineer");
+export function useProjectTabs() {
+  const role = useCompany()?.role;
+  return PROJECT_TABS.filter((t) => !("module" in t) || role?.isAdmin || role?.permissions[t.module]?.includes("view"));
 }
-
-/** Tabs still to be built, shown as "Under construction". */
-export const UPCOMING_TABS: Record<string, { milestone: string; features: string[] }> = {
-  boq: {
-    milestone: "a later release",
-    features: ["Grouped BOQ items with L × W × H measurements", "Import from Excel", "Budget by cost code", "Payment milestones", "RA bills against BOQ", "Link tasks to BOQ items"],
-  },
-};

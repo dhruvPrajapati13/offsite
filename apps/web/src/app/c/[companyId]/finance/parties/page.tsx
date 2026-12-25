@@ -531,13 +531,13 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
         onPayOut={(bill) => {
           setOpenId(null);
           setAdding({
-            type: "payment_out",
+            type: bill.type === "sales_invoice" ? "payment_in" : "payment_out",
             prefill: {
               partyId: bill.party!.id,
               projectId: bill.project?.id ?? null,
               amount: bill.billPayment?.balanceDue ?? bill.total,
               billIds: [bill.id],
-              notes: `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}${bill.reference ? ` ${bill.reference}` : ""}`,
+              notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}`}${bill.reference ? ` ${bill.reference}` : ""}`,
             },
           });
         }}

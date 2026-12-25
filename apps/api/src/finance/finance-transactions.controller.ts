@@ -77,11 +77,11 @@ export class FinanceTransactionsController {
     });
   }
 
-  /** Purchase bills of a party with a balance due (on one project, or any the member can open), for a payment out. */
+  /** Purchase bills of a party with a balance due or sales invoices (on one project, or any the member can open), for a payment. */
   @Get('open-bills')
   async openBills(@CurrentMember() member: MemberContext, @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>) {
     const scope = this.finance.transactionScope(member);
-    return this.transactions.openBills(q.projectId ? { AND: [scope, { projectId: q.projectId }] } : scope, q.partyId, q.excludePaymentId);
+    return this.transactions.openBills(q.projectId ? { AND: [scope, { projectId: q.projectId }] } : scope, q.partyId, q.excludePaymentId, q.type);
   }
 
   /** The number a new payment gets if it's left as suggested. */
@@ -109,6 +109,7 @@ export class FinanceTransactionsController {
   @Patch(':transactionId')
   async update(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string, @Body({ schema: companyTransactionSchema }) body: Body) {
     const existing = await this.findEditable(member, transactionId);
+    this.transactions.assertNotBoq(existing);
     const { projectId: _ignored, ...rest } = body;
     await this.transactions.update(member, existing, rest);
     return this.detail(member, transactionId);

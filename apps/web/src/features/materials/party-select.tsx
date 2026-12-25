@@ -1,42 +1,45 @@
 "use client";
 
 import { useState } from "react";
-import { partyTypeLabel } from "@offsite/shared";
+import { partyTypeLabel, type PartyType } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { SearchSelect } from "@/components/ui/search-select";
 import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
-/** Vendor picker with "+ Create party". Vendors are listed first. */
+/** Party picker with "+ Create party". Vendors are listed first; with a type, only that type is offered. */
 export function PartySelect({
   value,
   onChange,
   error,
   required,
   placeholder = "Select party",
+  type,
 }: {
   value: string;
   onChange: (id: string) => void;
   error?: string;
   required?: boolean;
   placeholder?: string;
+  type?: PartyType;
 }) {
-  const parties = useParties();
+  const parties = useParties(type);
+  const first = type ?? "vendor";
   // Creating a party needs Finance "create" (same as the Party tab).
   const canCreate = usePermission("finance", "create");
   const [creating, setCreating] = useState(false);
-  const sorted = pickable(parties.data, value).sort((a, b) => (a.type === "vendor" ? 0 : 1) - (b.type === "vendor" ? 0 : 1) || a.name.localeCompare(b.name));
+  const sorted = pickable(parties.data, value).sort((a, b) => (a.type === first ? 0 : 1) - (b.type === first ? 0 : 1) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-1">
       <SearchSelect
-        aria-label="Party"
+        aria-label={type === "client" ? "Client" : "Party"}
         aria-invalid={!!error}
         value={value}
         placeholder={required ? placeholder : `${placeholder} (optional)`}
         searchPlaceholder="Search parties"
         options={[
           { value: "", label: required ? placeholder : `${placeholder} (optional)` },
-          ...sorted.map((p) => ({ value: p.id, label: p.name, hint: p.type !== "vendor" ? partyTypeLabel(p) : undefined })),
+          ...sorted.map((p) => ({ value: p.id, label: p.name, hint: p.type !== first ? partyTypeLabel(p) : undefined })),
           ...(canCreate ? [{ value: "__new", label: "+ Create party…" }] : []),
         ]}
         onChange={(v) => {
@@ -45,7 +48,7 @@ export function PartySelect({
         }}
       />
       {error && <p className="text-xs text-red-600">{error}</p>}
-      <PartyFormDrawer open={creating} onClose={() => setCreating(false)} defaultType="vendor" onSaved={(p) => onChange(p.id)} />
+      <PartyFormDrawer open={creating} onClose={() => setCreating(false)} defaultType={first} onSaved={(p) => onChange(p.id)} />
     </div>
   );
 }

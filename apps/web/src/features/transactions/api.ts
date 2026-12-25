@@ -37,13 +37,15 @@ export type ApprovalState = "approved" | "pending" | "rejected";
 export interface BillPayment {
   /** Settled by approved payments. */
   settled: number;
+  /** Part of an invoice the client keeps until it is released; not due yet. */
+  retentionHeld: number;
   balanceDue: number;
   status: BillPaymentStatus;
   /** Every payment set against the bill, pending ones included. */
   payments: { id: string; date: string; reference: string | null; paymentMode: string | null; approvalStatus: ApprovalState; amount: number }[];
 }
 
-/** A purchase bill of a party with something left to settle (pending payments count as settled here). */
+/** A purchase bill (or sales invoice) of a party with something left to settle (pending payments count as settled here). */
 export interface OpenBill {
   id: string;
   date: string;
@@ -56,14 +58,15 @@ export interface OpenBill {
   balanceDue: number;
 }
 
-/** Open bills of a party, for a payment out to settle. In company Finance, projectId narrows to one project. */
-export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?: string; excludePaymentId?: string } = {}) {
+/** Open bills of a party, for a payment to settle (purchase bills for a payment out, invoices for a payment in). In company Finance, projectId narrows to one project. */
+export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?: string; excludePaymentId?: string; type?: "purchase" | "sales_invoice" } = {}) {
   const companyId = useCompanyId();
   const params = new URLSearchParams({ partyId });
+  if (opts.type) params.set("type", opts.type);
   if (opts.excludePaymentId) params.set("excludePaymentId", opts.excludePaymentId);
   if (opts.projectId && !("projectId" in scope)) params.set("projectId", opts.projectId);
   return useQuery({
-    queryKey: ["transactions", companyId, scopeKey(scope), "open-bills", partyId, opts.projectId ?? "", opts.excludePaymentId ?? ""],
+    queryKey: ["transactions", companyId, scopeKey(scope), "open-bills", partyId, opts.type ?? "purchase", opts.projectId ?? "", opts.excludePaymentId ?? ""],
     queryFn: () => api<OpenBill[]>(`${txBase(companyId, scope)}/open-bills?${params}`),
     enabled: !!partyId,
   });
@@ -96,15 +99,19 @@ export interface Transaction {
   gstRate: number;
   cgst: number;
   sgst: number;
+  igst: number;
+  interState: boolean;
   total: number;
+  /** Sales invoice raised from a BOQ; changed there. */
+  boqId?: string | null;
   approvalStatus: ApprovalState;
   /** Made in the Material section; changed or deleted there. */
   isMaterial?: boolean;
-  extras?: { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number } | null;
+  extras?: { charges: number; discount: number; deduction: number; roundOff: number; paidAmount?: number; deductionNote?: string | null } | null;
   items: TransactionItem[];
-  /** Purchase bills: what is paid against it and what is still due. */
+  /** Purchase bills and sales invoices: what is paid against it and what is still due. */
   billPayment: BillPayment | null;
-  /** Payment out: the bills it settles. */
+  /** Payments: the bills it settles. */
   settles: { billId: string; reference: string | null; date: string; billTotal: number; amount: number }[];
   /**
    * Set when the person looking is on the other end of the payment: the type from their side. Whoever gives sees

@@ -8,7 +8,7 @@ import {
   MapPin, Package, PencilRuler, Pin, Receipt, Settings,
 } from "lucide-react";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@offsite/shared";
-import { useCompany, usePermission } from "@/lib/company";
+import { usePermission } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
@@ -16,7 +16,7 @@ import { RequirePermission } from "@/components/common/guard";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
 import { statusTone } from "@/features/projects/status";
 import { ProjectIllustration } from "@/features/projects/project-illustration";
-import { projectTabs } from "@/features/projects/tabs";
+import { useProjectTabs } from "@/features/projects/tabs";
 
 const sectionIcons = {
   dashboard: LayoutDashboard,
@@ -44,7 +44,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const project = useProject(projectId);
-  const tabs = projectTabs(useCompany()?.role.key);
+  const tabs = useProjectTabs();
   const canEdit = usePermission("project", "edit");
   const setStatus = useProjectMutation(projectActions.setStatus);
   const pin = useProjectMutation(projectActions.pin);
@@ -58,7 +58,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="-mx-4 -mt-6 lg:-mx-8 lg:-mt-8">
-      <div className="@container border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6">
+      <div className="@container border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6 print:hidden">
         <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text lg:hidden">
           <ArrowLeft className="h-3.5 w-3.5" /> All projects
         </Link>

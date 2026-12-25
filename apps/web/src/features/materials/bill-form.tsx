@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { PackagePlus } from "lucide-react";
-import { computeMaterialBill, GST_RATES, PAYMENT_MODE_LABELS, PAYMENT_MODES, round2 } from "@offsite/shared";
+import { computeMaterialBill, GST_RATES, isInterState, PAYMENT_MODE_LABELS, PAYMENT_MODES, round2 } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { formatINR } from "@/lib/format";
@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useMasters } from "@/features/settings/api";
+import { useCompanyProfile, useMasters } from "@/features/settings/api";
+import { useParties } from "@/features/parties/api";
 import { useAccountOptions } from "@/features/finance/api";
 import { projectBase, todayIso, useInvalidateMaterials, useUnbilledItems, type MaterialView, type ReceiptInfo, type UnbilledItem } from "./api";
 import { ReceiptDocuments, receiptsOf } from "./receipt-docs";
@@ -73,7 +74,10 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
   const unbilled = useUnbilledItems(projectId, partyId || null);
   const [saving, setSaving] = useState(false);
 
-  const base = computeMaterialBill({ lines, charges: charges ?? 0, discount, deduction: deduction ?? 0 });
+  const company = useCompanyProfile();
+  const parties = useParties();
+  const interState = isInterState(company.data?.gstin, parties.data?.find((p) => p.id === partyId)?.gstin);
+  const base = computeMaterialBill({ interState, lines, charges: charges ?? 0, discount, deduction: deduction ?? 0 });
   const roundOffAmount = roundOff ? round2(Math.round(base.total) - base.total) : 0;
   const net = round2(base.total + roundOffAmount);
   const update = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -222,6 +226,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
 
         <div className="space-y-3 rounded-lg bg-surface/60 p-4 text-sm">
           <Row label="Sub total" value={formatINR(base.subtotal, true)} />
+          {base.igst > 0 && <Row label="IGST" value={formatINR(base.igst, true)} />}
           {base.cgst > 0 && <Row label="CGST + SGST" value={formatINR(base.cgst + base.sgst, true)} />}
           <OptionalField label="Additional charges" shown={charges !== null} onShow={() => setCharges("")} onHide={() => setCharges(null)}>
             <Labelled label="Additional charges (₹)">

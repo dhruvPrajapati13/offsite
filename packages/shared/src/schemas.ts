@@ -91,6 +91,11 @@ export const updateMemberSchema = z.object({
 export const costCodeSchema = z.object({
   code: trimmed(20).min(1, 'Enter a code'),
   name: trimmed(100).min(1, 'Enter a name'),
+  /** The cost code it sits under (one level). */
+  groupId: z
+    .union([z.uuid(), z.literal(''), z.null()])
+    .optional()
+    .transform((v) => v || null),
 });
 export const unitSchema = z.object({
   name: trimmed(40).min(1, 'Enter a unit name'),

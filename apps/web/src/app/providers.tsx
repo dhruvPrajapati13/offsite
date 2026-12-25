@@ -22,7 +22,8 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>{children}</AuthProvider>
-      <Toaster position="bottom-right" richColors closeButton />
+      {/* Top centre, below the header on phones: Save buttons sit at the bottom and the top right. */}
+      <Toaster position="top-center" mobileOffset={{ top: 84 }} richColors closeButton />
     </QueryClientProvider>
   );
 }

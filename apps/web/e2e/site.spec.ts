@@ -21,9 +21,9 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await expect(page.getByRole("heading", { name: "Lakeside Towers", exact: true })).toBeVisible();
   const tab = (name: string) => page.getByRole("link", { name, exact: true }).click();
 
-  // BOQ is deferred.
+  // An empty BOQ says what it is for.
   await tab("BOQ");
-  await expect(page.getByText(/Under construction/)).toBeVisible();
+  await expect(page.getByText("No BOQ yet")).toBeVisible();
 
   // Party: create a vendor and add it to the project.
   await tab("Party");

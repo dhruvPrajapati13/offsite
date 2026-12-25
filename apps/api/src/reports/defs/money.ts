@@ -44,7 +44,7 @@ const salesRegister: ReportDef = {
   key: 'sales-register',
   group: 'sales',
   title: 'Company sales register',
-  description: 'Every sales invoice with CGST, SGST and total.',
+  description: 'Every sales invoice with CGST, SGST, IGST and total.',
   filters: ['dateRange', 'project', 'party'],
   defaultRange: 'fy',
   needs: FINANCE,
@@ -61,6 +61,7 @@ const salesRegister: ReportDef = {
         { key: 'gstRate', label: 'GST %', type: 'number' },
         { key: 'cgst', label: 'CGST', type: 'money', total: true },
         { key: 'sgst', label: 'SGST', type: 'money', total: true },
+        { key: 'igst', label: 'IGST', type: 'money', total: true },
         { key: 'total', label: 'Invoice total', type: 'money', total: true },
       ],
       rows: rows.map((t) => ({
@@ -73,6 +74,7 @@ const salesRegister: ReportDef = {
         gstRate: Number(t.gstRate),
         cgst: money(t.cgst),
         sgst: money(t.sgst),
+        igst: money(t.igst),
         total: money(t.total),
       })),
     };
@@ -180,20 +182,23 @@ const gstSummary: ReportDef = {
   async run(ctx) {
     const rows = await ctx.prisma.transaction.findMany({
       where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: ['sales_invoice', 'purchase', 'expense'] } },
-      select: { date: true, type: true, subtotal: true, cgst: true, sgst: true, gstRate: true },
+      select: { date: true, type: true, subtotal: true, cgst: true, sgst: true, igst: true },
     });
-    const byMonth = new Map<string, { outTaxable: number; outCgst: number; outSgst: number; inTaxable: number; inCgst: number; inSgst: number }>();
+    const byMonth = new Map<string, { outTaxable: number; outCgst: number; outSgst: number; outIgst: number; inTaxable: number; inCgst: number; inSgst: number; inIgst: number }>();
     for (const t of rows) {
       const k = monthKey(t.date);
-      const m = byMonth.get(k) ?? { outTaxable: 0, outCgst: 0, outSgst: 0, inTaxable: 0, inCgst: 0, inSgst: 0 };
+      const m = byMonth.get(k) ?? { outTaxable: 0, outCgst: 0, outSgst: 0, outIgst: 0, inTaxable: 0, inCgst: 0, inSgst: 0, inIgst: 0 };
       if (t.type === 'sales_invoice') {
         m.outTaxable += money(t.subtotal);
         m.outCgst += money(t.cgst);
         m.outSgst += money(t.sgst);
-      } else if (Number(t.gstRate) > 0) {
+        m.outIgst += money(t.igst);
+      } else if (money(t.cgst) + money(t.sgst) + money(t.igst) > 0) {
+        // By the tax itself: a bill whose lines carry different rates has none of its own.
         m.inTaxable += money(t.subtotal);
         m.inCgst += money(t.cgst);
         m.inSgst += money(t.sgst);
+        m.inIgst += money(t.igst);
       }
       byMonth.set(k, m);
     }
@@ -203,9 +208,11 @@ const gstSummary: ReportDef = {
         { key: 'outTaxable', label: 'Sales taxable', type: 'money', total: true },
         { key: 'outCgst', label: 'Output CGST', type: 'money', total: true },
         { key: 'outSgst', label: 'Output SGST', type: 'money', total: true },
+        { key: 'outIgst', label: 'Output IGST', type: 'money', total: true },
         { key: 'inTaxable', label: 'Purchases taxable', type: 'money', total: true },
         { key: 'inCgst', label: 'Input CGST', type: 'money', total: true },
         { key: 'inSgst', label: 'Input SGST', type: 'money', total: true },
+        { key: 'inIgst', label: 'Input IGST', type: 'money', total: true },
         { key: 'net', label: 'Net GST payable', type: 'money', total: true },
       ],
       rows: [...byMonth.entries()]
@@ -215,10 +222,12 @@ const gstSummary: ReportDef = {
           outTaxable: round2(m.outTaxable),
           outCgst: round2(m.outCgst),
           outSgst: round2(m.outSgst),
+          outIgst: round2(m.outIgst),
           inTaxable: round2(m.inTaxable),
           inCgst: round2(m.inCgst),
           inSgst: round2(m.inSgst),
-          net: round2(m.outCgst + m.outSgst - m.inCgst - m.inSgst),
+          inIgst: round2(m.inIgst),
+          net: round2(m.outCgst + m.outSgst + m.outIgst - m.inCgst - m.inSgst - m.inIgst),
         })),
       notes: ['Input GST covers purchase bills and expenses that carry GST. A negative net means more input credit than output tax.'],
     };
@@ -577,7 +586,7 @@ const purchaseRegister: ReportDef = {
   key: 'purchase-register',
   group: 'purchase',
   title: 'Purchase bill register',
-  description: 'Every purchase bill with the vendor’s GSTIN, CGST and SGST.',
+  description: 'Every purchase bill with the vendor’s GSTIN, CGST, SGST and IGST.',
   filters: ['dateRange', 'project', 'party'],
   defaultRange: 'month',
   needs: FINANCE,
@@ -594,6 +603,7 @@ const purchaseRegister: ReportDef = {
         { key: 'gstRate', label: 'GST %', type: 'number' },
         { key: 'cgst', label: 'CGST', type: 'money', total: true },
         { key: 'sgst', label: 'SGST', type: 'money', total: true },
+        { key: 'igst', label: 'IGST', type: 'money', total: true },
         { key: 'total', label: 'Bill total', type: 'money', total: true },
       ],
       rows: rows.map((t) => ({
@@ -606,6 +616,7 @@ const purchaseRegister: ReportDef = {
         gstRate: Number(t.gstRate),
         cgst: money(t.cgst),
         sgst: money(t.sgst),
+        igst: money(t.igst),
         total: money(t.total),
       })),
     };

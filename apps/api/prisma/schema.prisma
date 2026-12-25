@@ -242,11 +242,15 @@ model CostCode {
   companyId String    @db.Uuid
   code      String
   name      String
+  /// The cost code this one sits under (one level deep).
+  groupId   String?   @db.Uuid
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  group   CostCode?  @relation("CostCodeGroup", fields: [groupId], references: [id], onDelete: SetNull)
+  members CostCode[] @relation("CostCodeGroup")
 
   @@index([companyId])
 }
@@ -314,8 +318,8 @@ model Project {
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
 
-  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  branch            Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  company           Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch            Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
   members           ProjectMember[]
   pins              ProjectPin[]
   files             FileObject[]
@@ -333,6 +337,9 @@ model Project {
   projectMaterials  ProjectMaterial[]
   materialRequests  MaterialRequest[]
   materialEntries   MaterialEntry[]
+  boqs              Boq[]
+  budgetLines       ProjectBudgetLine[]
+  proformaInvoices  ProformaInvoice[]
 
   @@index([companyId, status])
 }
@@ -493,6 +500,7 @@ model Party {
   workers             Worker[]
   paymentRequests     PaymentRequest[]
   labourSettlements   LabourSettlement[]
+  boqs                Boq[]
 
   @@unique([companyId, code])
   @@index([companyId, type])
@@ -531,47 +539,58 @@ enum TransactionType {
  * GST split equally into CGST and SGST, total = subtotal + cgst + sgst.
  */
 model Transaction {
-  id               String            @id @default(uuid()) @db.Uuid
+  id                  String            @id @default(uuid()) @db.Uuid
   /// Goes up with every edit; an edit sent with an older number is refused.
-  version          Int               @default(1)
-  companyId        String            @db.Uuid
-  projectId        String?           @db.Uuid // null: company-level (office) entry
-  type             TransactionType
+  version             Int               @default(1)
+  companyId           String            @db.Uuid
+  projectId           String?           @db.Uuid // null: company-level (office) entry
+  type                TransactionType
   /// Payments in and out: the payment number (PAY-1, PAY-2, ...), editable.
-  number           String?
-  date             DateTime          @db.Date
-  partyId          String?           @db.Uuid
+  number              String?
+  date                DateTime          @db.Date
+  partyId             String?           @db.Uuid
   /// "Others": paid to or received from people not kept as parties, e.g. one-day workers (partyId is null).
-  otherParty       Boolean           @default(false)
-  costCodeId       String?           @db.Uuid
-  paymentMode      String?
-  reference        String?
-  notes            String?
-  subtotal         Decimal           @db.Decimal(16, 2)
-  gstRate          Decimal           @default(0) @db.Decimal(5, 2)
-  cgst             Decimal           @default(0) @db.Decimal(16, 2)
-  sgst             Decimal           @default(0) @db.Decimal(16, 2)
-  total            Decimal           @db.Decimal(16, 2)
-  accountId        String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
+  otherParty          Boolean           @default(false)
+  costCodeId          String?           @db.Uuid
+  paymentMode         String?
+  reference           String?
+  notes               String?
+  subtotal            Decimal           @db.Decimal(16, 2)
+  gstRate             Decimal           @default(0) @db.Decimal(5, 2)
+  cgst                Decimal           @default(0) @db.Decimal(16, 2)
+  sgst                Decimal           @default(0) @db.Decimal(16, 2)
+  /// Between states GST is IGST, and cgst and sgst are 0.
+  igst                Decimal           @default(0) @db.Decimal(16, 2)
+  interState          Boolean           @default(false)
+  total               Decimal           @db.Decimal(16, 2)
+  accountId           String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
   /// Payment in/out with a staff or worker party: petty cash or salary.
-  staffPaymentType StaffPaymentType?
+  staffPaymentType    StaffPaymentType?
   /// Expense or payment out paid from the petty cash a staff/worker party holds (no company account moves; their petty cash goes down).
-  chargedToPartyId String?           @db.Uuid
+  chargedToPartyId    String?           @db.Uuid
   /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
-  extras           Json?
+  extras              Json?
+  /// Sales invoice raised from a BOQ: which one, and whether for quantities done (ra) or milestones.
+  boqId               String?           @db.Uuid
+  invoiceKind         String?
+  /// Part of the invoice total the client keeps until it is released.
+  retentionPct        Decimal           @default(0) @db.Decimal(5, 2)
+  retention           Decimal           @default(0) @db.Decimal(16, 2)
+  retentionReleasedAt DateTime?         @db.Date
   /// Only approved entries count in balances and totals. Without an approval rule, entries are approved at once.
-  approvalStatus   ApprovalStatus    @default(approved)
-  createdById      String?           @db.Uuid
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  deletedAt        DateTime?
+  approvalStatus      ApprovalStatus    @default(approved)
+  createdById         String?           @db.Uuid
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  deletedAt           DateTime?
 
   project   Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   party     Party?            @relation("TransactionParty", fields: [partyId], references: [id], onDelete: SetNull)
   chargedTo Party?            @relation("TransactionChargedTo", fields: [chargedToPartyId], references: [id], onDelete: SetNull)
   account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  boq       Boq?              @relation(fields: [boqId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
-  /// Payment out: the purchase bills it settles. Purchase bill: the payments settling it.
+  /// Payment: the bills it settles (out: purchase bills, in: sales invoices). Bill: the payments settling it.
   settles   BillSettlement[]  @relation("SettlementPayment")
   settledBy BillSettlement[]  @relation("SettlementBill")
 
@@ -580,6 +599,7 @@ model Transaction {
   @@index([partyId])
   @@index([chargedToPartyId])
   @@index([accountId])
+  @@index([boqId])
 }
 
 model TransactionItem {
@@ -596,10 +616,18 @@ model TransactionItem {
   gstRate        Decimal @default(0) @db.Decimal(5, 2)
   discount       Decimal @default(0) @db.Decimal(5, 2)
   receivedLineId String? @db.Uuid
+  /// BOQ invoices: the item or milestone billed.
+  boqItemId      String? @db.Uuid
+  milestoneId    String? @db.Uuid
+  hsn            String?
 
-  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  transaction Transaction   @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  boqItem     BoqItem?      @relation(fields: [boqItemId], references: [id], onDelete: SetNull)
+  milestone   BoqMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
 
   @@index([materialId])
+  @@index([boqItemId])
+  @@index([milestoneId])
 }
 
 /**
@@ -654,6 +682,7 @@ model Task {
   dependents Task[]         @relation("TaskDependency")
   assignee   CompanyMember? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   progress   TaskProgress[]
+  boqItems   TaskBoqItem[]
 
   @@index([companyId, projectId])
 }
@@ -1428,4 +1457,204 @@ model MaterialEntryLine {
   @@index([materialId])
   @@index([billedById])
   @@index([requestLineId])
+}
+
+/// Bill of quantities: what the client pays for, item by item. Agreed BOQs are locked; a revision reopens them.
+model Boq {
+  id           String    @id @default(uuid()) @db.Uuid
+  version      Int       @default(1)
+  companyId    String    @db.Uuid
+  projectId    String    @db.Uuid
+  number       String
+  title        String
+  date         DateTime  @db.Date
+  clientId     String?   @db.Uuid
+  /// draft | agreed
+  status       String    @default("draft")
+  discountPct  Decimal   @default(0) @db.Decimal(5, 2)
+  retentionPct Decimal   @default(0) @db.Decimal(5, 2)
+  terms        String?
+  notes        String?
+  /// How many times it was agreed. Its value when last agreed stands while a revision is drafted.
+  revision     Int       @default(0)
+  agreedValue  Decimal?  @db.Decimal(16, 2)
+  agreedAt     DateTime?
+  createdById  String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client     Party?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sections   BoqSection[]
+  items      BoqItem[]
+  milestones BoqMilestone[]
+  revisions  BoqRevision[]
+  invoices   Transaction[]
+  proformas  ProformaInvoice[]
+
+  @@index([companyId, projectId])
+}
+
+model BoqSection {
+  id    String @id @default(uuid()) @db.Uuid
+  boqId String @db.Uuid
+  name  String
+  sort  Int    @default(0)
+
+  boq   Boq       @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  items BoqItem[]
+
+  @@index([boqId])
+}
+
+model BoqItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  version     Int      @default(1)
+  boqId       String   @db.Uuid
+  sectionId   String?  @db.Uuid
+  code        String?
+  name        String
+  description String?
+  unit        String
+  nos         Decimal? @db.Decimal(14, 3)
+  length      Decimal? @db.Decimal(14, 3)
+  width       Decimal? @db.Decimal(14, 3)
+  height      Decimal? @db.Decimal(14, 3)
+  quantity    Decimal  @db.Decimal(16, 3)
+  unitCost    Decimal  @default(0) @db.Decimal(16, 2)
+  markupPct   Decimal  @default(0) @db.Decimal(9, 2)
+  saleRate    Decimal  @default(0) @db.Decimal(16, 2)
+  gstRate     Decimal  @default(0) @db.Decimal(5, 2)
+  hsn         String?
+  costCodeId  String?  @db.Uuid
+  sort        Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  boq          Boq                @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  section      BoqSection?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  components   BoqItemComponent[]
+  tasks        TaskBoqItem[]
+  measurements BoqMeasurement[]
+  billed       TransactionItem[]
+
+  @@index([boqId])
+}
+
+/// Rate breakdown: what one unit of the item needs.
+model BoqItemComponent {
+  id       String  @id @default(uuid()) @db.Uuid
+  itemId   String  @db.Uuid
+  /// material | labour | equipment | subcontract | other
+  kind     String
+  name     String
+  unit     String?
+  quantity Decimal @db.Decimal(14, 3)
+  rate     Decimal @db.Decimal(16, 2)
+  sort     Int     @default(0)
+
+  item BoqItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+}
+
+/// Billed once each, either a share of the BOQ value or a fixed amount.
+model BoqMilestone {
+  id      String    @id @default(uuid()) @db.Uuid
+  boqId   String    @db.Uuid
+  name    String
+  pct     Decimal?  @db.Decimal(5, 2)
+  amount  Decimal?  @db.Decimal(16, 2)
+  gstRate Decimal   @default(0) @db.Decimal(5, 2)
+  hsn     String?
+  dueDate DateTime? @db.Date
+  sort    Int       @default(0)
+
+  boq    Boq               @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  billed TransactionItem[]
+
+  @@index([boqId])
+}
+
+/// The BOQ as the client agreed it, kept each time.
+model BoqRevision {
+  id         String   @id @default(uuid()) @db.Uuid
+  boqId      String   @db.Uuid
+  revision   Int
+  value      Decimal  @db.Decimal(16, 2)
+  snapshot   Json
+  note       String?
+  agreedById String?  @db.Uuid
+  createdAt  DateTime @default(now())
+
+  boq Boq @relation(fields: [boqId], references: [id], onDelete: Cascade)
+
+  @@unique([boqId, revision])
+}
+
+/// Part of a BOQ item's quantity carried out by a task: the task's progress is its work done.
+model TaskBoqItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  taskId    String  @db.Uuid
+  boqItemId String  @db.Uuid
+  quantity  Decimal @db.Decimal(16, 3)
+
+  task Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  item BoqItem @relation(fields: [boqItemId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, boqItemId])
+  @@index([boqItemId])
+}
+
+/// Quantity measured on site, for an item no task carries out.
+model BoqMeasurement {
+  id          String   @id @default(uuid()) @db.Uuid
+  boqItemId   String   @db.Uuid
+  date        DateTime @db.Date
+  quantity    Decimal  @db.Decimal(16, 3)
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  item BoqItem @relation(fields: [boqItemId], references: [id], onDelete: Cascade)
+
+  @@index([boqItemId])
+}
+
+/// Budget per cost code (null: not coded). Their total is the project's estimated budget.
+model ProjectBudgetLine {
+  id         String  @id @default(uuid()) @db.Uuid
+  projectId  String  @db.Uuid
+  costCodeId String? @db.Uuid
+  amount     Decimal @db.Decimal(16, 2)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, costCodeId])
+}
+
+/// A bill shown to the client before the real one. Never counts in any balance; converting it makes the invoice.
+model ProformaInvoice {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  projectId   String   @db.Uuid
+  boqId       String   @db.Uuid
+  number      String
+  date        DateTime @db.Date
+  /// open | converted | cancelled
+  status      String   @default("open")
+  /// The bill as entered, to convert it, and as worked out, to show it.
+  body        Json
+  detail      Json
+  subtotal    Decimal  @db.Decimal(16, 2)
+  total       Decimal  @db.Decimal(16, 2)
+  invoiceId   String?  @db.Uuid
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  boq     Boq     @relation(fields: [boqId], references: [id], onDelete: Cascade)
+
+  @@index([boqId])
 }

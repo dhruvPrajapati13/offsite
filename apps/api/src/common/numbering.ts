@@ -25,7 +25,7 @@ export async function nextPaymentNumber(db: Db, companyId: string) {
 /** Held until the transaction ends, so two people saving at once never get the same number. */
 const lock = (tx: Db, series: string, companyId: string) => lockKey(tx, `${series}:${companyId}`);
 
-export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET';
+export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET' | 'INV' | 'PI' | 'BOQ';
 
 /**
  * The number a new document gets: the one typed if it's free, else the next in its series (GRN-12 after GRN-11).
@@ -46,6 +46,16 @@ export async function claimDocNumber(tx: Db, companyId: string, series: DocSerie
   }
   await tx.documentNumber.create({ data: { companyId, series, key: number.toLowerCase(), number } });
   return number;
+}
+
+/** The number of a sales invoice being edited: kept, or changed to a free one (the old one can then be used again). */
+export async function changeInvoiceNumber(tx: Db, companyId: string, invoice: { id: string; reference: string | null }, typed: string | null) {
+  if (invoice.reference && (!typed || typed === invoice.reference)) return invoice.reference;
+  const old = invoice.reference;
+  await lock(tx, 'doc-INV', companyId);
+  const shared = old ? await tx.transaction.count({ where: { companyId, type: 'sales_invoice', id: { not: invoice.id }, reference: { equals: old, mode: 'insensitive' } } }) : 1;
+  if (!shared) await tx.documentNumber.deleteMany({ where: { companyId, series: 'INV', key: old!.toLowerCase() } });
+  return claimDocNumber(tx, companyId, 'INV', typed, 'reference');
 }
 
 /** The Party ID to save: the one typed if it's free, else the next one. Run inside a transaction. */
