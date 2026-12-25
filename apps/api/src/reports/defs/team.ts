@@ -9,7 +9,8 @@ import {
   STAFF_STATUS_CODES,
   type StaffStatus,
 } from '@offsite/shared';
-import { loadCalendar, todayIso } from '../../team/calendar.js';
+import { todayIso } from '../../common/today.js';
+import { loadCalendar } from '../../team/calendar.js';
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
 
 const TEAM = [{ module: 'teamSchedule' as const, action: 'view' as const }];

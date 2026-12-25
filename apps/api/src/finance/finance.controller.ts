@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
+import { todayIso } from '../common/today.js';
 import { isoDate } from '../common/assert.js';
 import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
@@ -26,9 +27,9 @@ export class FinanceController {
   @Get('overview')
   async overview(@CurrentMember() member: MemberContext) {
     const companyId = member.companyId;
-    const now = new Date();
-    const monthStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
-    const sixStart = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5, 1));
+    const [year, month] = todayIso().split('-').map(Number);
+    const monthStart = new Date(Date.UTC(year, month - 1, 1));
+    const sixStart = new Date(Date.UTC(year, month - 6, 1));
 
     const [accounts, moves, parties, recent, pendingRequests, approvedRequests, pendingTx] = await Promise.all([
       this.prisma.account.findMany({ where: { companyId, deletedAt: null }, orderBy: [{ type: 'asc' }, { name: 'asc' }] }),

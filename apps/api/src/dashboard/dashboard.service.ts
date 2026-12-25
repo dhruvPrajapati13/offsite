@@ -18,6 +18,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, isCompanyMoney, POSTED, formatInr } from '../common/money.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
+import { todayIso } from '../common/today.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { ownEntries, seenBy } from '../common/own-transactions.js';
 import { FilesService } from '../files/files.service.js';
@@ -30,11 +31,6 @@ const EXPENSE_TYPES = ['purchase', 'expense', 'salary'] as const;
 /** Credits against expense (material returns). */
 const EXPENSE_CREDITS = ['material_return'] as const;
 
-/** Today as "YYYY-MM-DD" in the server's local calendar (matches how dates are entered). */
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 const dayDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const monthOf = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 7) : d.toISOString().slice(0, 7));
 

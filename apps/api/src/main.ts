@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { config } from './config.js';
 
@@ -10,6 +11,7 @@ async function bootstrap() {
     instrument: ObserveInstrument,
   });
   app.set('trust proxy', config.trustProxy);
+  app.use(helmet());
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '1mb' });
   // The web app calls the API through its own /api proxy, so CORS is only needed for direct calls.

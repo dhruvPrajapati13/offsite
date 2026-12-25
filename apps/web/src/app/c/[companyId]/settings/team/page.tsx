@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Check, Copy, Search, UserPlus } from "lucide-react";
 import type { Paginated, ProjectListItem } from "@offsite/shared";
 import { api, ApiError } from "@/lib/api";
+import { useAuthOptions } from "@/lib/auth";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,9 @@ export default function TeamPage() {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState<MemberRow | "new" | null>(null);
   const [toRemove, setToRemove] = useState<MemberRow | null>(null);
-  const [invited, setInvited] = useState<{ name: string; email: string; temporaryPassword: string | null } | null>(null);
+  const [invited, setInvited] = useState<SignInDetails | null>(null);
+  const [toReset, setToReset] = useState<MemberRow | null>(null);
+  const authOptions = useAuthOptions();
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,6 +118,7 @@ export default function TeamPage() {
                       <RowMenu
                         items={[
                           { label: "Edit member", onClick: () => setDrawer(m) },
+                          { label: "Reset password", onClick: () => setToReset(m), hidden: m.isYou },
                           { label: "Remove from company", danger: true, onClick: () => setToRemove(m), hidden: m.isYou },
                         ]}
                       />
@@ -164,9 +168,42 @@ export default function TeamPage() {
           }
         }}
       />
+      <ConfirmDialog
+        open={!!toReset}
+        onClose={() => setToReset(null)}
+        title="Reset password?"
+        confirmLabel={authOptions.data?.email ? "Send link" : "Reset password"}
+        message={
+          authOptions.data?.email ? (
+            <>
+              <strong className="text-text">{toReset?.name}</strong> gets a mail with a link to choose a new password.
+            </>
+          ) : (
+            <>
+              <strong className="text-text">{toReset?.name}</strong> is signed out everywhere and gets a temporary password that you share with them.
+            </>
+          )
+        }
+        onConfirm={async () => {
+          try {
+            setInvited({ ...(await api<SignInDetails>(`/companies/${companyId}/members/${toReset!.id}/reset-password`, { method: "POST" })), reset: true });
+            setToReset(null);
+          } catch (e) {
+            toast.error((e as Error).message);
+          }
+        }}
+      />
       <InvitedDialog invited={invited} onClose={() => setInvited(null)} />
     </Card>
   );
+}
+
+interface SignInDetails {
+  name: string;
+  email: string;
+  temporaryPassword: string | null;
+  emailed: boolean;
+  reset?: boolean;
 }
 
 function MemberDrawer({
@@ -176,12 +213,13 @@ function MemberDrawer({
 }: {
   target: MemberRow | "new" | null;
   onClose: () => void;
-  onSaved: (invited?: { name: string; email: string; temporaryPassword: string | null }) => void;
+  onSaved: (invited?: SignInDetails) => void;
 }) {
   const companyId = useCompanyId();
   const roles = useRoles();
   const projects = useAllProjects();
   const isNew = target === "new";
+  const byMail = useAuthOptions().data?.email;
   const [form, setForm] = useState({ name: "", email: "", phone: "", roleId: "", allProjects: false, projectIds: [] as string[] });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -212,7 +250,7 @@ function MemberDrawer({
     setErrors({});
     try {
       if (isNew) {
-        const res = await api<{ name: string; email: string; temporaryPassword: string | null }>(`/companies/${companyId}/members`, {
+        const res = await api<SignInDetails>(`/companies/${companyId}/members`, {
           method: "POST",
           body: { ...form, roleId, phone: form.phone || null },
         });
@@ -240,7 +278,7 @@ function MemberDrawer({
       open={!!target}
       onClose={onClose}
       title={isNew ? "Add member" : "Edit member"}
-      description={isNew ? "They'll get a temporary password to sign in." : (target as MemberRow | null)?.email}
+      description={isNew ? (byMail ? "They'll get a mail with a link to choose a password." : "They'll get a temporary password to sign in.") : (target as MemberRow | null)?.email}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -337,7 +375,7 @@ function MemberDrawer({
   );
 }
 
-function InvitedDialog({ invited, onClose }: { invited: { name: string; email: string; temporaryPassword: string | null } | null; onClose: () => void }) {
+function InvitedDialog({ invited, onClose }: { invited: SignInDetails | null; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   if (!invited) return null;
   const text = `Sign in to Offsite at ${typeof window !== "undefined" ? window.location.origin : ""}/login\nEmail: ${invited.email}\nTemporary password: ${invited.temporaryPassword}`;
@@ -345,7 +383,7 @@ function InvitedDialog({ invited, onClose }: { invited: { name: string; email: s
     <Dialog
       open
       onClose={onClose}
-      title={`${invited.name} has been added`}
+      title={invited.reset ? `New password for ${invited.name}` : `${invited.name} has been added`}
       footer={<Button onClick={onClose}>Done</Button>}
     >
       {invited.temporaryPassword ? (
@@ -364,6 +402,8 @@ function InvitedDialog({ invited, onClose }: { invited: { name: string; email: s
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? "Copied" : "Copy details"}
           </Button>
         </div>
+      ) : invited.emailed ? (
+        <p>We&apos;ve sent a mail to {invited.email}. If it doesn&apos;t arrive, check the address and use Reset password to send it again.</p>
       ) : (
         <p>They already have an Offsite account, so they can sign in with their existing password and switch to this company.</p>
       )}

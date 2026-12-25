@@ -1,35 +1,37 @@
-import { Injectable } from '@nestjs/common';
-import { createReadStream } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { LocalDisk, S3Disk, StorageDisk, StorageFileNotFoundError } from '@nestjs/storage';
 import type { Readable } from 'node:stream';
 import { config } from '../config.js';
 
-/**
- * Where uploaded bytes live. Local disk for now; an S3 implementation can replace this
- * class without changing callers.
- */
+/** The disk STORAGE_DRIVER picks: a folder on this server, or an S3-compatible bucket (needed with more than one server). */
+export function createDisk(driver: string = config.storage.driver): StorageDisk {
+  if (driver === 'local') return new LocalDisk({ root: config.uploadDir });
+  if (driver !== 's3') throw new Error(`STORAGE_DRIVER must be "local" or "s3" (got "${driver}")`);
+  const { bucket, region, endpoint, forcePathStyle } = config.storage.s3;
+  if (!bucket) throw new Error('S3_BUCKET is required when STORAGE_DRIVER is "s3"');
+  // Credentials come from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+  return new S3Disk({ bucket, region, ...(endpoint ? { endpoint } : {}), forcePathStyle, timeout: '60s' });
+}
+
+/** Where uploaded files live. Files are private: people reach them through signed links to this API. */
 @Injectable()
 export class StorageService {
-  private readonly root = resolve(config.uploadDir);
+  private readonly disk = createDisk();
 
-  private pathFor(key: string) {
-    const p = resolve(join(this.root, key));
-    if (!p.startsWith(this.root)) throw new Error('Invalid storage key');
-    return p;
+  async put(key: string, data: Buffer, contentType?: string) {
+    await this.disk.put(key, data, { contentLength: data.length, ...(contentType ? { contentType } : {}) });
   }
 
-  async put(key: string, data: Buffer) {
-    const p = this.pathFor(key);
-    await mkdir(dirname(p), { recursive: true });
-    await writeFile(p, data);
-  }
-
-  read(key: string): Readable {
-    return createReadStream(this.pathFor(key));
+  async read(key: string): Promise<Readable> {
+    try {
+      return (await this.disk.get(key)).body;
+    } catch (e) {
+      if (e instanceof StorageFileNotFoundError) throw new NotFoundException('File not found');
+      throw e;
+    }
   }
 
   async remove(key: string) {
-    await rm(this.pathFor(key), { force: true });
+    await this.disk.delete(key);
   }
 }

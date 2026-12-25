@@ -125,6 +125,7 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
       const amount = Math.abs(Number(values.openingBalance) || 0);
       const saved = await api<Party>(party ? `/companies/${companyId}/parties/${party.id}` : `/companies/${companyId}/parties`, {
         method: party ? "PATCH" : "POST",
+        version: party?.version,
         body: {
           ...values,
           phone: joinPhone(phoneCode, values.phone),

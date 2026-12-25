@@ -29,6 +29,7 @@ import {
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -263,6 +264,7 @@ export class ProjectsController {
     const stats = await this.stats(member, [projectId]);
     return {
       ...this.toListItem(p, !!pinned, stats.get(projectId)!),
+      version: p.version,
       clientName: p.clientName,
       latitude: num(p.latitude),
       longitude: num(p.longitude),
@@ -290,6 +292,7 @@ export class ProjectsController {
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
     await this.assertBranch(member, body.branchId);
+    await claimVersion(this.prisma, 'project', projectId);
     await this.prisma.project.update({
       where: { id: projectId },
       data: { ...body, siteRadiusM: body.siteRadiusM === null ? null : Math.round(body.siteRadiusM) },

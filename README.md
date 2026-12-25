@@ -65,7 +65,7 @@ Edit `apps/api/.env`. Set `DATABASE_URL` to your local development database and 
 | `WEB_ORIGIN` | Web origin, default `http://localhost:3000` |
 | `UPLOAD_DIR` | Local file storage, default `./uploads` relative to the API process |
 
-The [API environment template](apps/api/.env.example) lists the settings. If you change the API port, set `API_URL` for the **web** process to match, for example in `apps/web/.env.local`.
+Hosting settings (S3 storage, SMTP mail, time zone, backups) are optional and explained in the [API environment template](apps/api/.env.example). If you change the API port, set `API_URL` for the **web** process to match, for example in `apps/web/.env.local`.
 
 </details>
 
@@ -155,17 +155,21 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 | `pnpm db:migrate` | Apply development migrations and create a migration for schema changes |
 | `pnpm --filter api run db:generate` | Regenerate the Prisma client without running a migration |
 | `pnpm db:seed` | Populate the local demo company, projects, team, materials, accounts and payroll |
+| `pnpm typecheck` | Type-check every package |
+| `pnpm db:check` | List records that don't add up: negative stock, repeated numbers, over-settled bills. Reads only |
+| `pnpm db:backup` | Back up the development database to `apps/api/backups`. `pnpm --filter api run db:restore-check` proves the newest backup restores |
 | `pnpm db:studio` | Open Prisma Studio on the development database |
 
 <details>
 <summary><strong>Sessions, permissions and company boundaries</strong></summary>
 
 - The browser keeps the access token in memory. A rotating refresh token lives in an HTTP-only cookie and the server stores its hash. Reuse of a revoked refresh token ends the user's sessions.
-- New members get a temporary password that the administrator sees once. They must change it on first sign-in.
+- With mail set up (`MAIL_TRANSPORT`), new members and people who forget their password get a link that works once. Without it, new members get a temporary password that the administrator sees once and must change it on first sign-in.
+- Each write request runs in one database transaction, so a save, its postings and its audit entry are kept or undone together. An `Idempotency-Key` header makes a repeated save return the first result, and `If-Match` refuses an edit made on an old version (409).
 - For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.
 - Only admins can open the company Dashboard, Approvals inbox and Finance section. Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ.
 - Roles grant `view`, `create`, `edit`, `delete` and `approve` per module. Admins have full access. A member may see all projects or only assigned ones. `projectAccessWhere` scopes project data, dashboards and reports.
-- The frontend uses `usePermission` to show available actions. The API enforces access and records changes in `AuditLog`.
+- The frontend uses `usePermission` to show available actions. The API enforces access and records changes, with old and new values, in `AuditLog`. Admins read them in Settings › Activity log and in the History panel of a document.
 
 </details>
 
@@ -175,7 +179,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 - The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs and material requests. It matches an active rule by document type and amount, preferring the highest applicable minimum.
 - A role or named person approves each level in sequence. Payment requests and office entries that require approval go to admins. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
 - Without a matching rule, most documents receive automatic approval. Material requests stay pending for someone with project approval permission. The notification bell polls for decisions, assignments and payments.
-- `StorageService` stores uploads under `UPLOAD_DIR` and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
+- `StorageService` stores uploads under `UPLOAD_DIR` or in an S3-compatible bucket (`STORAGE_DRIVER`; `pnpm --filter api run storage:copy` moves existing files) and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
 - The [chart components](apps/web/src/components/charts) include keyboard tooltips and a table view. ExcelJS generates spreadsheets on the server. Reports and payslips use browser print layouts for PDFs.
 
 </details>

@@ -24,6 +24,7 @@ export function useMasters(kind: MasterKind) {
 }
 
 export interface CompanyProfile {
+  version: number;
   id: string;
   name: string;
   phone: string | null;
@@ -44,6 +45,7 @@ export function useCompanyProfile() {
 }
 
 export interface RoleRow {
+  version: number;
   id: string;
   key: string | null;
   name: string;

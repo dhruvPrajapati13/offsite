@@ -11,6 +11,7 @@ import {
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { effectOnParty, POSTED, touchesParty } from '../common/money.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
@@ -21,12 +22,6 @@ import { claimPartyCode, nextPartyCode } from '../common/numbering.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 
 const uuid = { schema: z.uuid() };
-/** The audit log keeps only the last digits of identity numbers. */
-const forAudit = (body: PartyBody) => ({
-  ...body,
-  aadhaar: body.aadhaar && `••••${body.aadhaar.slice(-4)}`,
-  pan: body.pan && `••••${body.pan.slice(-4)}`,
-});
 /** Aadhaar and PAN stay out of every answer except the edit form's. */
 const PRIVATE = { aadhaar: true, pan: true } as const;
 type PartyBody = z.output<typeof partySchema>;
@@ -169,7 +164,7 @@ export class PartiesController {
       await this.attachments.claim(panFileIds, ctx, { type: 'party_pan', id: p.id }, tx);
       return p;
     });
-    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: party.id, action: 'create', changes: forAudit(body) });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: party.id, action: 'create', changes: body });
     return party;
   }
 
@@ -181,6 +176,7 @@ export class PartiesController {
     @Body({ schema: partySchema }) body: PartyBody,
   ) {
     const existing = await this.findParty(member, partyId);
+    await claimVersion(this.prisma, 'party', partyId);
     const { aadhaarFileIds, panFileIds, ...fields } = body;
     const links = await this.links(member, body);
     const party = await this.prisma.$transaction(async (tx) => {
@@ -191,7 +187,7 @@ export class PartiesController {
       await this.attachments.sync(panFileIds, ctx, { type: 'party_pan', id: partyId }, tx);
       return tx.party.update({ where: { id: partyId }, data: { ...fields, ...links, code }, omit: PRIVATE });
     });
-    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: partyId, action: 'update', changes: forAudit(body) });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: partyId, action: 'update', changes: body });
     return party;
   }
 

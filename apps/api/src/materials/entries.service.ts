@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Response } from 'express';
 import type { z } from 'zod';
 import {
   computeMaterialBill,
@@ -11,6 +12,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
+import { nextCursor, page, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import type { MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -289,8 +291,8 @@ export class MaterialEntriesService {
   }
 
   /** Recent entries, newest first. */
-  async list(member: MemberContext, projectId: string, q: ListQuery) {
-    const rows = await this.prisma.materialEntry.findMany({
+  async list(member: MemberContext, projectId: string, q: ListQuery & PageQuery, res: Response) {
+    const found = await this.prisma.materialEntry.findMany({
       where: {
         companyId: member.companyId,
         projectId,
@@ -300,9 +302,10 @@ export class MaterialEntriesService {
         ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {}),
       },
       include: ENTRY_INCLUDE,
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-      take: 200,
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      ...page(q),
     });
+    const rows = nextCursor(res, found, q);
     const [names, users] = await Promise.all([entryNames(this.prisma, rows), userNames(this.prisma, rows.map((r) => r.createdById))]);
     return rows.map((r) => this.toDto(r, names, users));
   }

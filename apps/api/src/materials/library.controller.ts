@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundE
 import { z } from 'zod';
 import { materialCategorySchema, materialListQuerySchema, materialSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { MATERIAL_SELECT } from './common.js';
@@ -91,6 +92,7 @@ export class MaterialLibraryController {
   async updateMaterial(@CurrentMember() member: MemberContext, @Param('id', uuid) id: string, @Body({ schema: materialSchema }) body: MaterialBody) {
     await this.findMaterial(member, id);
     await this.assertRefs(member, body, id);
+    await claimVersion(this.prisma, 'material', id);
     const row = await this.prisma.material.update({ where: { id }, data: body, select: MATERIAL_SELECT });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material', entityId: id, action: 'update', changes: body });
     return row;

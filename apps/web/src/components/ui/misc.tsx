@@ -174,3 +174,16 @@ export function PageHeader({ title, description, actions }: { title: string; des
     </div>
   );
 }
+
+/** Under a long list: loads the next page. */
+export function LoadMore({ list }: { list: { more: { has: boolean; loading: boolean; failed: boolean; load: () => void } } }) {
+  const { has, loading, failed, load } = list.more;
+  if (!has) return null;
+  return (
+    <div className="border-t border-line px-4 py-3 text-center">
+      <button type="button" onClick={load} disabled={loading} className="text-sm font-medium text-brand-700 hover:underline disabled:opacity-60">
+        {loading ? "Loading…" : failed ? "Couldn't load more. Try again" : "Load more"}
+      </button>
+    </div>
+  );
+}

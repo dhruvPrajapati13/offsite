@@ -14,6 +14,7 @@ import {
 import { z } from 'zod';
 import { roleSchema, type PermissionMatrix } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { assertWithinOwnAccess } from '../common/role-access.js';
@@ -37,6 +38,7 @@ export class RolesController {
     });
     return roles.map((r) => ({
       id: r.id,
+      version: r.version,
       key: r.key,
       name: r.name,
       isAdmin: r.isAdmin,
@@ -79,6 +81,7 @@ export class RolesController {
     if (role.id === member.roleId) throw new ForbiddenException('You can’t change your own role; ask an Admin');
     assertWithinOwnAccess(member, role);
     assertWithinOwnAccess(member, { permissions: body.permissions });
+    await claimVersion(this.prisma, 'role', roleId);
     const updated = await this.prisma.role.update({
       where: { id: roleId },
       // System roles keep their names so they stay recognisable; their permissions can change.

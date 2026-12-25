@@ -13,8 +13,8 @@ export interface Person {
 }
 
 /** A company with one project, a vendor, a client, a bank account and helpers to call the API as someone. */
-export async function createWorld(name: string) {
-  const app: INestApplication = await createTestApp();
+export async function createWorld(name: string, adjust?: Parameters<typeof createTestApp>[0]) {
+  const app: INestApplication = await createTestApp(adjust);
   const http = app.getHttpServer();
   const prisma = app.get(PrismaService);
   const owner: Session = await registerCompany(app, name);

@@ -1,9 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import type { Response } from 'express';
 import type { z } from 'zod';
 import type { markOrderedSchema, materialRequestSchema, requestListQuerySchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate } from '../common/assert.js';
+import { nextCursor, page, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -122,9 +124,10 @@ export class MaterialRequestsService implements OnModuleInit {
   }
 
   /** One row per request line, for the Material requests drawer tabs. */
-  async list(member: MemberContext, projectId: string, q: ListQuery) {
+  async list(member: MemberContext, projectId: string, q: ListQuery & PageQuery, res: Response) {
     const status = q.tab === 'ordered' ? 'approved' : q.tab;
-    const lines = await this.prisma.materialRequestLine.findMany({
+    const receivedLine = { entry: { deletedAt: null, type: 'received' as const } };
+    const found = await this.prisma.materialRequestLine.findMany({
       where: {
         request: {
           companyId: member.companyId,
@@ -135,14 +138,18 @@ export class MaterialRequestsService implements OnModuleInit {
         },
         ...(q.materialId ? { materialId: q.materialId } : {}),
         ...(q.categoryId ? { material: { categoryId: q.categoryId } } : {}),
+        // Approved: nothing ordered or received yet. Ordered: either has started.
+        ...(q.tab === 'approved' ? { orderedAt: null, received: { none: receivedLine } } : {}),
+        ...(q.tab === 'ordered' ? { OR: [{ orderedAt: { not: null } }, { received: { some: receivedLine } }] } : {}),
       },
       include: {
         request: true,
         material: { select: { id: true, name: true, unit: true, category: { select: { id: true, name: true } } } },
       },
-      orderBy: [{ request: { date: 'desc' } }, { request: { createdAt: 'desc' } }, { sort: 'asc' }],
-      take: 500,
+      orderBy: [{ request: { date: 'desc' } }, { request: { createdAt: 'desc' } }, { sort: 'asc' }, { id: 'asc' }],
+      ...page(q),
     });
+    const lines = nextCursor(res, found, q);
     const requestIds = [...new Set(lines.map((l) => l.requestId))];
     const partyIds = [...new Set(lines.map((l) => l.orderedPartyId).filter(Boolean))] as string[];
     const [received, levels, approvals, parties, names] = await Promise.all([
@@ -175,11 +182,6 @@ export class MaterialRequestsService implements OnModuleInit {
           approvalRequestId: approval?.status === 'pending' ? approval.id : null,
           canDecide: this.canDecide(member, l.request, approval),
         };
-      })
-      .filter((row) => {
-        if (q.tab === 'approved') return !row.orderedAt && row.received === 0;
-        if (q.tab === 'ordered') return !!row.orderedAt || row.received > 0;
-        return true;
       });
   }
 

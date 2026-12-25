@@ -3,13 +3,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApprovalDocType, ApprovalRequestView, NotificationView } from "@offsite/shared";
 import { api } from "@/lib/api";
+import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
 
 export function useApprovals(view: "inbox" | "mine" | "all", status?: string) {
   const companyId = useCompanyId();
-  return useQuery({
+  return usePaged({
     queryKey: ["approvals", companyId, view, status ?? ""],
-    queryFn: () => api<ApprovalRequestView[]>(`/companies/${companyId}/approvals?view=${view}${status ? `&status=${status}` : ""}`),
+    path: `/companies/${companyId}/approvals?view=${view}${status ? `&status=${status}` : ""}`,
+    rows: (page: ApprovalRequestView[]) => page,
   });
 }
 

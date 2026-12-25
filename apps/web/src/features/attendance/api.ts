@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 
 export interface Worker {
+  version: number;
   id: string;
   name: string;
   phone: string | null;

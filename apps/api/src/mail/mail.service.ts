@@ -1,0 +1,126 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { FileMailTransport, html, LogMailTransport, Mailer, SmtpTransport, type MailTransport } from '@nestjs/mail';
+import { config } from '../config.js';
+import { afterCommit } from '../common/unit-of-work.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+export function mailTransport(): MailTransport {
+  switch (config.mail.transport) {
+    case 'off':
+      return new LogMailTransport(); // never reached: nothing is sent while mail is off
+    case 'file':
+      return new FileMailTransport({ directory: config.mail.directory });
+    case 'smtp':
+      if (!config.mail.smtpUrl) throw new Error('SMTP_URL is required when MAIL_TRANSPORT is "smtp"');
+      return new SmtpTransport({ url: config.mail.smtpUrl, pool: true });
+    default:
+      throw new Error(`MAIL_TRANSPORT must be "off", "file" or "smtp" (got "${config.mail.transport}")`);
+  }
+}
+
+export interface Mail {
+  to: { name: string; address: string };
+  subject: string;
+  /** Plain paragraphs. */
+  lines: string[];
+  /** Path in the web app (or a full URL) and the text of its button. */
+  action?: { url: string; label: string };
+}
+
+const MAX_ATTEMPTS = 6;
+
+/**
+ * Mail. Notifications are queued with the change they are about and sent once it is saved, with retries, so a slow mail
+ * server never holds up or fails a save. Mail with a secret link is sent directly instead, so the link is never stored.
+ */
+@Injectable()
+export class MailService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(MailService.name);
+  private timer?: NodeJS.Timeout;
+  private flushing?: Promise<void>;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailer: Mailer,
+  ) {}
+
+  get enabled() {
+    return config.mail.transport !== 'off';
+  }
+
+  onModuleInit() {
+    if (!this.enabled) return;
+    this.timer = setInterval(() => void this.flush().then(() => this.clearSent()), 60_000);
+    this.timer.unref();
+  }
+
+  async onModuleDestroy() {
+    clearInterval(this.timer);
+    await this.flushing;
+  }
+
+  /** Queues a notification for several people. */
+  async queue(to: { name: string; address: string }[], mail: { subject: string; body?: string | null; link?: string | null }, tx: Pick<PrismaService, 'mailQueue'> = this.prisma) {
+    if (!this.enabled || !to.length) return;
+    await tx.mailQueue.createMany({ data: to.map((t) => ({ to: t.address, name: t.name, subject: mail.subject.slice(0, 200), body: mail.body ?? null, link: mail.link ?? null })) });
+    afterCommit(() => void this.flush());
+  }
+
+  /** Sends once the current save is done. A failure is logged; the person who asked can send it again. */
+  sendAfterCommit(mail: Mail) {
+    afterCommit(() => {
+      this.send(mail).catch((e: Error) => this.logger.warn(`Mail "${mail.subject}" was not sent: ${e.message}`));
+    });
+  }
+
+  /** Sends what is due. One run at a time here; other servers skip the rows this one holds. */
+  flush() {
+    this.flushing ??= this.sendDue()
+      .catch((e: Error) => this.logger.warn(`Sending queued mail failed: ${e.message}`))
+      .finally(() => (this.flushing = undefined));
+    return this.flushing;
+  }
+
+  private async sendDue() {
+    for (;;) {
+      const now = new Date().toISOString();
+      const lease = new Date(Date.now() + 5 * 60_000).toISOString();
+      const due = await this.prisma.$queryRaw<{ id: string; to: string; name: string; subject: string; body: string | null; link: string | null; attempts: number }[]>`
+        UPDATE "MailQueue" SET "attempts" = "attempts" + 1, "nextAttemptAt" = ${lease}::timestamp WHERE "id" IN (
+          SELECT "id" FROM "MailQueue" WHERE "sentAt" IS NULL AND "attempts" < ${MAX_ATTEMPTS} AND "nextAttemptAt" <= ${now}::timestamp
+          ORDER BY "createdAt" LIMIT 20 FOR UPDATE SKIP LOCKED)
+        RETURNING "id", "to", "name", "subject", "body", "link", "attempts"`;
+      if (!due.length) return;
+      for (const m of due) {
+        try {
+          await this.send({ to: { name: m.name, address: m.to }, subject: m.subject, lines: [m.subject, ...(m.body ? [m.body] : [])], ...(m.link ? { action: { url: m.link, label: 'Open in Offsite' } } : {}) });
+          await this.prisma.mailQueue.update({ where: { id: m.id }, data: { sentAt: new Date(), lastError: null } });
+        } catch (e) {
+          const wait = 2 ** m.attempts * 60_000;
+          await this.prisma.mailQueue.update({ where: { id: m.id }, data: { lastError: (e as Error).message.slice(0, 500), nextAttemptAt: new Date(Date.now() + wait) } });
+        }
+      }
+    }
+  }
+
+  private async clearSent() {
+    await this.prisma.mailQueue.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } }).catch(() => undefined);
+  }
+
+  private send(mail: Mail) {
+    const url = mail.action && (mail.action.url.startsWith('/') ? config.webOrigin + mail.action.url : mail.action.url);
+    return this.mailer.send({
+      to: mail.to,
+      subject: mail.subject,
+      html: html`<!DOCTYPE html>
+        <html><body style="margin:0;background:#f6f7f9;font-family:Arial,sans-serif;color:#1c2430">
+          <div style="max-width:520px;margin:24px auto;background:#ffffff;border:1px solid #e4e7ec;border-radius:12px;padding:28px">
+            <p style="margin:0 0 16px;font-weight:bold;font-size:18px">Offsite</p>
+            <p style="margin:0 0 12px">Hi ${mail.to.name},</p>
+            ${mail.lines.map((l) => html`<p style="margin:0 0 12px;line-height:1.5">${l}</p>`)}
+            ${url ? html`<p style="margin:20px 0"><a href="${url}" style="background:#1d4ed8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;display:inline-block">${mail.action!.label}</a></p>` : ''}
+          </div>
+        </body></html>`,
+    });
+  }
+}

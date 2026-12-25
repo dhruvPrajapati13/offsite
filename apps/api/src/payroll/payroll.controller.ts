@@ -21,6 +21,7 @@ import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { lockLabour } from '../common/locks.js';
+import { todayDate } from '../common/today.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { FilesService } from '../files/files.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
@@ -521,7 +522,7 @@ export class PayrollController {
       const range = `${fmtDate.format(new Date(body.from))} – ${fmtDate.format(new Date(body.to))}`;
       const bill = transactionSchema.parse({
         type: 'purchase',
-        date: isoDate(body.billDate ?? new Date())!,
+        date: isoDate(body.billDate ?? todayDate())!,
         partyId: body.partyId,
         costCodeId: labourCode?.id ?? null,
         reference: `LAB-${body.from.replace(/-/g, '')}`,

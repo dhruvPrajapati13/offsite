@@ -16,6 +16,25 @@ export const config = {
   /** Proxies in front of the API whose X-Forwarded-For can be believed (the web app's /api proxy is one). */
   trustProxy: Number(process.env.TRUST_PROXY ?? 1),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
+  /** "Today" is worked out here, wherever the server runs. */
+  timeZone: process.env.TIME_ZONE ?? 'Asia/Kolkata',
+  storage: {
+    /** local: UPLOAD_DIR on this server · s3: an S3-compatible bucket. */
+    driver: process.env.STORAGE_DRIVER ?? 'local',
+    s3: {
+      bucket: process.env.S3_BUCKET,
+      region: process.env.S3_REGION ?? 'auto',
+      endpoint: process.env.S3_ENDPOINT,
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
+    },
+  },
+  mail: {
+    /** off: no mail, invitations show a temporary password · file: written to MAIL_DIRECTORY · smtp: sent through SMTP_URL. */
+    transport: process.env.MAIL_TRANSPORT ?? 'off',
+    directory: process.env.MAIL_DIRECTORY ?? './var/mail',
+    smtpUrl: process.env.SMTP_URL,
+    from: process.env.MAIL_FROM ?? 'Offsite <no-reply@offsite.local>',
+  },
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   maxUploadBytes: 25 * 1024 * 1024,
   isProd: process.env.NODE_ENV === 'production',

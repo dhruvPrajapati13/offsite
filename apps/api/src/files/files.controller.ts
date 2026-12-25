@@ -21,6 +21,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { folderSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { OwnTransactions } from '../common/unit-of-work.interceptor.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, Public, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -154,6 +155,7 @@ export class FilesController {
 
   @Post('companies/:companyId/projects/:projectId/files')
   @RequirePermission('project', 'edit')
+  @OwnTransactions()
   @UseInterceptors(FileInterceptor('file', uploadLimits))
   async upload(
     @CurrentMember() member: MemberContext,
@@ -185,6 +187,7 @@ export class FilesController {
    */
   @Post('companies/:companyId/projects/:projectId/attachments')
   @RequirePermission('project', 'view')
+  @OwnTransactions()
   @UseInterceptors(FileInterceptor('file', uploadLimits))
   async uploadAttachment(
     @CurrentMember() member: MemberContext,
@@ -197,6 +200,7 @@ export class FilesController {
 
   /** Same as the project upload, for records not tied to a project (office expenses, payment requests, leave). */
   @Post('companies/:companyId/attachments')
+  @OwnTransactions()
   @UseInterceptors(FileInterceptor('file', uploadLimits))
   async uploadCompanyAttachment(@CurrentMember() member: MemberContext, @UploadedFile() file: UploadedFileLike | undefined) {
     return this.files.save({ companyId: member.companyId, userId: member.userId, file, purpose: 'attachment', projectId: null });

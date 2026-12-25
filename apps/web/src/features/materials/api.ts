@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MaterialEntryType, MaterialRequestStatus, MaterialView, RequestTab } from "@offsite/shared";
 import { api } from "@/lib/api";
+import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
 import type { ApprovalRequestView } from "@offsite/shared";
@@ -218,9 +219,10 @@ export function useMaterialRequests(projectId: string, filters: { tab: RequestTa
   const companyId = useCompanyId();
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
-  return useQuery({
+  return usePaged({
     queryKey: ["materials", companyId, "project", projectId, "requests", filters],
-    queryFn: () => api<RequestRow[]>(`${projectBase(companyId, projectId)}/material-requests?${params.toString()}`),
+    path: `${projectBase(companyId, projectId)}/material-requests?${params.toString()}`,
+    rows: (page: RequestRow[]) => page,
     enabled,
   });
 }
@@ -239,9 +241,10 @@ export function useMaterialEntries(projectId: string, filters: { type?: Material
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
   const qs = params.toString();
-  return useQuery({
+  return usePaged({
     queryKey: ["materials", companyId, "project", projectId, "entries", filters],
-    queryFn: () => api<Entry[]>(`${projectBase(companyId, projectId)}/material-entries${qs ? `?${qs}` : ""}`),
+    path: `${projectBase(companyId, projectId)}/material-entries${qs ? `?${qs}` : ""}`,
+    rows: (page: Entry[]) => page,
     enabled,
   });
 }

@@ -13,7 +13,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { POSTED } from '../common/money.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
-import { todayIso } from '../team/calendar.js';
+import { todayIso } from '../common/today.js';
 import type { ReportDef, ResolvedQuery } from './registry.js';
 import { MONEY_REPORTS } from './defs/money.js';
 import { PROGRESS_REPORTS } from './defs/progress.js';

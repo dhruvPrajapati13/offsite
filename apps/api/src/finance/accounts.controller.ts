@@ -12,6 +12,7 @@ import {
   type TransactionKind,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
@@ -41,6 +42,7 @@ export class AccountsController {
       const m = moves.get(a.id);
       return {
         id: a.id,
+        version: a.version,
         name: a.name,
         type: a.type,
         bankName: a.bankName,
@@ -75,6 +77,7 @@ export class AccountsController {
   @Patch('accounts/:accountId')
   async update(@CurrentMember() member: MemberContext, @Param('accountId', uuid) accountId: string, @Body({ schema: accountSchema }) body: AccountBody) {
     await this.find(member, accountId);
+    await claimVersion(this.prisma, 'account', accountId);
     await this.prisma.account.update({ where: { id: accountId }, data: body });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'account', entityId: accountId, action: 'update', changes: body });
     return { id: accountId };

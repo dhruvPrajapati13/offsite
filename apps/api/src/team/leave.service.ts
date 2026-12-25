@@ -3,7 +3,8 @@ import { dayDate, isoDay, workingDays } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { loadCalendar, todayIso } from './calendar.js';
+import { todayIso } from '../common/today.js';
+import { loadCalendar } from './calendar.js';
 
 type Tx = Prisma.TransactionClient;
 

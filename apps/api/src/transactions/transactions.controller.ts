@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -15,6 +16,7 @@ import { transactionsWorkbook } from './export.js';
 
 const uuid = { schema: z.uuid() };
 export const openBillsQuerySchema = z.object({ partyId: z.uuid(), excludePaymentId: z.uuid().optional(), projectId: z.uuid().optional() });
+const listQuerySchema = transactionListQuerySchema.extend(pageQuery.shape);
 type Query = z.output<typeof transactionListQuerySchema>;
 
 /** Salary and salary-advance entries are posted by Payroll and change only there. */
@@ -87,15 +89,16 @@ export class TransactionsController {
 
   @Get()
   @RequirePermission('project', 'view')
-  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: transactionListQuerySchema }) q: Query) {
+  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: listQuerySchema }) q: Query & PageQuery, @Res({ passthrough: true }) res: Response) {
     await getAccessibleProject(this.prisma, member, projectId);
     const base = this.scope(member, projectId);
-    const rows = await this.prisma.transaction.findMany({
+    const found = await this.prisma.transaction.findMany({
       where: { AND: [base, transactionFilters(member, q)] },
       include: TRANSACTION_INCLUDE,
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-      take: 1000,
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      ...page(q),
     });
+    const rows = nextCursor(res, found, q);
     const [names, counts, approvals] = await Promise.all([
       userNames(this.prisma, rows.map((r) => r.createdById)),
       this.attachmentCounts(rows.map((r) => r.id)),

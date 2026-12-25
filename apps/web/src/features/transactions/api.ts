@@ -1,8 +1,9 @@
 "use client";
 
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SYSTEM_TRANSACTION_TYPES, type BillPaymentStatus, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType } from "@offsite/shared";
 import { api } from "@/lib/api";
+import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
 import type { ReceiptDoc } from "@/features/materials/api";
@@ -72,6 +73,7 @@ export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?
 export const BILL_STATUS_TONE: Record<BillPaymentStatus, "green" | "amber" | "red"> = { paid: "green", partly_paid: "amber", unpaid: "red" };
 
 export interface Transaction {
+  version: number;
   id: string;
   type: TransactionKind;
   /** Payments in and out: the payment number. */
@@ -159,13 +161,11 @@ export function transactionQuery(filters: TransactionFilters) {
 
 export function useTransactions(scope: TxScope, filters: TransactionFilters) {
   const companyId = useCompanyId();
-  return useQuery({
+  return usePaged({
     queryKey: ["transactions", companyId, scopeKey(scope), filters],
-    queryFn: () =>
-      api<{ items: TransactionRow[]; summary: TransactionSummary | null; ownOnly: boolean; truncated?: boolean }>(
-        `${txBase(companyId, scope)}${transactionQuery(filters)}`,
-      ),
-    placeholderData: keepPreviousData,
+    path: `${txBase(companyId, scope)}${transactionQuery(filters)}`,
+    rows: (page: { items: TransactionRow[]; summary: TransactionSummary | null; ownOnly: boolean }) => page.items,
+    keep: true,
   });
 }
 

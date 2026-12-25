@@ -14,6 +14,7 @@ export interface ProjectFilters {
 }
 
 export interface ProjectDetail extends ProjectListItem {
+  version: number;
   clientName: string | null;
   latitude: number | null;
   longitude: number | null;

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
-import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
 import { AttachmentList } from "@/features/site/attachments";
 import { fmtQty, projectBase, useInvalidateMaterials, useMaterialEntries, useMaterialEntry } from "./api";
 
@@ -44,11 +44,11 @@ export function RecentEntries({ projectId, onOpen }: { projectId: string; onOpen
         <Spinner />
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : !list.data?.length ? (
+      ) : !list.rows.length ? (
         <EmptyState title="No entries yet">Received, used, transferred and returned material shows here.</EmptyState>
       ) : (
         <ul className="divide-y divide-line">
-          {list.data.map((e) => {
+          {list.rows.map((e) => {
             const inward = STOCK_IN_TYPES.includes(e.type);
             return (
               <li key={e.id}>
@@ -74,6 +74,7 @@ export function RecentEntries({ projectId, onOpen }: { projectId: string; onOpen
           })}
         </ul>
       )}
+      <LoadMore list={list} />
     </Card>
   );
 }

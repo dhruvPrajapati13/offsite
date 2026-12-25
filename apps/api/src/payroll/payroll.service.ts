@@ -13,6 +13,7 @@ import {
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
+import { todayIso } from '../common/today.js';
 import { formatInr } from '../common/money.js';
 import type { MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -20,11 +21,6 @@ import type { Prisma } from '../generated/prisma/client.js';
 type Tx = Prisma.TransactionClient;
 type Db = PrismaService | Tx;
 
-/** Today as YYYY-MM-DD in local time (dates in Offsite are calendar dates). */
-export function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 const isoOf = (d: Date) => d.toISOString().slice(0, 10);
 export const monthStart = (month: string) => new Date(`${month}-01T00:00:00Z`);
 export function monthEnd(month: string) {

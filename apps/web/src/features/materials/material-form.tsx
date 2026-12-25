@@ -56,6 +56,7 @@ function MaterialForm({ open, onClose, material, defaultCategoryId, defaultName,
     try {
       const saved = await api<MaterialView>(material ? `/companies/${companyId}/materials/${material.id}` : `/companies/${companyId}/materials`, {
         method: material ? "PATCH" : "POST",
+        version: material?.version,
         body: values,
       });
       await invalidate();

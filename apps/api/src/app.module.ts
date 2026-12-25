@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { minutes, ThrottlerModule } from '@nestjs/throttler';
 import { createObserveModule } from '@nestjs/observe';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthGuard } from './common/guards.js';
+import { UnitOfWorkInterceptor } from './common/unit-of-work.interceptor.js';
 import { AppExceptionFilter, createValidationPipe } from './common/http.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
@@ -22,6 +23,7 @@ import { TasksController } from './tasks/tasks.controller.js';
 import { AttendanceController } from './attendance/attendance.controller.js';
 import { DrawingsController } from './drawings/drawings.controller.js';
 import { ApprovalsController } from './approvals/approvals.controller.js';
+import { AuditController } from './audit/audit.controller.js';
 import { CoreModule } from './core.module.js';
 import { FinanceModule } from './finance/finance.module.js';
 import { TeamModule } from './team/team.module.js';
@@ -67,11 +69,13 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AttendanceController,
     DrawingsController,
     ApprovalsController,
+    AuditController,
   ],
   providers: [
     AuthService,
     LoginLimiter,
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: UnitOfWorkInterceptor },
     { provide: APP_FILTER, useClass: AppExceptionFilter },
     { provide: APP_PIPE, useFactory: createValidationPipe },
   ],

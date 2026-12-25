@@ -61,6 +61,7 @@ function TaskForm({ open, onClose, projectId, tasks, task, parentId }: Props) {
     try {
       await api(task ? `${tasksBase(companyId, projectId)}/${task.id}` : tasksBase(companyId, projectId), {
         method: task ? "PATCH" : "POST",
+        version: task?.version,
         body: values,
       });
       await invalidate();

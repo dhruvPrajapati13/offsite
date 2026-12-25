@@ -8,6 +8,7 @@ import { useOpenParam } from "@/lib/use-open-param";
 import { cn } from "@/lib/utils";
 import { Drawer } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
+import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { AttachmentList } from "@/features/site/attachments";
 import { localIso, useLeaveBalances, useLeaveRequest, useLeaveRequests, type LeaveRequest } from "./api";
@@ -159,6 +160,7 @@ export function LeaveDrawer({ id, onClose }: { id: string | null; onClose: () =>
           </dl>
           <AttachmentList files={r.attachments} />
           <ApprovalPanel docType="leave_request" docId={r.id} alsoInvalidate={[["team", companyId]]} />
+          <HistoryPanel recordId={r.id} />
         </div>
       )}
     </Drawer>

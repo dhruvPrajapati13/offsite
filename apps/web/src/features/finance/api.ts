@@ -3,10 +3,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccountType, BillPaymentStatus, PartyStatus, PartyType, PaymentRequestStatus, StaffPaymentType, TransactionKind } from "@offsite/shared";
 import { api } from "@/lib/api";
+import { usePaged } from "@/lib/use-paged";
 import { useCompanyId, usePermission } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
 
 export interface AccountRow {
+  version: number;
   id: string;
   name: string;
   type: AccountType;
@@ -266,12 +268,10 @@ export function usePaymentRequests(filters: { status?: string; projectId?: strin
   const q = new URLSearchParams();
   if (filters.status) q.set("status", filters.status);
   if (filters.projectId) q.set("projectId", filters.projectId);
-  return useQuery({
+  return usePaged({
     queryKey: ["finance", companyId, "payment-requests", filters],
-    queryFn: () =>
-      api<{ items: PaymentRequestRow[]; totals: { pending: number; toPay: number; paid: number }; ownOnly: boolean }>(
-        `${base(companyId)}/payment-requests?${q}`,
-      ),
+    path: `${base(companyId)}/payment-requests?${q}`,
+    rows: (page: { items: PaymentRequestRow[]; totals: { pending: number; toPay: number; paid: number }; ownOnly: boolean }) => page.items,
   });
 }
 

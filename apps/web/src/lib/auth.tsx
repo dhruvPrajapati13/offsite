@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthResponse, LoginInput, MeResponse, RegisterInput } from "@offsite/shared";
 import { api, refreshSession, setAccessToken, setSessionLostHandler } from "./api";
 
@@ -17,6 +17,8 @@ interface AuthContextValue {
   reloadMe(): Promise<Me | null>;
   /** Signs every other device out; this one carries on with a new session. */
   changePassword(input: { currentPassword: string; newPassword: string }): Promise<Me>;
+  /** With the token from a mailed link; signs in. */
+  resetPassword(input: { token: string; newPassword: string }): Promise<Me>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -69,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login: async (input) => accept(await api<AuthResponse>("/auth/login", { method: "POST", body: input })),
       register: async (input) => accept(await api<AuthResponse>("/auth/register", { method: "POST", body: input })),
       changePassword: async (input) => accept(await api<AuthResponse>("/auth/change-password", { method: "POST", body: input })),
+      resetPassword: async (input) => accept(await api<AuthResponse>("/auth/reset-password", { method: "POST", body: input })),
       logout: async () => {
         await api("/auth/logout", { method: "POST" }).catch(() => undefined);
         clear();
@@ -84,4 +87,9 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
+}
+
+/** Whether this server sends mail: decides between mailed links and temporary passwords. */
+export function useAuthOptions() {
+  return useQuery({ queryKey: ["auth-options"], queryFn: () => api<{ email: boolean }>("/auth/options"), staleTime: Infinity });
 }

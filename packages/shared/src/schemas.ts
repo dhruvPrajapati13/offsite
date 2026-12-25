@@ -29,6 +29,13 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
 });
 
+export const forgotPasswordSchema = z.object({ email: z.email('Enter a valid email').trim().toLowerCase() });
+/** `token` is from the link in the mail; it works once. */
+export const resetPasswordSchema = z.object({
+  token: z.string().min(20).max(200),
+  newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+});
+
 export const createCompanySchema = z.object({ name: trimmed(150).min(2) });
 
 // ---------- Company settings ----------

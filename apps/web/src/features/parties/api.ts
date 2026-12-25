@@ -31,6 +31,7 @@ export interface Party {
 
 /** One party with everything the edit form needs. Lists leave the identity numbers out. */
 export interface PartyDetail extends Party {
+  version: number;
   departmentId: string | null;
   joiningDate: string | null;
   aadhaar: string | null;

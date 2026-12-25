@@ -13,7 +13,7 @@ export class LoginLimiter {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Counts an attempt before the password is checked, so guesses sent together are all counted. */
-  async attempt(key: string) {
+  async attempt(key: string, what = 'wrong passwords') {
     const cutoff = this.cutoff().toISOString();
     const now = new Date().toISOString();
     const [row] = await this.prisma.$queryRaw<{ failures: number }[]>`
@@ -23,7 +23,7 @@ export class LoginLimiter {
         "windowStart" = CASE WHEN "LoginAttempt"."windowStart" < ${cutoff}::timestamp THEN ${now}::timestamp ELSE "LoginAttempt"."windowStart" END
       RETURNING "failures"`;
     if (row.failures > MAX_FAILURES) {
-      throw new HttpException(`Too many wrong passwords. Try again in ${WINDOW_MINUTES} minutes.`, HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException(`Too many ${what}. Try again in ${WINDOW_MINUTES} minutes.`, HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 

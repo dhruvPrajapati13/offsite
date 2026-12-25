@@ -8,6 +8,7 @@ import type { FileDto } from "@/features/site/attachments";
 export type TaskStatus = "completed" | "in_progress" | "delayed" | "not_started";
 
 export interface Task {
+  version: number;
   id: string;
   parentId: string | null;
   name: string;

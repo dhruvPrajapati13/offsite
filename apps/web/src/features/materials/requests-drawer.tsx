@@ -47,7 +47,7 @@ export function RequestsDrawer({
   const categories = useMaterialCategories();
   const materials = useProjectMaterials(projectId);
   const list = useMaterialRequests(projectId, { tab, number: number.trim() || undefined, materialId: materialId || undefined, categoryId: categoryId || undefined }, open);
-  const rows = list.data ?? [];
+  const rows = list.rows;
 
   const toggle = (id: string) =>
     setSelected((s) => {

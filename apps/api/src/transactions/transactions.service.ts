@@ -15,6 +15,7 @@ import {
 import type { z } from 'zod';
 import type { transactionSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
@@ -71,7 +72,7 @@ export class TransactionsService implements OnModuleInit {
         await lockTransactions(tx, [docId]);
       },
       onDecided: async ({ docId, status }, tx) => {
-        const t = await tx.transaction.update({ where: { id: docId }, data: { approvalStatus: status }, select: { type: true } });
+        const t = await tx.transaction.update({ where: { id: docId }, data: { approvalStatus: status, version: { increment: 1 } }, select: { type: true } });
         if (status === 'rejected') await this.releaseRejected(tx, docId, t.type);
       },
     });
@@ -104,6 +105,7 @@ export class TransactionsService implements OnModuleInit {
   toDto(t: TransactionRow, names: Map<string, string>) {
     return {
       id: t.id,
+      version: t.version,
       type: t.type,
       /** Payments in and out: the payment number. */
       number: t.number,
@@ -336,6 +338,7 @@ export class TransactionsService implements OnModuleInit {
       const renumber = NUMBERED_TYPES.includes(body.type) && (!existing.number || (!!body.number && body.number !== existing.number));
       const number = renumber ? { number: await claimPaymentNumber(tx, member.companyId, body.number, transactionId) } : {};
       await lockTransactions(tx, [transactionId, ...body.settlements.map((x) => x.billId)]);
+      await claimVersion(tx, 'transaction', transactionId);
       await this.assertEditable(tx, transactionId, body, totals.total);
       await tx.transactionItem.deleteMany({ where: { transactionId } });
       await tx.transaction.update({ where: { id: transactionId }, data: { ...this.fields(body, totals), ...number, items: { create: this.items(body, totals) } } });

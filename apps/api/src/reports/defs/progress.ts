@@ -1,14 +1,9 @@
 /** Progress, task and to-do reports (project "view"). */
 import { daysBetween, round2 } from '@offsite/shared';
+import { todayDate } from '../../common/today.js';
 import { iso, type ReportContext, type ReportDef } from '../registry.js';
 
 const PROJECT = [{ module: 'project' as const, action: 'view' as const }];
-
-/** Today as a date-only value (UTC midnight of the local date), like the task module. */
-function today() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-}
 
 async function userNames(ctx: ReportContext, ids: (string | null)[]) {
   const unique = [...new Set(ids.filter(Boolean))] as string[];
@@ -83,7 +78,7 @@ async function taskViews(ctx: ReportContext) {
   const children = new Map<string, TaskRow[]>();
   for (const r of rows) if (r.parentId) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r]);
   const names = await memberNames(ctx, rows.map((r) => r.assigneeId));
-  const now = today();
+  const now = todayDate();
   const view = (t: TaskRow) => {
     const kids = children.get(t.id) ?? [];
     const isGroup = kids.length > 0;

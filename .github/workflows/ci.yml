@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Throwaway values for the test databases below.
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/offsite_dev?schema=public
+  DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/offsite_test?schema=public
+  JWT_ACCESS_SECRET: ci-access-secret
+  JWT_REFRESH_SECRET: ci-refresh-secret
+
+jobs:
+  check:
+    name: Types, lint, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter api run db:generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm --filter api run test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level high
+
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @offsite/shared run build
+      - run: pnpm --filter api run db:generate
+      - run: pnpm --filter api run test:e2e:parallel
+        env:
+          E2E_JOBS: 3

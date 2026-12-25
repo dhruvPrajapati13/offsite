@@ -287,6 +287,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
       const body = { ...values, date: form.getValues("date"), settlements, attachmentIds: files.map((f) => f.id) };
       const saved = await api<TransactionDetail>(editing ? `${base}/${transaction!.id}` : base, {
         method: editing ? "PATCH" : "POST",
+        version: editing ? transaction!.version : undefined,
         body,
       });
       await invalidate();

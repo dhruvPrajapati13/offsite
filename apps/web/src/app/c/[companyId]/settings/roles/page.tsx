@@ -50,7 +50,7 @@ export default function RolesPage() {
   async function save() {
     setSaving(true);
     try {
-      await api(`/companies/${companyId}/roles/${selected!.id}`, { method: "PATCH", body: { name: selected!.name, permissions: normalise(draft) } });
+      await api(`/companies/${companyId}/roles/${selected!.id}`, { method: "PATCH", version: selected!.version, body: { name: selected!.name, permissions: normalise(draft) } });
       await qc.invalidateQueries({ queryKey: ["roles", companyId] });
       await reloadMe();
       toast.success(`${selected!.name} permissions saved`);

@@ -6,12 +6,6 @@ import type { Prisma } from '../generated/prisma/client.js';
 
 type Db = Pick<PrismaService, 'holiday' | 'company'> | Prisma.TransactionClient;
 
-/** Today's date ("YYYY-MM-DD") in the server's local time, like the rest of the app. */
-export function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 /** Holidays (by date, with names) and weekly off days for a date range. */
 export async function loadCalendar(db: Db, companyId: string, from: string, to: string): Promise<DayStatusCalendar & { holidays: Map<string, string> }> {
   const [holidays, company] = await Promise.all([

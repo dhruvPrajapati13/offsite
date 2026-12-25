@@ -14,6 +14,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { createCompanySchema, updateCompanySchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
+import { OwnTransactions } from '../common/unit-of-work.interceptor.js';
 import { AuditService } from '../common/audit.service.js';
 import {
   CurrentMember,
@@ -53,6 +55,7 @@ export class CompaniesController {
     });
     return {
       id: c.id,
+      version: c.version,
       name: c.name,
       phone: c.phone,
       email: c.email,
@@ -73,6 +76,7 @@ export class CompaniesController {
     @CurrentMember() member: MemberContext,
     @Body({ schema: updateCompanySchema }) body: z.output<typeof updateCompanySchema>,
   ) {
+    await claimVersion(this.prisma, 'company', member.companyId);
     await this.prisma.company.update({ where: { id: member.companyId }, data: body });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'company', entityId: member.companyId, action: 'update', changes: body });
     return this.get(member);
@@ -80,6 +84,7 @@ export class CompaniesController {
 
   @Post(':companyId/assets/:kind')
   @RequirePermission('settings', 'edit')
+  @OwnTransactions()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
   async uploadAsset(
     @CurrentMember() member: MemberContext,

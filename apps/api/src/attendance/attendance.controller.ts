@@ -2,20 +2,17 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundE
 import { z } from 'zod';
 import { attendanceMarkSchema, attendanceRangeSchema, projectWorkersSchema, round2, wageFor, workerSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { lockLabour } from '../common/locks.js';
+import { todayDate } from '../common/today.js';
 import { getAccessibleProject } from '../common/project-access.js';
 
 const uuid = { schema: z.uuid() };
 const dateQuery = z.object({ date: z.iso.date('Pick a date') });
 const searchQuery = z.object({ search: z.string().trim().max(100).optional() });
-
-function todayUtc() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-}
 
 /**
  * Labour attendance. Workers are company-wide (usually supplied by a labour contractor party) and are
@@ -69,6 +66,7 @@ export class AttendanceController {
     const { projectId: _ignored, ...data } = body;
     await this.findWorker(member, workerId);
     await this.assertContractor(member, data.partyId);
+    await claimVersion(this.prisma, 'worker', workerId);
     const worker = await this.prisma.worker.update({
       where: { id: workerId },
       data,
@@ -196,7 +194,7 @@ export class AttendanceController {
     @Body({ schema: attendanceMarkSchema }) body: z.output<typeof attendanceMarkSchema>,
   ) {
     await getAccessibleProject(this.prisma, member, projectId);
-    if (body.date > todayUtc()) throw new BadRequestException('Attendance can’t be marked for a future date');
+    if (body.date > todayDate()) throw new BadRequestException('Attendance can’t be marked for a future date');
     const ids = [...new Set(body.entries.map((e) => e.workerId))];
     if (ids.length !== body.entries.length) throw new BadRequestException('Each worker can appear once');
     const workers = await this.prisma.worker.findMany({
@@ -301,6 +299,7 @@ export class AttendanceController {
 
   private workerDto(w: {
     id: string;
+    version: number;
     name: string;
     phone: string | null;
     trade: string | null;
@@ -310,6 +309,7 @@ export class AttendanceController {
   }) {
     return {
       id: w.id,
+      version: w.version,
       name: w.name,
       phone: w.phone,
       trade: w.trade,

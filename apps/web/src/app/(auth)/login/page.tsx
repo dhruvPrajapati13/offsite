@@ -8,13 +8,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema } from "@offsite/shared";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useAuthOptions } from "@/lib/auth";
 import { handleFormError } from "@/lib/forms";
 import { ArrowRight, LockKeyhole, Mail } from "lucide-react";
 import { AuthInput } from "../auth-input";
 
 export default function LoginPage() {
   const { login, status, me } = useAuth();
+  const options = useAuthOptions();
   const router = useRouter();
   const form = useForm({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
   const { errors, isSubmitting } = form.formState;
@@ -42,6 +43,13 @@ export default function LoginPage() {
         <Field label="Password" error={errors.password?.message}>
           {(p) => <AuthInput {...p} icon={LockKeyhole} type="password" placeholder="Enter your password" autoComplete="current-password" {...form.register("password")} />}
         </Field>
+        {options.data?.email && (
+          <p className="-mt-2 text-right text-sm">
+            <Link href="/forgot-password" className="font-medium text-brand-700 hover:underline">
+              Forgot password?
+            </Link>
+          </p>
+        )}
         <Button type="submit" className="mt-2 h-12 w-full justify-center rounded-[10px] text-[15px] font-semibold" loading={isSubmitting}>
           Sign in {!isSubmitting && <ArrowRight className="size-[18px]" aria-hidden />}
         </Button>

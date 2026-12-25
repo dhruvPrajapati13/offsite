@@ -8,5 +8,9 @@ export function handleFormError<T extends FieldValues>(err: unknown, setError?: 
     for (const fe of err.fieldErrors) setError(fe.path as Path<T>, { message: fe.message });
     return;
   }
+  if (err instanceof ApiError && err.code === "STALE") {
+    toast.error(err.message, { duration: 15_000, action: { label: "Reload", onClick: () => window.location.reload() } });
+    return;
+  }
   toast.error(err instanceof Error ? err.message : "Something went wrong");
 }

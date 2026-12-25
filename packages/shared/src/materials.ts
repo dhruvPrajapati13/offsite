@@ -278,6 +278,7 @@ export function computeMaterialBill(b: {
 
 // ---------- Views returned by the API ----------
 export interface MaterialView {
+  version: number;
   id: string;
   name: string;
   unit: string;

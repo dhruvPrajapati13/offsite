@@ -63,6 +63,7 @@ export function WorkerForm({
     try {
       const saved = await api<Worker>(worker ? `/companies/${companyId}/workers/${worker.id}` : `/companies/${companyId}/workers`, {
         method: worker ? "PATCH" : "POST",
+        version: worker?.version,
         body: values,
       });
       await invalidate();

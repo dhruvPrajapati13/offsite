@@ -11,7 +11,7 @@ import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
-import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
 import { ApprovalBadge } from "@/features/approvals/components";
 import { useProjectOptions } from "@/features/finance/api";
 import {
@@ -162,7 +162,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       {data?.summary && (
         <p className="-mt-2 text-xs text-muted">
           Totals count approved entries only.
-          {data.items.some((t) => t.myType) && " They are the company’s totals: money given to you shows as Payment in below, and counts there as Money out."}
+          {list.rows.some((t) => t.myType) && " They are the company’s totals: money given to you shows as Payment in below, and counts there as Money out."}
         </p>
       )}
 
@@ -171,7 +171,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
           <Spinner label="Loading transactions" />
         ) : list.error ? (
           <ErrorState error={list.error} onRetry={() => list.refetch()} />
-        ) : !data?.items.length ? (
+        ) : !list.rows.length ? (
           <EmptyState icon={<ReceiptIndianRupee className="h-5 w-5" />} title={filtered ? "No transactions match these filters" : "No transactions yet"}>
             {filtered
               ? "Try different filters."
@@ -197,7 +197,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((t) => (
+                {list.rows.map((t) => (
                   <tr
                     key={t.id}
                     tabIndex={0}
@@ -274,7 +274,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                 ))}
               </tbody>
             </table>
-            {data.truncated && <p className="border-t border-line px-4 py-2 text-xs text-muted">Showing the latest 1,000 entries. Narrow the filters to see older ones.</p>}
+            <LoadMore list={list} />
           </div>
         )}
       </Card>

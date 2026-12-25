@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { ArrowUpRight, Building2, ListChecks, Ruler, ShieldCheck, Users } from "lucide-react";
+import { ArrowUpRight, Building2, History, ListChecks, Ruler, ShieldCheck, Users } from "lucide-react";
 import { useCompany, usePermission } from "@/lib/company";
 import { SectionLinks } from "@/components/layout/section-links";
 import { PageHeader } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 
-const SECTIONS = [
+const SECTIONS: { slug: string; label: string; icon: typeof Users; adminOnly?: boolean }[] = [
   { slug: "company", label: "Company", icon: Building2 },
   { slug: "team", label: "Team & access", icon: Users },
   { slug: "roles", label: "Roles & permissions", icon: ShieldCheck },
   { slug: "masters", label: "Cost codes & units", icon: Ruler },
   { slug: "approvals", label: "Multi-level approval", icon: ListChecks },
+  { slug: "activity", label: "Activity log", icon: History, adminOnly: true },
 ];
 /** Set up inside their own sections, linked here so they're easy to find. */
 function RelatedSettings({ companyId }: { companyId: string }) {
@@ -42,15 +43,17 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   const { companyId } = useParams<{ companyId: string }>();
   const pathname = usePathname();
   const base = `/c/${companyId}/settings`;
+  const isAdmin = useCompany()?.role.isAdmin;
+  const sections = SECTIONS.filter((s) => !s.adminOnly || isAdmin);
   return (
     <RequirePermission module="settings">
       <PageHeader title="Settings" description="Company profile, people, roles and master lists" />
       <div className="xl:hidden">
-        <SectionLinks title="Settings" base={base} sections={SECTIONS} />
+        <SectionLinks title="Settings" base={base} sections={sections} />
       </div>
       <div className="flex items-start gap-6">
         <nav className="hidden w-60 shrink-0 rounded-2xl border border-line bg-white p-2 shadow-sm xl:block" aria-label="Settings sections">
-          {SECTIONS.map(({ slug, label, icon: Icon }) => {
+          {sections.map(({ slug, label, icon: Icon }) => {
             const href = `${base}/${slug}`;
             return (
               <Link

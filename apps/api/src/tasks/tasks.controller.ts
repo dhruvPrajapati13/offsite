@@ -2,7 +2,9 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { z } from 'zod';
 import { daysBetween, round2, taskProgressSchema, taskSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
+import { todayDate } from '../common/today.js';
 import { isoDate, num } from '../common/assert.js';
 import { memberNames, userNames } from '../common/names.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
@@ -17,12 +19,6 @@ type TaskRow = Prisma.TaskGetPayload<object>;
 type TaskBody = z.output<typeof taskSchema>;
 
 const fieldError = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
-
-/** Today as a date-only value (UTC midnight), to compare with @db.Date columns. */
-function today() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-}
 
 const duration = (t: { startDate: Date; endDate: Date }) => Math.max(1, daysBetween(t.startDate, t.endDate) + 1);
 const fraction = (t: TaskRow) => Math.min(1, Number(t.doneQty) / Math.max(Number(t.plannedQty), 1e-9));
@@ -72,7 +68,7 @@ export class TasksController {
     const byId = new Map(rows.map((r) => [r.id, r]));
     const children = new Map<string, TaskRow[]>();
     for (const r of rows) if (r.parentId) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r]);
-    const now = today();
+    const now = todayDate();
 
     const view = (t: TaskRow) => {
       const kids = children.get(t.id) ?? [];
@@ -87,6 +83,7 @@ export class TasksController {
       const dep = t.dependsOnId ? byId.get(t.dependsOnId) : undefined;
       return {
         id: t.id,
+        version: t.version,
         parentId: t.parentId,
         name: t.name,
         isGroup,
@@ -150,6 +147,7 @@ export class TasksController {
     await getAccessibleProject(this.prisma, member, projectId);
     const before = await this.find(member, projectId, taskId);
     await this.validate(member, projectId, body, taskId);
+    await claimVersion(this.prisma, 'task', taskId);
     await this.prisma.task.update({ where: { id: taskId }, data: body });
     if (before.assigneeId !== body.assigneeId) await this.notifyAssignee(member, projectId, body.name, body.assigneeId);
     await recomputeProjectProgress(this.prisma, projectId);
@@ -207,7 +205,7 @@ export class TasksController {
     if (await this.prisma.task.count({ where: { parentId: taskId, deletedAt: null } })) {
       throw new BadRequestException('Record progress on the sub-tasks of a group');
     }
-    if (body.date > today()) throw fieldError('date', 'Progress can’t be recorded for a future date');
+    if (body.date > todayDate()) throw fieldError('date', 'Progress can’t be recorded for a future date');
     await this.prisma.$transaction(async (tx) => {
       const entry = await tx.taskProgress.create({
         data: { taskId, date: body.date, quantity: body.quantity, note: body.note, createdById: member.userId },

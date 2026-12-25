@@ -1,14 +1,18 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { approvalDecisionSchema, approvalListQuerySchema, approvalRuleSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
+import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { num } from '../common/assert.js';
 import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ApprovalsService } from './approvals.service.js';
 
 const uuid = { schema: z.uuid() };
+const listQuerySchema = approvalListQuerySchema.extend(pageQuery.shape);
 type RuleBody = z.output<typeof approvalRuleSchema>;
 
 @Controller('companies/:companyId')
@@ -24,16 +28,24 @@ export class ApprovalsController {
   /** inbox: waiting for me · mine: raised by me · all: every request. */
   @Get('approvals')
   @RequireAdmin()
-  async list(@CurrentMember() member: MemberContext, @Query({ schema: approvalListQuerySchema }) q: z.output<typeof approvalListQuerySchema>) {
+  async list(@CurrentMember() member: MemberContext, @Query({ schema: listQuerySchema }) q: z.output<typeof listQuerySchema>, @Res({ passthrough: true }) res: Response) {
     const where: Prisma.ApprovalRequestWhereInput = {
       companyId: member.companyId,
       ...(q.docType ? { docType: q.docType } : {}),
       ...(q.view === 'mine' ? { requestedById: member.id } : {}),
       ...(q.view === 'inbox' ? { status: 'pending' } : q.status ? { status: q.status } : {}),
     };
-    const rows = await this.prisma.approvalRequest.findMany({ where, include: { actions: { orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'desc' }, take: 300 });
-    const views = await this.approvals.toViews(rows, member);
-    return q.view === 'inbox' ? views.filter((v) => v.canAct) : views;
+    const include = { actions: { orderBy: { createdAt: 'asc' } } } as const;
+    const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] as const satisfies Prisma.ApprovalRequestOrderByWithRelationInput[];
+    if (q.view === 'inbox') {
+      // Whose turn it is comes from the levels, so it is worked out over everything pending and paged after.
+      const pending = await this.prisma.approvalRequest.findMany({ where, include, orderBy: [...orderBy] });
+      const mine = (await this.approvals.toViews(pending, member)).filter((v) => v.canAct);
+      const start = q.cursor ? mine.findIndex((v) => v.id === q.cursor) + 1 : 0;
+      return nextCursor(res, mine.slice(start, start + q.limit + 1), q);
+    }
+    const rows = await this.prisma.approvalRequest.findMany({ where, include, orderBy: [...orderBy], ...page(q) });
+    return this.approvals.toViews(nextCursor(res, rows, q), member);
   }
 
   @Get('approvals/count')
@@ -90,6 +102,7 @@ export class ApprovalsController {
     const memberName = new Map(members.map((m) => [m.id, m.user.name]));
     return rules.map((r) => ({
       id: r.id,
+      version: r.version,
       docType: r.docType,
       name: r.name,
       minAmount: num(r.minAmount),
@@ -120,6 +133,7 @@ export class ApprovalsController {
   async updateRule(@CurrentMember() member: MemberContext, @Param('ruleId', uuid) ruleId: string, @Body({ schema: approvalRuleSchema }) body: RuleBody) {
     await this.findRule(member, ruleId);
     await this.assertApprovers(member, body);
+    await claimVersion(this.prisma, 'approvalRule', ruleId);
     await this.prisma.$transaction([
       this.prisma.approvalLevel.deleteMany({ where: { ruleId } }),
       this.prisma.approvalRule.update({ where: { id: ruleId }, data: { ...this.ruleData(member, body), levels: { create: this.levels(body) } } }),

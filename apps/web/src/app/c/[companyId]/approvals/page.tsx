@@ -8,7 +8,7 @@ import { RequireAdmin } from "@/components/common/guard";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
-import { Badge, Card, EmptyState, ErrorState, PageHeader, Spinner, segItem, segTrack } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, LoadMore, PageHeader, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { ApprovalBadge, ApprovalSteps, DecisionBox } from "@/features/approvals/components";
 import { useApprovals } from "@/features/approvals/api";
 
@@ -66,7 +66,7 @@ function ApprovalsInbox() {
         <Spinner label="Loading approvals" />
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : !list.data?.length ? (
+      ) : !list.rows.length ? (
         <Card>
           <EmptyState icon={view === "inbox" ? <Inbox className="h-5 w-5" /> : <Stamp className="h-5 w-5" />} title={view === "inbox" ? "Nothing waiting for you" : "No requests"}>
             {view === "inbox"
@@ -76,11 +76,12 @@ function ApprovalsInbox() {
         </Card>
       ) : (
         <ul className="space-y-3">
-          {list.data.map((r) => (
+          {list.rows.map((r) => (
             <RequestCard key={r.id} request={r} defaultOpen={view === "inbox"} />
           ))}
         </ul>
       )}
+      <LoadMore list={list} />
     </div>
   );
 }

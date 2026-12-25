@@ -6,6 +6,7 @@ dist-e2e
 .env
 *.tsbuildinfo
 apps/api/uploads
+apps/api/var
 apps/api/src/generated
 test-results
 playwright-report

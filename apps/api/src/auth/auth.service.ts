@@ -4,9 +4,11 @@ import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 import type { MeResponse, PermissionMatrix } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { config } from '../config.js';
 import { createCompanyWithOwner } from '../companies/company-setup.js';
 import { FilesService } from '../files/files.service.js';
+import { MailService } from '../mail/mail.service.js';
 import { LoginLimiter } from './login-limiter.service.js';
 
 export interface Session {
@@ -15,6 +17,9 @@ export interface Session {
   refreshExpiresAt: Date;
   me: MeResponse & { mustChangePassword: boolean };
 }
+
+const RESET_HOURS = 2;
+export const INVITE_DAYS = 7;
 
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
@@ -25,6 +30,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly files: FilesService,
     private readonly limiter: LoginLimiter,
+    private readonly mail: MailService,
   ) {}
 
   hashPassword(password: string) {
@@ -100,11 +106,7 @@ export class AuthService {
     }
     await this.limiter.succeeded(key);
     const passwordHash = await this.hashPassword(newPassword);
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } } }),
-      // Deleted rather than revoked: another device still sending its old one is signed out, not treated as theft.
-      this.prisma.refreshToken.deleteMany({ where: { userId } }),
-    ]);
+    await this.prisma.$transaction((tx) => this.setPassword(tx, userId, passwordHash, false));
     return this.issueSession(userId);
   }
 
@@ -137,6 +139,54 @@ export class AuthService {
         },
       })),
     };
+  }
+
+  /**
+   * A link that sets a password, once. Only its hash is kept, and the token is after the # so it stays out of
+   * server logs. An earlier link stops working.
+   */
+  async passwordLink(userId: string, hours: number) {
+    const token = randomBytes(32).toString('base64url');
+    await this.prisma.passwordReset.deleteMany({ where: { OR: [{ userId }, { expiresAt: { lt: new Date() } }] } });
+    await this.prisma.passwordReset.create({ data: { userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + hours * 3_600_000) } });
+    return `${config.webOrigin}/reset-password#${token}`;
+  }
+
+  /** Mails a reset link if the account exists. Says the same either way, so it can't be used to find accounts. */
+  async forgotPassword(email: string) {
+    if (!this.mail.enabled) throw new BadRequestException('Email is not set up here. Ask an Admin of your company for a new password.');
+    await this.limiter.attempt(`reset:${email}`, 'reset requests');
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) return;
+    this.mail.sendAfterCommit({
+      to: { name: user.name, address: user.email },
+      subject: 'Reset your Offsite password',
+      lines: [`Use this link to choose a new password. It works once, for ${RESET_HOURS} hours.`, 'If you didn’t ask for this, ignore this mail: your password stays the same.'],
+      action: { url: await this.passwordLink(user.id, RESET_HOURS), label: 'Choose a new password' },
+    });
+  }
+
+  /** Sets a password from a mailed link, ends every other session and signs this device in. */
+  async resetPassword(token: string, newPassword: string) {
+    const expired = () => new BadRequestException({ message: 'This link has expired or was already used. Ask for a new one.', code: 'LINK_EXPIRED' });
+    const row = await this.prisma.passwordReset.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: { select: { email: true } } } });
+    if (!row || row.expiresAt < new Date()) throw expired();
+    const passwordHash = await this.hashPassword(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      // Two uses at once: only one gets to delete it.
+      if (!(await tx.passwordReset.deleteMany({ where: { id: row.id } })).count) throw expired();
+      await this.setPassword(tx, row.userId, passwordHash, false);
+    });
+    await this.limiter.succeeded(row.user.email);
+    return this.issueSession(row.userId);
+  }
+
+  /** Changes the password and signs the person out everywhere. */
+  async setPassword(tx: Prisma.TransactionClient | PrismaService, userId: string, passwordHash: string, temporary: boolean) {
+    await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: temporary, sessionVersion: { increment: 1 } } });
+    // Deleted rather than revoked: another device still sending its old one is signed out, not treated as theft.
+    await tx.refreshToken.deleteMany({ where: { userId } });
+    await tx.passwordReset.deleteMany({ where: { userId } });
   }
 
   private async issueSession(userId: string): Promise<Session> {

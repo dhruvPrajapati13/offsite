@@ -1,12 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { markOrderedSchema, materialRequestSchema, requestDecisionSchema, requestListQuerySchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { pageQuery } from '../common/paging.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { MaterialRequestsService } from './requests.service.js';
 
 const uuid = { schema: z.uuid() };
+const listQuerySchema = requestListQuerySchema.extend(pageQuery.shape);
 
 /** Material requests on a project: raise, list by tab, approve/reject, mark ordered. */
 @Controller('companies/:companyId/projects/:projectId/material-requests')
@@ -18,9 +21,9 @@ export class MaterialRequestsController {
 
   @Get()
   @RequirePermission('project', 'view')
-  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: requestListQuerySchema }) q: z.output<typeof requestListQuerySchema>) {
+  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: listQuerySchema }) q: z.output<typeof listQuerySchema>, @Res({ passthrough: true }) res: Response) {
     await getAccessibleProject(this.prisma, member, projectId);
-    return this.requests.list(member, projectId, q);
+    return this.requests.list(member, projectId, q, res);
   }
 
   @Post()

@@ -21,6 +21,7 @@ import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/compone
 import { useMembers, useRoles } from "@/features/settings/api";
 
 interface Rule {
+  version: number;
   id: string;
   docType: ApprovalDocType;
   name: string;
@@ -199,6 +200,7 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
     try {
       await api(rule ? `/companies/${companyId}/approval-rules/${rule.id}` : `/companies/${companyId}/approval-rules`, {
         method: rule ? "PATCH" : "POST",
+        version: rule?.version,
         body,
       });
       toast.success(rule ? "Rule updated" : "Rule added");

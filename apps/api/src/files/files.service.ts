@@ -59,7 +59,7 @@ export class FilesService {
     }
     const id = randomUUID();
     const storageKey = `${params.companyId}/${id}${ext}`;
-    await this.storage.put(storageKey, file.buffer);
+    await this.storage.put(storageKey, file.buffer, file.mimetype || undefined);
     const row = await this.prisma.fileObject.create({
       data: {
         id,
@@ -80,7 +80,7 @@ export class FilesService {
   async openForDownload(fileId: string) {
     const row = await this.prisma.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
     if (!row) throw new NotFoundException('File not found');
-    return { row, stream: this.storage.read(row.storageKey) };
+    return { row, stream: await this.storage.read(row.storageKey) };
   }
 
   toDto(f: { id: string; originalName: string; mimeType: string; sizeBytes: number; createdAt: Date; folderId: string | null; createdById: string | null }) {

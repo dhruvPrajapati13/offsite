@@ -66,7 +66,7 @@ function ProfileForm({ profile }: { profile: CompanyProfile }) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const updated = await api<CompanyProfile>(`/companies/${companyId}`, { method: "PATCH", body: values });
+      const updated = await api<CompanyProfile>(`/companies/${companyId}`, { method: "PATCH", version: profile.version, body: values });
       qc.setQueryData(["company", companyId], updated);
       await reloadMe();
       toast.success("Company details saved");

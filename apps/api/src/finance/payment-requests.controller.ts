@@ -11,13 +11,16 @@ import {
   Param,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { markPaidSchema, paymentRequestQuerySchema, paymentRequestSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
 import { formatInr } from '../common/money.js';
+import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { memberNames } from '../common/names.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -28,6 +31,7 @@ import { TransactionsService, type TransactionBody } from '../transactions/trans
 import type { Prisma } from '../generated/prisma/client.js';
 
 const uuid = { schema: z.uuid() };
+const listQuerySchema = paymentRequestQuerySchema.extend(pageQuery.shape);
 const INCLUDE = { project: { select: { id: true, name: true } }, party: { select: { id: true, name: true, type: true, role: { select: { name: true } } } } } as const;
 type Row = Prisma.PaymentRequestGetPayload<{ include: typeof INCLUDE }>;
 
@@ -96,21 +100,21 @@ export class PaymentRequestsController implements OnModuleInit {
   }
 
   @Get()
-  async list(@CurrentMember() member: MemberContext, @Query({ schema: paymentRequestQuerySchema }) q: z.output<typeof paymentRequestQuerySchema>) {
-    const rows = await this.prisma.paymentRequest.findMany({
-      where: {
-        AND: [
-          this.scope(member),
-          q.status ? { status: q.status } : {},
-          q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
-        ],
-      },
-      include: INCLUDE,
-      orderBy: { createdAt: 'desc' },
-      take: 500,
-    });
-    const items = await this.toDtos(rows);
-    const sum = (s: string) => items.filter((i) => i.status === s).reduce((t, i) => t + i.amount, 0);
+  async list(@CurrentMember() member: MemberContext, @Query({ schema: listQuerySchema }) q: z.output<typeof listQuerySchema>, @Res({ passthrough: true }) res: Response) {
+    const where: Prisma.PaymentRequestWhereInput = {
+      AND: [
+        this.scope(member),
+        q.status ? { status: q.status } : {},
+        q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
+      ],
+    };
+    const [rows, sums] = await Promise.all([
+      this.prisma.paymentRequest.findMany({ where, include: INCLUDE, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...page(q) }),
+      this.prisma.paymentRequest.groupBy({ by: ['status'], where, _sum: { amount: true } }),
+    ]);
+    const items = await this.toDtos(nextCursor(res, rows, q));
+    // Over everything that matches, not just this page.
+    const sum = (s: string) => Number(sums.find((x) => x.status === s)?._sum.amount ?? 0);
     return {
       items,
       totals: { pending: sum('pending'), toPay: sum('approved'), paid: sum('paid') },

@@ -29,6 +29,7 @@ import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
 import { OTHER_PARTY, pickable, useParties } from "@/features/parties/api";
 import { ApprovalPanel } from "@/features/approvals/components";
+import { HistoryPanel } from "@/features/audit/history";
 import { AttachmentList, AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { useAccountOptions, useInvalidateFinance, usePaymentRequest, useProjectOptions } from "./api";
 
@@ -265,6 +266,7 @@ export function PaymentRequestDrawer({ requestId, onClose }: { requestId: string
             )}
             {paying && r.status === "approved" && <PayForm requestId={r.id} amount={r.amount} onDone={() => setPaying(false)} />}
             <ApprovalPanel docType="payment_request" docId={r.id} alsoInvalidate={[["finance", companyId]]} />
+            <HistoryPanel recordId={r.id} />
           </div>
         )}
       </Drawer>

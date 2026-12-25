@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Badge, Card, ErrorState, Spinner } from "@/components/ui/misc";
+import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalPanel } from "@/features/approvals/components";
 import { localIso, RUN_STATUS, useInvalidatePayroll, usePayrollAccounts, useRun, type PayrollItem, type PayrollRunDetail } from "@/features/payroll/api";
 
@@ -164,6 +165,7 @@ export default function PayrollRunPage() {
         {/* Below the table, so every pay column fits on a laptop screen. */}
         <div className="grid gap-4 lg:grid-cols-2">
           <ApprovalPanel docType="payroll_run" docId={r.id} alsoInvalidate={[["payroll", companyId]]} />
+          <HistoryPanel recordId={r.id} />
           <Card className="p-4 text-sm">
             <h3 className="font-semibold">How pay is worked out</h3>
             <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-muted">

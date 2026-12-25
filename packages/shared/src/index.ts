@@ -9,3 +9,5 @@ export * from './payroll.js';
 export * from './reports.js';
 export * from './dashboard.js';
 export * from './materials.js';
+export * from './dates.js';
+export * from './audit.js';

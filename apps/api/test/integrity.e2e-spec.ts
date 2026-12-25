@@ -133,7 +133,7 @@ describe('Record integrity (e2e)', () => {
     it('refuses to cut a bill below what is paid, or move it to another party', async () => {
       const b = await w.made(`${w.p}/transactions`, purchase(1000));
       await pay(1000, b.id).expect(201);
-      const edit = (body: object) => w.admin.patch(`${w.p}/transactions/${b.id}`, { ...body, version: b.version });
+      const edit = (body: object) => w.admin.patch(`${w.p}/transactions/${b.id}`, { ...body });
       const cut = await edit(purchase(400));
       expect(cut.status).toBe(400);
       expect(cut.body.message).toMatch(/already (paid|settled)/i);
@@ -145,7 +145,7 @@ describe('Record integrity (e2e)', () => {
     it('never settles more than the bill when an edit and a payment arrive together', async () => {
       for (let i = 0; i < 4; i++) {
         const b = await w.made(`${w.p}/transactions`, purchase(1000));
-        await Promise.all([pay(1000, b.id), w.admin.patch(`${w.p}/transactions/${b.id}`, { ...purchase(400), version: b.version })]);
+        await Promise.all([pay(1000, b.id), w.admin.patch(`${w.p}/transactions/${b.id}`, { ...purchase(400) })]);
         const now = (await w.admin.get(`${w.p}/transactions/${b.id}`).expect(200)).body;
         expect(now.billPayment.settled).toBeLessThanOrEqual(now.total);
       }

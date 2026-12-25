@@ -29,7 +29,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { num } from '../common/assert.js';
 import { CurrentMember, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
-import { assertMembers, assertProjects, loadCalendar, todayIso } from './calendar.js';
+import { assertMembers, assertProjects, loadCalendar } from './calendar.js';
+import { todayIso } from '../common/today.js';
 
 const uuid = { schema: z.uuid() };
 const yearQuery = z.object({ year: z.coerce.number().int().min(2000).max(2100).optional() });

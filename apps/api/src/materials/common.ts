@@ -12,6 +12,7 @@ export const fmtQty = (n: number) => String(Math.round(n * 1000) / 1000);
 
 export const MATERIAL_SELECT = {
   id: true,
+  version: true,
   name: true,
   unit: true,
   specs: true,

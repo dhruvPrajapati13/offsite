@@ -47,7 +47,7 @@ function AccountForm({ account, onClose }: { account?: AccountRow; onClose: () =
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const url = `/companies/${companyId}/finance/accounts${account ? `/${account.id}` : ""}`;
-      await api(url, { method: account ? "PATCH" : "POST", body: values });
+      await api(url, { method: account ? "PATCH" : "POST", version: account?.version, body: values });
       await invalidate();
       toast.success(account ? "Account updated" : "Account added");
       onClose();

@@ -87,7 +87,7 @@ function ProjectForm({ open, onClose, project, onSaved }: Props) {
     try {
       const saved = await api<ProjectDetail>(
         editing ? `/companies/${companyId}/projects/${project!.id}` : `/companies/${companyId}/projects`,
-        { method: editing ? "PATCH" : "POST", body: values },
+        { method: editing ? "PATCH" : "POST", version: project?.version, body: values },
       );
       await invalidate();
       toast.success(editing ? "Project updated" : "Project created");

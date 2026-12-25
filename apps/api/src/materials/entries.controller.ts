@@ -1,12 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { entryListQuerySchema, receivedSchema, transferInSchema, transferOutSchema, usageSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { pageQuery } from '../common/paging.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { MaterialEntriesService } from './entries.service.js';
 
 const uuid = { schema: z.uuid() };
+const listQuerySchema = entryListQuerySchema.extend(pageQuery.shape);
 
 /** Stock entries on a project (Material tab "+ Create" and Recent Entries). */
 @Controller('companies/:companyId/projects/:projectId/material-entries')
@@ -18,9 +21,9 @@ export class MaterialEntriesController {
 
   @Get()
   @RequirePermission('project', 'view')
-  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: entryListQuerySchema }) q: z.output<typeof entryListQuerySchema>) {
+  async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: listQuerySchema }) q: z.output<typeof listQuerySchema>, @Res({ passthrough: true }) res: Response) {
     await getAccessibleProject(this.prisma, member, projectId);
-    return this.entries.list(member, projectId, q);
+    return this.entries.list(member, projectId, q, res);
   }
 
   @Get('pending-receive')

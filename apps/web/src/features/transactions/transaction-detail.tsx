@@ -12,6 +12,7 @@ import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { ReceiptDocuments } from "@/features/materials/receipt-docs";
+import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
 import { BILL_STATUS_TONE, isSystemType, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
@@ -276,6 +277,7 @@ export function TransactionDetailDrawer({
               </div>
             )}
             {!!t.receipts?.length && <ReceiptDocuments receipts={t.receipts} />}
+            <HistoryPanel recordId={t.id} />
           </div>
         )}
       </Drawer>

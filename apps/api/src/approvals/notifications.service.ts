@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface NotificationInput {
@@ -8,13 +9,19 @@ export interface NotificationInput {
   link?: string | null;
 }
 
-type Tx = Pick<PrismaService, 'notification' | 'companyMember'>;
+type Tx = Pick<PrismaService, 'notification' | 'companyMember' | 'mailQueue'>;
 
-/** In-app notifications (the bell). Never throws: a failed notification must not fail the user's action. */
+/** Also sent by mail when it is set up: someone is waiting on these. */
+const MAILED = new Set(['approval_needed', 'approval_approved', 'approval_rejected']);
+
+/** In-app notifications (the bell), and mail for approvals. Never throws: a failed notification must not fail the user's action. */
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
 
   async notify(companyId: string, memberIds: (string | null | undefined)[], n: NotificationInput, tx: Tx = this.prisma) {
     const ids = [...new Set(memberIds.filter(Boolean))] as string[];
@@ -23,6 +30,10 @@ export class NotificationsService {
       await tx.notification.createMany({
         data: ids.map((memberId) => ({ companyId, memberId, type: n.type, title: n.title, body: n.body ?? null, link: n.link ?? null })),
       });
+      if (this.mail.enabled && MAILED.has(n.type)) {
+        const people = await tx.companyMember.findMany({ where: { id: { in: ids }, status: 'active' }, select: { user: { select: { name: true, email: true } } } });
+        await this.mail.queue(people.map((p) => ({ name: p.user.name, address: p.user.email })), { subject: n.title, body: n.body, link: n.link }, tx);
+      }
     } catch (err) {
       this.logger.warn(`Notification failed: ${(err as Error).message}`);
     }

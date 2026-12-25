@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { companyTransactionSchema, financeTransactionQuerySchema, SYSTEM_TRANSACTION_TYPES, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import { nextPaymentNumber } from '../common/numbering.js';
 import { CurrentMember, hasPermission, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
@@ -16,6 +17,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { FinanceService } from './finance.service.js';
 
 const uuid = { schema: z.uuid() };
+const listQuerySchema = financeTransactionQuerySchema.extend(pageQuery.shape);
 type Query = z.output<typeof financeTransactionQuerySchema>;
 type Body = z.output<typeof companyTransactionSchema>;
 
@@ -48,9 +50,9 @@ export class FinanceTransactionsController {
   }
 
   @Get()
-  async list(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query) {
+  async list(@CurrentMember() member: MemberContext, @Query({ schema: listQuerySchema }) q: Query & PageQuery, @Res({ passthrough: true }) res: Response) {
     const where = this.where(member, q);
-    const rows = await this.prisma.transaction.findMany({ where, include: TRANSACTION_INCLUDE, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 1000 });
+    const rows = nextCursor(res, await this.prisma.transaction.findMany({ where, include: TRANSACTION_INCLUDE, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], ...page(q) }), q);
     const [names, counts, approvals] = await Promise.all([
       userNames(this.prisma, rows.map((r) => r.createdById)),
       this.attachmentCounts(rows.map((r) => r.id)),
@@ -62,7 +64,6 @@ export class FinanceTransactionsController {
       // Totals of the filtered entries (approved only), for finance viewers.
       summary: canView ? await transactionSummary(this.prisma, where) : null,
       ownOnly: !canView,
-      truncated: rows.length === 1000,
     };
   }
 

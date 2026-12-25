@@ -9,7 +9,7 @@ import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
-import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
 import { usePaymentRequests, useProjectOptions } from "@/features/finance/api";
 import { PaymentRequestDrawer, PaymentRequestFormDrawer, REQUEST_TONE } from "@/features/finance/payment-requests";
 
@@ -79,7 +79,7 @@ export default function PaymentRequestsPage() {
           <Spinner label="Loading payment requests" />
         ) : q.error ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
-        ) : !data?.items.length ? (
+        ) : !q.rows.length ? (
           <EmptyState icon={<HandCoins className="h-5 w-5" />} title={filtered ? "No requests match" : "No payment requests yet"}>
             {filtered ? "Try different filters." : "Site teams ask for money here; requests are approved and then paid from a bank or cash account."}
           </EmptyState>
@@ -97,7 +97,7 @@ export default function PaymentRequestsPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((r) => (
+                {q.rows.map((r) => (
                   <tr
                     key={r.id}
                     tabIndex={0}
@@ -123,6 +123,7 @@ export default function PaymentRequestsPage() {
                 ))}
               </tbody>
             </table>
+            <LoadMore list={q} />
           </div>
         )}
       </Card>

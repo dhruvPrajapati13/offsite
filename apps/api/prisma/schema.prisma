@@ -25,8 +25,9 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  memberships   CompanyMember[]
-  refreshTokens RefreshToken[]
+  memberships    CompanyMember[]
+  refreshTokens  RefreshToken[]
+  passwordResets PasswordReset[]
 }
 
 model RefreshToken {
@@ -49,10 +50,53 @@ model LoginAttempt {
   windowStart DateTime @default(now())
 }
 
+/// Requests already saved, so the same one sent again (a retry, a double click) isn't saved twice. Kept for a day.
+model IdempotencyKey {
+  userId      String   @db.Uuid
+  key         String
+  fingerprint String
+  response    Json?
+  createdAt   DateTime @default(now())
+
+  @@id([userId, key])
+}
+
+/// Links to set a password: the invitation, and "Forgot password". Used once, then deleted.
+model PasswordReset {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Notification mail waiting to go out. Written with the change it is about, sent after it is saved, retried on failure.
+model MailQueue {
+  id            String    @id @default(uuid()) @db.Uuid
+  to            String
+  name          String
+  subject       String
+  body          String?
+  link          String?
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  sentAt        DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([sentAt, nextAttemptAt])
+}
+
 // ---------------- Tenancy ----------------
 
 model Company {
   id              String   @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version         Int      @default(1)
   name            String
   phone           String?
   email           String?
@@ -141,6 +185,8 @@ model CompanyMember {
 
 model Role {
   id          String   @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version     Int      @default(1)
   companyId   String   @db.Uuid
   key         String? // system role key (admin, project_manager, ...) or null for custom roles
   name        String
@@ -243,6 +289,8 @@ enum ProjectStatus {
 
 model Project {
   id              String        @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version         Int           @default(1)
   companyId       String        @db.Uuid
   branchId        String?       @db.Uuid
   name            String
@@ -368,7 +416,11 @@ model AuditLog {
   entity    String
   entityId  String?
   action    String
+  /// What was sent.
   changes   Json?
+  /// The values that changed, old and new (everything the record held when it was deleted).
+  before    Json?
+  after     Json?
   createdAt DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -401,6 +453,8 @@ enum StaffPaymentType {
  */
 model Party {
   id             String    @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version        Int       @default(1)
   companyId      String    @db.Uuid
   type           PartyType
   /// Party ID shown to people: the next number in the company, editable. null only for rows written outside the API.
@@ -478,6 +532,8 @@ enum TransactionType {
  */
 model Transaction {
   id               String            @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version          Int               @default(1)
   companyId        String            @db.Uuid
   projectId        String?           @db.Uuid // null: company-level (office) entry
   type             TransactionType
@@ -572,6 +628,8 @@ model BillSettlement {
  */
 model Task {
   id          String    @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version     Int       @default(1)
   companyId   String    @db.Uuid
   projectId   String    @db.Uuid
   parentId    String?   @db.Uuid
@@ -621,6 +679,8 @@ model TaskProgress {
  */
 model Worker {
   id           String    @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version      Int       @default(1)
   companyId    String    @db.Uuid
   partyId      String?   @db.Uuid
   name         String
@@ -764,6 +824,8 @@ enum ApprovalDocType {
  */
 model ApprovalRule {
   id        String          @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version   Int             @default(1)
   companyId String          @db.Uuid
   docType   ApprovalDocType
   name      String
@@ -860,6 +922,8 @@ enum AccountType {
 
 model Account {
   id             String      @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version        Int         @default(1)
   companyId      String      @db.Uuid
   name           String
   type           AccountType
@@ -1207,6 +1271,8 @@ model MaterialCategory {
  */
 model Material {
   id          String    @id @default(uuid()) @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version     Int       @default(1)
   companyId   String    @db.Uuid
   categoryId  String?   @db.Uuid
   name        String
