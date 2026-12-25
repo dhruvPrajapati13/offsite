@@ -128,7 +128,6 @@ export const rosterSaveSchema = z.object({
     .min(1)
     .max(1000),
 });
-export type RosterSaveInput = z.input<typeof rosterSaveSchema>;
 
 export const rosterCopySchema = z.object({
   /** Monday of the week to fill; the week before it is copied. */
@@ -158,7 +157,6 @@ export const staffAttendanceSaveSchema = z.object({
     .min(1)
     .max(1000),
 });
-export type StaffAttendanceSaveInput = z.input<typeof staffAttendanceSaveSchema>;
 
 export const crewPunchSchema = z.object({
   memberIds: z.array(z.uuid()).min(1, 'Pick at least one person').max(500),

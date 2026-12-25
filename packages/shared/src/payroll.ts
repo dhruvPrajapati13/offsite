@@ -52,8 +52,6 @@ export const deductionComponentSchema = z.object({
   /** Applies only when the monthly gross is at most this, e.g. ESI up to ₹21,000. */
   maxGross: optionalLimit,
 });
-export type EarningComponent = z.output<typeof earningComponentSchema>;
-export type DeductionComponent = z.output<typeof deductionComponentSchema>;
 
 export const templateComponentsSchema = z
   .object({
@@ -413,14 +411,12 @@ export const payrollItemUpdateSchema = z.object({
   adjustment: signedMoney('an adjustment'),
   note: optionalText(500),
 });
-export type PayrollItemUpdateInput = z.input<typeof payrollItemUpdateSchema>;
 
 export const payrollPaySchema = z.object({
   date: z.iso.date('Pick a date').transform((v) => new Date(v)),
   accountId: z.union([z.uuid(), z.literal(''), z.null()]).optional().transform((v) => v || null),
   paymentMode: z.enum(PAYMENT_MODES).default('bank_transfer'),
 });
-export type PayrollPayInput = z.input<typeof payrollPaySchema>;
 
 export const WAGE_TYPES = ['monthly', 'daily'] as const;
 export const WAGE_TYPE_LABELS: Record<(typeof WAGE_TYPES)[number], string> = { monthly: 'Monthly salary', daily: 'Daily wage' };

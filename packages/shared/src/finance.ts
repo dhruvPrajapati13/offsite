@@ -72,7 +72,6 @@ export const financeTransactionQuerySchema = z.object({
   status: z.enum(['approved', 'pending', 'rejected']).optional(),
   accountId: z.uuid().optional(),
 });
-export type FinanceTransactionQuery = z.input<typeof financeTransactionQuerySchema>;
 
 // ---------- Payment requests ----------
 export const PAYMENT_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'paid'] as const;

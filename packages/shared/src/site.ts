@@ -150,8 +150,6 @@ export const MATERIAL_TRANSACTION_TYPES = ['material_return', 'material_transfer
 export type MaterialTransactionType = (typeof MATERIAL_TRANSACTION_TYPES)[number];
 export type TransactionKind = TransactionType | SystemTransactionType | MaterialTransactionType;
 export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES];
-/** Entries that lower a project's expense (credits against purchases). */
-export const EXPENSE_CREDIT_TYPES: readonly TransactionKind[] = ['material_return'];
 export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   payment_in: 'Payment in',
   payment_out: 'Payment out',
@@ -296,7 +294,6 @@ export function billPaymentStatus(total: number, settled: number): BillPaymentSt
 
 /** A transaction on a project (the project comes from the URL). */
 export const transactionSchema = z.object(transactionFields).superRefine(checkTransaction);
-export type TransactionInput = z.input<typeof transactionSchema>;
 
 /** A transaction entered from company Finance: on a project, or company-level (office) when projectId is empty. */
 export const companyTransactionSchema = z.object({ ...transactionFields, projectId: optionalId }).superRefine(checkTransaction);
@@ -425,7 +422,6 @@ export const attendanceMarkSchema = z.object({
     .min(1)
     .max(500),
 });
-export type AttendanceMarkInput = z.input<typeof attendanceMarkSchema>;
 
 /** Day's pay: full wage present, half on a half day, none absent, plus overtime hours × rate. */
 export function wageFor(status: AttendanceStatus, dailyWage: number, overtimeHours: number, overtimeRate: number) {

@@ -7,7 +7,6 @@ import { num } from '../common/assert.js';
 import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ApprovalsService } from './approvals.service.js';
-import { NotificationsService } from './notifications.service.js';
 
 const uuid = { schema: z.uuid() };
 type RuleBody = z.output<typeof approvalRuleSchema>;
@@ -17,7 +16,6 @@ export class ApprovalsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly approvals: ApprovalsService,
-    private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
   ) {}
 

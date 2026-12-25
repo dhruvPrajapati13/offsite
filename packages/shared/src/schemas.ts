@@ -59,7 +59,6 @@ export const roleSchema = z.object({
     return permissions;
   }),
 });
-export type RoleInput = z.input<typeof roleSchema>;
 
 export const inviteMemberSchema = z.object({
   name: trimmed(100).min(2, 'Enter a name'),
@@ -69,7 +68,6 @@ export const inviteMemberSchema = z.object({
   allProjects: z.boolean().default(false),
   projectIds: z.array(z.uuid()).default([]),
 });
-export type InviteMemberInput = z.input<typeof inviteMemberSchema>;
 
 export const updateMemberSchema = z.object({
   /** Name and sign-in email: changed only for someone whose login belongs to this company alone. */
@@ -81,7 +79,6 @@ export const updateMemberSchema = z.object({
   allProjects: z.boolean().optional(),
   projectIds: z.array(z.uuid()).optional(),
 });
-export type UpdateMemberInput = z.input<typeof updateMemberSchema>;
 
 // ---------- Masters ----------
 export const costCodeSchema = z.object({
@@ -167,7 +164,6 @@ export const projectListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
-export type ProjectListQuery = z.input<typeof projectListQuerySchema>;
 
 export const projectMembersSchema = z.object({ memberIds: z.array(z.uuid()) });
 

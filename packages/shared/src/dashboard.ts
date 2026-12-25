@@ -17,7 +17,6 @@ export const dashboardQuerySchema = z
     branchId: optionalUuid,
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, { message: '“To” must be on or after “From”', path: ['to'] });
-export type DashboardQuery = z.input<typeof dashboardQuerySchema>;
 
 /** "YYYY-MM" → "Nov 26" for chart labels. */
 export function shortMonthLabel(month: string) {

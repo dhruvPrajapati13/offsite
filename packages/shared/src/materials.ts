@@ -10,7 +10,6 @@ import { amount, attachmentIds, GST_RATES, optionalId, PAYMENT_MODES, requiredDa
 export const MATERIAL_ENTRY_TYPES = ['received', 'transfer_in', 'used', 'wastage', 'transfer_out', 'returned'] as const;
 export type MaterialEntryType = (typeof MATERIAL_ENTRY_TYPES)[number];
 export const STOCK_IN_TYPES: readonly MaterialEntryType[] = ['received', 'transfer_in'];
-export const STOCK_OUT_TYPES: readonly MaterialEntryType[] = ['used', 'wastage', 'transfer_out', 'returned'];
 export const MATERIAL_ENTRY_LABELS: Record<MaterialEntryType, string> = {
   received: 'Received',
   transfer_in: 'Transfer in',
@@ -18,12 +17,6 @@ export const MATERIAL_ENTRY_LABELS: Record<MaterialEntryType, string> = {
   wastage: 'Wastage',
   transfer_out: 'Transfer out',
   returned: 'Returned to vendor',
-};
-/** Prefix of the document number each entry type gets (others are not numbered). */
-export const ENTRY_NUMBER_PREFIX: Partial<Record<MaterialEntryType, string>> = {
-  received: 'GRN',
-  transfer_out: 'DC',
-  returned: 'MRET',
 };
 
 // ---------- Requests ----------
@@ -74,7 +67,6 @@ const docNumber = optionalText(30);
 
 // ---------- Library ----------
 export const materialCategorySchema = z.object({ name: trimmed(100).min(2, 'Enter a category name') });
-export type MaterialCategoryInput = z.input<typeof materialCategorySchema>;
 
 export const materialSchema = z.object({
   name: trimmed(150).min(2, 'Enter a material name'),
@@ -105,7 +97,6 @@ export const materialRequestSchema = z.object({
     .max(100),
   attachmentIds,
 });
-export type MaterialRequestInput = z.input<typeof materialRequestSchema>;
 
 export const requestListQuerySchema = z.object({
   tab: z.enum(REQUEST_TABS).default('pending'),
@@ -138,7 +129,6 @@ export const receivedSchema = z.object({
     .max(100),
   attachmentIds,
 });
-export type ReceivedInput = z.input<typeof receivedSchema>;
 
 export const usageSchema = z.object({
   type: z.enum(['used', 'wastage']),
@@ -149,7 +139,6 @@ export const usageSchema = z.object({
   lines: z.array(z.object({ materialId: z.uuid('Pick a material'), quantity: qty })).min(1, 'Add at least one material').max(100),
   attachmentIds,
 });
-export type UsageInput = z.input<typeof usageSchema>;
 
 const pricedLine = z.object({
   materialId: z.uuid('Pick a material'),
@@ -173,7 +162,6 @@ export const transferOutSchema = z.object({
   notes: optionalText(1000),
   attachmentIds,
 });
-export type TransferOutInput = z.input<typeof transferOutSchema>;
 
 export const transferInSchema = z.object({
   date: requiredDate,
@@ -182,7 +170,6 @@ export const transferInSchema = z.object({
   notes: optionalText(1000),
   attachmentIds,
 });
-export type TransferInInput = z.input<typeof transferInSchema>;
 
 export const entryListQuerySchema = z.object({
   type: z.enum(MATERIAL_ENTRY_TYPES).optional(),
@@ -217,7 +204,6 @@ export const materialBillSchema = z
     const ids = b.lines.map((l) => l.receivedLineId).filter(Boolean);
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'A received item is listed twice' });
   });
-export type MaterialBillInput = z.input<typeof materialBillSchema>;
 
 export const materialReturnSchema = z.object({
   number: docNumber,
@@ -234,16 +220,6 @@ export const materialReturnSchema = z.object({
   notes: optionalText(1000),
   attachmentIds,
 });
-export type MaterialReturnInput = z.input<typeof materialReturnSchema>;
-
-/** Extra amounts on a material bill, return or transfer, kept on the transaction. */
-export interface MaterialBillExtras {
-  charges: number;
-  discount: number;
-  deduction: number;
-  roundOff: number;
-  paidAmount?: number;
-}
 
 export interface MaterialBillTotals {
   lines: { taxable: number; tax: number; amount: number }[];

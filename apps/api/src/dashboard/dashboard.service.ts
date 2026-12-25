@@ -114,7 +114,7 @@ export class DashboardService {
 
     const [kpis, projects, money, salaryByStaffType, attendanceTrend, activity] = await Promise.all([
       this.kpis(member, accessible.map((p) => p.id), { canFinance, canPayroll, canTeam }, today),
-      this.projectRows(member, filteredIds, canFinance, today),
+      this.projectRows(filteredIds, canFinance, today),
       canFinance ? this.moneyBlock(moneyScope, from, to, months) : null,
       canPayroll ? this.salaryBlock(member, from, to, narrowed ? filteredIds : accessible.map((p) => p.id)) : null,
       canTeam ? this.attendanceTrend(member, today, narrowed ? filteredIds : accessible.map((p) => p.id), narrowed) : null,
@@ -210,7 +210,7 @@ export class DashboardService {
   }
 
   /** Active (ongoing) projects with progress, cost against budget, money and open problems. */
-  private async projectRows(member: MemberContext, projectIds: string[], canFinance: boolean, today: string): Promise<DashboardProjectRow[]> {
+  private async projectRows(projectIds: string[], canFinance: boolean, today: string): Promise<DashboardProjectRow[]> {
     const projects = await this.prisma.project.findMany({
       where: { id: { in: projectIds }, status: 'ongoing' },
       orderBy: { name: 'asc' },
@@ -473,7 +473,7 @@ export class DashboardService {
     const canTeam = hasPermission(member, 'teamSchedule', 'view');
     const [financial, operational] = await Promise.all([
       canFinance ? this.projectFinancial(member, project, today) : null,
-      this.projectOperational(member, project, today, canTeam),
+      this.projectOperational(project, today, canTeam),
     ]);
     return { financial, operational };
   }
@@ -546,7 +546,7 @@ export class DashboardService {
     };
   }
 
-  private async projectOperational(member: MemberContext, project: { id: string; startDate: Date | null }, today: string, canTeam: boolean) {
+  private async projectOperational(project: { id: string; startDate: Date | null }, today: string, canTeam: boolean) {
     const todayDate = dayDate(today);
     const tasks = await this.prisma.task.findMany({ where: { projectId: project.id, deletedAt: null } });
     const parents = new Set(tasks.map((t) => t.parentId).filter(Boolean));

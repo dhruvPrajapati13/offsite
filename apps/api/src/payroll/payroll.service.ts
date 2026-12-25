@@ -13,7 +13,6 @@ import {
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
-import { NotificationsService } from '../approvals/notifications.service.js';
 import { formatInr } from '../common/money.js';
 import type { MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -47,7 +46,6 @@ export class PayrollService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly approvals: ApprovalsService,
-    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {

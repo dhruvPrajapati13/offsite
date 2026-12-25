@@ -51,7 +51,6 @@ export const approvalRuleSchema = z
     message: 'Maximum must be at least the minimum',
     path: ['maxAmount'],
   });
-export type ApprovalRuleInput = z.input<typeof approvalRuleSchema>;
 
 export const approvalDecisionSchema = z.object({
   decision: z.enum(['approve', 'reject']),

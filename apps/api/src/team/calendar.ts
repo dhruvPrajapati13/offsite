@@ -35,9 +35,3 @@ export async function assertMembers(prisma: PrismaService, companyId: string, id
   const ok = await prisma.companyMember.count({ where: { id: { in: unique }, companyId, status: 'active' } });
   if (ok !== unique.length) throw new BadRequestException('One or more people are not active members of this company');
 }
-
-/** "09:30" → minutes after midnight. */
-export const minutesOf = (hhmm: string) => {
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
-};
