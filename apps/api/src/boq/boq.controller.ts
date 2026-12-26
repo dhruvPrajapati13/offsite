@@ -25,6 +25,7 @@ import { BillingService } from './billing.service.js';
 import { boqTemplate, boqWorkbook, readBoqSheet } from './boq-excel.js';
 import { BoqService } from './boq.service.js';
 import { CommercialService } from './commercial.service.js';
+import { ProformasService } from './proformas.service.js';
 
 const uuid = { schema: z.uuid() };
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -43,6 +44,7 @@ export class BoqController {
     private readonly prisma: PrismaService,
     private readonly boqs: BoqService,
     private readonly billing: BillingService,
+    private readonly proformas: ProformasService,
   ) {}
 
   private open(member: MemberContext, projectId: string) {
@@ -268,7 +270,7 @@ export class BoqController {
   @RequirePermission('boq', 'view')
   async invoices(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('boqId', uuid) boqId: string) {
     await this.open(m, projectId);
-    const [invoices, proformas] = await Promise.all([this.billing.list(m, projectId, boqId), this.billing.proformas(m, projectId, boqId)]);
+    const [invoices, proformas] = await Promise.all([this.billing.list(m, projectId, boqId), this.proformas.rows({ companyId: m.companyId, projectId, boqId, deletedAt: null })]);
     return { invoices, proformas };
   }
 
@@ -330,7 +332,7 @@ export class BoqController {
   async proforma(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('boqId', uuid) boqId: string, @Param('id', uuid) id: string) {
     await this.open(m, projectId);
     const p = await this.billing.proforma(m, projectId, boqId, id);
-    return { id: p.id, status: p.status, invoiceId: p.invoiceId, ...(p.detail as object) };
+    return { id: p.id, version: p.version, status: p.status, invoiceId: p.invoiceId, ...(p.detail as object) };
   }
 
   @Post(':boqId/proformas')
@@ -338,7 +340,15 @@ export class BoqController {
   async createProforma(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('boqId', uuid) boqId: string, @Body({ schema: boqInvoiceSchema }) body: Out<typeof boqInvoiceSchema>) {
     needsFinance(m, 'create');
     await this.open(m, projectId);
-    return { id: await this.billing.createProforma(m, projectId, boqId, body) };
+    return { id: await this.billing.saveProforma(m, projectId, boqId, body) };
+  }
+
+  @Patch(':boqId/proformas/:id')
+  @RequirePermission('boq', 'view')
+  async updateProforma(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('boqId', uuid) boqId: string, @Param('id', uuid) id: string, @Body({ schema: boqInvoiceSchema }) body: Out<typeof boqInvoiceSchema>) {
+    needsFinance(m, 'create');
+    await this.open(m, projectId);
+    return { id: await this.billing.saveProforma(m, projectId, boqId, body, id) };
   }
 
   @Post(':boqId/proformas/:id/convert')

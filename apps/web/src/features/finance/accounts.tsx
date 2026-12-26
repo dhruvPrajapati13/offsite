@@ -5,7 +5,8 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABELS, accountSchema, transferSchema, type AccountInput, type TransferInput } from "@offsite/shared";
-import { api } from "@/lib/api";
+import { Download } from "lucide-react";
+import { api, downloadFile } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
@@ -37,6 +38,11 @@ function AccountForm({ account, onClose }: { account?: AccountRow; onClose: () =
       bankName: account?.bankName ?? "",
       accountNumber: account?.accountNumber ?? "",
       ifsc: account?.ifsc ?? "",
+      holderName: account?.holderName ?? "",
+      bankAddress: account?.bankAddress ?? "",
+      iban: account?.iban ?? "",
+      upiId: account?.upiId ?? "",
+      overdraftLimit: account?.overdraftLimit === null || account === undefined ? "" : String(account.overdraftLimit),
       openingBalance: account ? String(account.openingBalance) : "",
     } satisfies AccountInput,
   });
@@ -99,6 +105,21 @@ function AccountForm({ account, onClose }: { account?: AccountRow; onClose: () =
             </Field>
             <Field label="IFSC" error={errors.ifsc?.message}>
               {(p) => <Input {...p} className="uppercase" maxLength={11} {...r("ifsc")} />}
+            </Field>
+            <Field label="Account holder" error={errors.holderName?.message}>
+              {(p) => <Input {...p} {...r("holderName")} />}
+            </Field>
+            <Field label="UPI ID" error={errors.upiId?.message}>
+              {(p) => <Input {...p} placeholder="name@bank" {...r("upiId")} />}
+            </Field>
+            <Field label="IBAN" error={errors.iban?.message} hint="For payments from abroad">
+              {(p) => <Input {...p} className="uppercase" {...r("iban")} />}
+            </Field>
+            <Field label="Branch address" error={errors.bankAddress?.message} className="col-span-2">
+              {(p) => <Textarea {...p} rows={2} {...r("bankAddress")} />}
+            </Field>
+            <Field label="Overdraft limit (₹)" error={errors.overdraftLimit?.message} hint="You’re warned when the balance goes further below zero">
+              {(p) => <Input {...p} inputMode="decimal" placeholder="None" {...r("overdraftLimit")} />}
             </Field>
           </>
         )}
@@ -200,7 +221,21 @@ function monthStart() {
 /** Account statement: opening balance, each movement with a running balance, closing balance. */
 export function StatementDrawer({ account, onClose }: { account: AccountRow | null; onClose: () => void }) {
   const [range, setRange] = useState({ from: monthStart(), to: todayIso() });
+  const companyId = useCompanyId();
+  const [exporting, setExporting] = useState(false);
   const q = useStatement(account?.id ?? null, range);
+
+  async function exportXlsx() {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams(Object.entries(range).filter(([, v]) => v));
+      await downloadFile(`/companies/${companyId}/finance/accounts/${account!.id}/statement/export?${params}`, "account-statement.xlsx");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
   const s = q.data;
   return (
     <Drawer open={!!account} onClose={onClose} title={account ? `${account.name} statement` : "Statement"} width="max-w-3xl">
@@ -216,6 +251,9 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
           </label>
           <Button variant="ghost" onClick={() => setRange({ from: "", to: "" })}>
             All time
+          </Button>
+          <Button variant="secondary" className="ml-auto" onClick={exportXlsx} loading={exporting} disabled={!s}>
+            <Download className="h-4 w-4" /> Export
           </Button>
         </div>
         {q.isLoading ? (

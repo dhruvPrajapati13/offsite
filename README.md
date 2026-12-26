@@ -134,7 +134,8 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 - **Material** follows an estimate through requests, approvals, goods receipts, usage, wastage, site transfers and returns. Usage can be tied to tasks, machines or subcontractors.
 - **Purchase orders** turn approved requests into orders, and compare each bill with what was ordered and received.
 - **Subcontracts** hold work orders, measured work, bills and retention.
-- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. A project's requests have their own tab on its Transactions page: people with project finance `view` see them all, others the ones they raised. Material bills can use unbilled receipts or direct entries. Debit notes, credit notes and write-offs correct a bill.
+- **Party and Transactions** cover payments, expenses paid now or later, invoices, purchase bills, material sales and payments from one party to another. **Settled amount → View** on a bill moves payments on or off it. Material bills can use unbilled receipts or direct entries. Debit notes, credit notes and journal entries correct a bill.
+- **Proforma invoices and Payment requests** have their own tabs on the Transactions page. People with project finance `view` see them all, others the ones they made. The [system design](docs/system-design.md#finance) lists what every entry does to balances, accounts and cost.
 - **Overview and Settings** show project progress, costs, team assignments and site information.
 
 </details>
@@ -197,13 +198,14 @@ The [shared package](packages/shared/src) supplies calculations to form previews
 **Transactions and balances**
 
 - Only approved, undeleted transactions count towards balances, dashboards and reports. Finance viewers see all transactions within their scope. Members with create-only access see their own entries.
+- The cards, the rows and the Excel export of a transactions list follow the same filters. A bill is cost when it is booked and money out only when it is paid.
 - `computeTransactionTotals` splits GST evenly into CGST and SGST and rounds to paise. Between two states it charges IGST, worked out from the two GST numbers unless the bill says otherwise.
-- **Party balance** = sales invoices + payments out − payments in − purchase bills, adjusted by returns, notes and write-offs. Positive means the party owes the company. Negative means the company owes the party, including advances received before invoicing.
+- **Party balance** = sales invoices + payments out − payments in − purchase bills, adjusted by returns, notes and write-offs. A party to party payment lowers what the payer owes and what the receiver is owed. Positive means the party owes the company. Negative means the company owes the party, including advances received before invoicing.
 
 **Site progress and materials**
 
 - Progress is the duration-weighted average of leaf tasks, leaving out cancelled ones. A task that isn't completed is late after its end date. Reaching 100% offers to complete a task but doesn't do it.
-- Receipts and inbound transfers increase stock, excluding defective inbound quantities. Usage, wastage, transfers out and vendor returns reduce stock. Outbound quantities cannot exceed available stock.
+- Receipts and inbound transfers increase stock, excluding defective inbound quantities. Usage, wastage, transfers out, vendor returns and sales reduce stock. Outbound quantities cannot exceed available stock.
 - `computeMaterialBill` applies each line's discount before GST, then adds charges and adjusts for discounts, deductions and rounding. A vendor return reduces both the amount owed and project expense. An outbound site transfer leaves balances unchanged.
 
 **Attendance and payroll**
@@ -256,6 +258,8 @@ E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config
 | `approvals` | rule matching, level-by-level approval, rejection, admin override, "allow skip", notifications |
 | `access` | Dashboard, Approvals and Finance stay closed until ticked for a role, each action on its own, project limits, and who can hand them out |
 | `finance` | account balances and transfers, office entries, pending entries excluded from totals, payment request → approval → payment |
+| `finance-rules` | one filter set for list, cards and export, retention held back, bank accounts for transfers and cheques, requests within what a bill has due |
+| `finance-workflows` | expenses paid later, party to party, settling a bill afterwards, material sales and stock, proformas, request kinds, account details |
 | `team` | holidays and week-offs, roster, bulk marking and crew punch, leave types and balances, no self-service routes |
 | `payroll` | pay from attendance (monthly and daily staff), PF/ESI rules, TDS and adjustments, approval and payment split by project, advance recovery, payslip access, labour contractor bills |
 | `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, cost by cost code |
@@ -277,6 +281,7 @@ Each browser scenario signs up a fresh company.
 | `company` | set an approval rule, approve a payment request and pay it from a bank account, check self-service leave is gone, run and pay payroll and open a payslip |
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |
 | `finance` | party ledgers, payments in and out, and transfers to project members |
+| `finance-workflows` | the + Transaction menu: expenses, party to party, material sale, proforma, subcontract bill and journal entry, then settlements, filters, requests against a bill or order, and account limits |
 | `material` | request, receive, use, transfer, bill and return material |
 | `boq` | price and agree a BOQ, record work, bill the client and receive the payment |
 | `orders` | request to order, receipt, bill and payment, and a subcontract from work order to bill |

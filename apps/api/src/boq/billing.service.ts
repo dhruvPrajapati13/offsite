@@ -9,7 +9,6 @@ import {
   type BoqInvoiceDetail,
   type BoqInvoiceRow,
   type InvoiceKind,
-  type ProformaRow,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
@@ -201,51 +200,43 @@ export class BillingService {
     if (date && date < t.date) throw fieldError('date', 'Pick a date on or after the invoice date');
     await lockTransactions(this.prisma, [id]);
     await claimVersion(this.prisma, 'transaction', id);
+    if (!date) await this.transactions.assertRetentionFree(this.prisma, id);
     await this.prisma.transaction.update({ where: { id }, data: { retentionReleasedAt: date } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'boq_invoice', entityId: id, action: date ? 'retention_release' : 'retention_hold' });
   }
 
   // ---------- Proforma invoices ----------
 
-  async proformas(member: MemberContext, projectId: string, boqId: string): Promise<ProformaRow[]> {
-    await this.boqs.one(member, projectId, boqId);
-    const rows = await this.prisma.proformaInvoice.findMany({ where: { boqId, companyId: member.companyId }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] });
-    return rows.map((p) => ({
-      id: p.id,
-      number: p.number,
-      kind: (p.body as unknown as BoqInvoiceBody).kind,
-      date: isoDate(p.date)!,
-      status: p.status as ProformaRow['status'],
-      subtotal: Number(p.subtotal),
-      total: Number(p.total),
-      invoiceId: p.invoiceId,
-    }));
-  }
-
   async proforma(member: MemberContext, projectId: string, boqId: string, id: string) {
-    const p = await this.prisma.proformaInvoice.findFirst({ where: { id, boqId, projectId, companyId: member.companyId } });
+    const p = await this.prisma.proformaInvoice.findFirst({ where: { id, boqId, projectId, companyId: member.companyId, deletedAt: null } });
     if (!p) throw new NotFoundException('Proforma invoice not found');
     return p;
   }
 
-  async createProforma(member: MemberContext, projectId: string, boqId: string, body: BoqInvoiceBody) {
+  /** Saves a new proforma, or changes to an open one (`id`). */
+  async saveProforma(member: MemberContext, projectId: string, boqId: string, body: BoqInvoiceBody, id?: string) {
     const boq = await this.boqs.locked(member, projectId, boqId);
+    const existing = id ? await this.proforma(member, projectId, boqId, id) : null;
+    if (existing && existing.status !== 'open') throw new BadRequestException('Only an open proforma can be changed');
     const { lines, totals, interState } = await this.workOut(member, boq, body);
-    const number = await claimDocNumber(this.prisma, member.companyId, 'PI', body.number);
+    const number = existing && (!body.number || body.number === existing.number) ? existing.number : await claimDocNumber(this.prisma, member.companyId, 'PI', body.number);
     const { lines: _lines, ...sums } = totals;
     const detail = {
       number, kind: body.kind, date: isoDate(body.date), clientId: body.clientId, client: { name: boq.row.client!.name, gstin: boq.row.client!.gstin, address: boq.row.client!.address },
       interState, retentionPct: body.retentionPct, deductionNote: body.deductionNote, notes: body.notes, totals: sums, lines,
     };
-    const { id } = await this.prisma.proformaInvoice.create({
-      data: {
-        companyId: member.companyId, projectId, boqId, number, date: body.date, createdById: member.userId, subtotal: totals.subtotal, total: totals.total,
-        body: { ...body, number: null, attachmentIds: [] } as unknown as Prisma.InputJsonValue,
-        detail: detail as unknown as Prisma.InputJsonValue,
-      },
-    });
-    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'proforma', entityId: id, action: 'create', changes: { number, total: totals.total } });
-    return id;
+    const data = {
+      number, date: body.date, clientId: body.clientId, subtotal: totals.subtotal, total: totals.total,
+      body: { ...body, number: null, attachmentIds: [] } as unknown as Prisma.InputJsonValue,
+      detail: detail as unknown as Prisma.InputJsonValue,
+    };
+    if (existing) {
+      await claimVersion(this.prisma, 'proformaInvoice', existing.id);
+      await this.prisma.proformaInvoice.update({ where: { id: existing.id }, data });
+    }
+    const saved = existing?.id ?? (await this.prisma.proformaInvoice.create({ data: { ...data, companyId: member.companyId, projectId, boqId, createdById: member.userId } })).id;
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'proforma', entityId: saved, action: existing ? 'update' : 'create', changes: { number, total: totals.total } });
+    return saved;
   }
 
   /** Makes the real invoice, checked against what may be billed today. */
@@ -254,7 +245,7 @@ export class BillingService {
     const p = await this.proforma(member, projectId, boqId, id);
     if (p.status !== 'open') throw new BadRequestException(p.status === 'converted' ? 'This proforma is already converted' : 'This proforma was cancelled');
     const invoiceId = await this.save(member, projectId, boqId, { ...(p.body as unknown as BoqInvoiceBody), date });
-    await this.prisma.proformaInvoice.update({ where: { id }, data: { status: 'converted', invoiceId } });
+    await this.prisma.proformaInvoice.update({ where: { id }, data: { status: 'converted', invoiceId, version: { increment: 1 } } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'proforma', entityId: id, action: 'convert' });
     return invoiceId;
   }
@@ -263,7 +254,7 @@ export class BillingService {
     await lockKey(this.prisma, `boq:${boqId}`);
     const p = await this.proforma(member, projectId, boqId, id);
     if (p.status !== 'open') throw new BadRequestException('Only an open proforma can be cancelled');
-    await this.prisma.proformaInvoice.update({ where: { id }, data: { status: 'cancelled' } });
+    await this.prisma.proformaInvoice.update({ where: { id }, data: { status: 'cancelled', version: { increment: 1 } } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'proforma', entityId: id, action: 'cancel' });
   }
 

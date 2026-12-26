@@ -7,7 +7,7 @@ import { SearchSelect } from "@/components/ui/search-select";
 import { pickable, useParties } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 
-/** Party picker with "+ Create party". Vendors are listed first; with a type, only that type is offered. */
+/** Party picker with "+ Create party". Vendors (or `first`) are listed first; with a type, only that type is offered. */
 export function PartySelect({
   value,
   onChange,
@@ -15,6 +15,9 @@ export function PartySelect({
   required,
   placeholder = "Select party",
   type,
+  first = type ?? "vendor",
+  exclude,
+  label = type === "client" ? "Client" : "Party",
 }: {
   value: string;
   onChange: (id: string) => void;
@@ -22,17 +25,20 @@ export function PartySelect({
   required?: boolean;
   placeholder?: string;
   type?: PartyType;
+  first?: PartyType;
+  /** Left out, e.g. the party on the other end. */
+  exclude?: string;
+  label?: string;
 }) {
   const parties = useParties(type);
-  const first = type ?? "vendor";
   // Creating a party needs Finance "create" (same as the Party tab).
   const canCreate = usePermission("finance", "create");
   const [creating, setCreating] = useState(false);
-  const sorted = pickable(parties.data, value).sort((a, b) => (a.type === first ? 0 : 1) - (b.type === first ? 0 : 1) || a.name.localeCompare(b.name));
+  const sorted = pickable(parties.data, value).filter((p) => p.id !== exclude).sort((a, b) => (a.type === first ? 0 : 1) - (b.type === first ? 0 : 1) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-1">
       <SearchSelect
-        aria-label={type === "client" ? "Client" : "Party"}
+        aria-label={label}
         aria-invalid={!!error}
         value={value}
         placeholder={required ? placeholder : `${placeholder} (optional)`}

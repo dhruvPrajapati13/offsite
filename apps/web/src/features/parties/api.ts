@@ -55,6 +55,8 @@ export interface LedgerEntry {
   id: string;
   date: string;
   type: string;
+  /** What the entry is called: "Equipment expense", "Payment in", ... */
+  label: string;
   reference: string | null;
   total: number;
   debit: number;

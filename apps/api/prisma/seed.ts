@@ -32,7 +32,7 @@ async function main() {
   await seedPayroll(prisma, admin.companyId);
   if (await seedMaterials(prisma, admin.companyId)) console.log('Added the material library, estimates, requests and stock entries.');
   // Last, because these are entered through the API on top of everything above.
-  if (await seedModules(prisma, admin.companyId, PASSWORD)) console.log('Added BOQ and bills, purchase orders, subcontracts, equipment, planning and to-dos.');
+  if (await seedModules(prisma, admin.companyId, PASSWORD)) console.log('Added BOQ and bills, purchase orders, subcontracts, equipment, planning, to-dos and Finance.');
 }
 
 async function seedFoundation() {

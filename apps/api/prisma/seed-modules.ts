@@ -1,5 +1,5 @@
 /**
- * Demo data for BOQ and billing, purchase orders, subcontracts, equipment, planning and to-dos, on the first demo
+ * Demo data for BOQ and billing, purchase orders, subcontracts, equipment, planning, to-dos and Finance, on the first demo
  * project. It is entered through the API as the demo users would enter it, so numbers, limits, approvals and postings
  * follow the app's own rules. Each part is skipped if the company already uses that module.
  */
@@ -66,6 +66,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
     equipment: !(await prisma.equipment.count({ where: { companyId } })),
     planning: !(await prisma.taskBaseline.count({ where: { projectId: project.id } })),
     todos: !(await prisma.todo.count({ where: { companyId } })),
+    finance: !(await prisma.transaction.count({ where: { companyId, type: 'party_payment' } })),
   };
   if (!Object.values(missing).some(Boolean)) return false;
 
@@ -227,6 +228,34 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       await todo(pm, { title: 'Call the client about the balance on RA-01', assigneeId: pmId, dueDate: day(-1), isPrivate: true });
       const done = await todo(pm, { title: 'Mark column positions on the plinth', assigneeId: siteId, taskId: task('GF columns'), dueDate: day(-4), priority: 'low' });
       await site('PATCH', `${p}/todos/${done}/status`, { status: 'done' });
+    }
+
+    if (missing.finance) {
+      const add = async (path: string, body: object) => (await admin('POST', path, body)).id as string;
+      const [client, cement] = [party('Green Valley Developers'), party('Shree Cement Traders')];
+      // Bills not fully paid: one for the site office, one for a hired machine.
+      const landlord = await add('/parties', { type: 'vendor', name: 'Vijay Nagar Properties' });
+      await approve('transaction', await admin('POST', `${p}/transactions`, {
+        type: 'purchase', date: day(-3), partyId: landlord, reference: 'VNP/31', dueDate: day(12), costCodeId: costCodes.get('CC-07'), gstRate: 18, notes: 'Site office cabin, this month',
+        items: [{ description: 'Porta cabin rent', quantity: 1, unit: 'month', rate: 18000 }], charges: 1200, discount: 500, paidAmount: 8000, accountId: account.id, paymentMode: 'upi',
+      }));
+      const jcb = await prisma.equipment.findFirst({ where: { companyId, name: 'JCB 3DX backhoe loader' }, select: { id: true, vendorId: true } });
+      if (jcb?.vendorId)
+        await approve('transaction', await admin('POST', `${p}/transactions`, {
+          type: 'purchase', date: day(-1), partyId: jcb.vendorId, reference: 'IE/208', dueDate: day(20), costCodeId: costCodes.get('CC-08'), gstRate: 18, equipmentId: jcb.id, periodFrom: day(-6), periodTo: day(-1),
+          items: [{ description: 'JCB hire', quantity: 27, unit: 'hours', rate: 1200 }],
+        }));
+      // The client paid a supplier directly.
+      await approve('transaction', await admin('POST', `${p}/transactions`, { type: 'party_payment', date: day(-2), chargedToPartyId: client, partyId: cement, amount: 100000, paymentMode: 'bank_transfer', reference: 'UTR 88213', notes: 'Paid straight to the cement supplier' }));
+      // Empty bags sold out of the store.
+      const bags = await add('/materials', { name: 'Empty cement bags', unit: 'nos' });
+      await site('POST', `${p}/material-entries/received`, { date: day(-5), lines: [{ materialId: bags, quantity: 600 }], notes: 'Collected from the store' });
+      const buyer = await add('/parties', { type: 'client', name: 'Khajrana Scrap Traders' });
+      await approve('transaction', await admin('POST', `${p}/material-bills/sales`, { date: day(-1), partyId: buyer, dueDate: day(6), lines: [{ materialId: bags, quantity: 450, rate: 6, gstRate: 5 }] }));
+      await admin('POST', `${p}/proformas`, { date: today, clientId: client, gstRate: 18, items: [{ description: 'Design changes for the clubhouse', quantity: 1, rate: 65000 }, { description: 'Extra site visits by the architect', quantity: 3, unit: 'nos', rate: 4500 }], notes: 'Valid for 15 days' });
+      const po = await prisma.purchaseOrder.findFirst({ where: { companyId, projectId: project.id, status: 'open', approvalStatus: 'approved', vendor: { name: 'Narmada Sand Suppliers' } }, select: { id: true, vendorId: true } });
+      if (po)
+        await site('POST', '/finance/payment-requests', { kind: 'order_advance', orderId: po.id, partyId: po.vendorId, projectId: project.id, amount: 25000, purpose: 'Advance before the sand is loaded', neededBy: day(2), costCodeId: costCodes.get('CC-01'), paymentMode: 'bank_transfer', accountId: account.id });
     }
   });
   return true;

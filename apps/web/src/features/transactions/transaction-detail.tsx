@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
-import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, SETTLES, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
+import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,8 @@ import { ReceiptDocuments } from "@/features/materials/receipt-docs";
 import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
-import { BILL_STATUS_TONE, isSystemType, isWriteOff, moneyModule, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { BILL_STATUS_TONE, entryLabel, isSystemType, isWriteOff, moneyModule, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { SettlementDrawer } from "./settlement-editor";
 import { WriteOffDialog } from "./write-off";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 
@@ -49,6 +50,8 @@ export function TransactionDetailDrawer({
   const [requesting, setRequesting] = useState(false);
   const canRequest = usePermission(moneyModule(scope), "create");
   const [writingOff, setWritingOff] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const t = query.data;
   // Salary entries are posted by Payroll and changed there; material entries in the Material section.
   const system = !!t && isSystemType(t.type);
@@ -58,7 +61,9 @@ export function TransactionDetailDrawer({
   const sale = t?.type === "sales_invoice";
   const perLineGst = material || !!t?.boqId || !!t?.workOrderId;
   const showDelete = canDeleteTx(t);
-  const title = t ? (material && t.type === "purchase" ? "Material purchase" : TRANSACTION_TYPE_LABELS[shownType(t)]) : "Transaction";
+  const canSettle = canEdit && !!t?.party && !t.viewOnly && t.approvalStatus !== "rejected";
+  const title = t ? entryLabel(t) : "Transaction";
+  const overdue = !!t?.dueDate && t.dueDate < today && (t.billPayment?.balanceDue ?? 0) > 0;
 
   const costCode = t?.costCodeId ? costCodes.data?.find((c) => c.id === t.costCodeId) : null;
 
@@ -132,13 +137,19 @@ export function TransactionDetailDrawer({
               <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">
                 {t.type === "material_transfer"
                   ? "Material sent to another project (for information; it doesn’t change balances). Delete it from the Material tab’s recent entries."
-                  : "Made in the Material section; it can be deleted but not edited. Received items it billed become unbilled again."}
+                  : sale
+                    ? "Sold from site stock; it can be deleted but not edited. Deleting it puts the material back in stock."
+                    : t.type === "material_return"
+                      ? "Sent back from site stock; it can be deleted but not edited. Deleting it puts the material back in stock."
+                      : "Made in the Material section; it can be deleted but not edited. Received items it billed become unbilled again."}
               </p>
             )}
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{t.project?.name ?? "Company (office)"}</Item>
-              {t.chargedTo ? (
+              {t.type === "party_payment" ? (
+                <Item label="Paid by">{t.chargedTo ? `${t.chargedTo.name} (${partyTypeLabel(t.chargedTo)})` : "—"}</Item>
+              ) : t.chargedTo ? (
                 <Item label="Paid from">Petty cash of {t.chargedTo.name}</Item>
               ) : (
                 <Item label="Account">{t.account?.name ?? "—"}</Item>
@@ -146,14 +157,18 @@ export function TransactionDetailDrawer({
               {t.myType ? (
                 <Item label={t.myType === "payment_in" ? "Received from" : "Returned to"}>{t.createdByName ?? "Company (office)"}</Item>
               ) : (
-                <Item label="Party">{t.party ? `${t.party.name} (${partyTypeLabel(t.party)})` : t.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
+                <Item label={t.type === "party_payment" ? "Received by" : "Party"}>{t.party ? `${t.party.name} (${partyTypeLabel(t.party)})` : t.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
               )}
               <Item label="Date">{formatDate(t.date)}</Item>
               {t.number && <Item label={t.type.startsWith("payment") ? "Payment number" : "Number"}>{t.number}</Item>}
-              <Item label="Reference">{t.reference ?? "—"}</Item>
+              <Item label={t.type === "purchase" ? "Bill no." : sale ? "Invoice no." : "Reference"}>{t.reference ?? "—"}</Item>
+              {t.dueDate && <Item label="Due date"><span className={cn(overdue && "font-medium text-red-700")}>{formatDate(t.dueDate)}{overdue && " · overdue"}</span></Item>}
               {t.writeOffKind && <Item label="Reason">{WRITE_OFF_KIND_LABELS[t.writeOffKind]}</Item>}
               {t.equipment && <Item label="Equipment">{t.equipment.name} ({t.equipment.code})</Item>}
+              {(t.periodFrom || t.periodTo) && <Item label="Hired for">{formatDate(t.periodFrom ?? null)} to {formatDate(t.periodTo ?? null)}</Item>}
+              {t.task && <Item label="Task">{t.task.name}</Item>}
               <Item label="Payment mode">{t.paymentMode ? PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : "—"}</Item>
+              {t.chequeDate && <Item label="Cheque date">{formatDate(t.chequeDate)}</Item>}
               {t.staffPaymentType && <Item label="Payment type">{STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]}</Item>}
               <Item label="Cost code">{costCode ? `${costCode.code} · ${costCode.name}` : "—"}</Item>
               <Item label="Added by">
@@ -218,7 +233,14 @@ export function TransactionDetailDrawer({
               </div>
               {t.billPayment && (
                 <>
-                  <Total label={sale ? "Received" : "Settled amount"}>{formatINR(t.billPayment.settled, true)}</Total>
+                  <Total label={sale ? "Received" : "Settled amount"}>
+                    {formatINR(t.billPayment.settled, true)}
+                    {canSettle && (
+                      <button type="button" onClick={() => setSettling(true)} className="ml-2 font-medium text-brand-700 hover:underline" aria-label="View settled amount">
+                        View
+                      </button>
+                    )}
+                  </Total>
                   {t.billPayment.retentionHeld > 0 && <Total label="Retention held">{formatINR(t.billPayment.retentionHeld, true)}</Total>}
                   <div className={cn("-mx-2 mt-1 flex justify-between rounded-md px-2 py-1.5 font-semibold", t.billPayment.balanceDue > 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800")}>
                     <dt>Balance due</dt>
@@ -278,7 +300,7 @@ export function TransactionDetailDrawer({
                   {t.settles.map((b) => (
                     <LinkRow key={b.billId} onClick={onOpen ? () => onOpen(b.billId) : undefined}>
                       <span className="min-w-0 flex-1">
-                        {SETTLES[t.type] === "sales_invoice" ? "Sales invoice" : "Purchase bill"}{b.reference ? <span className="text-muted"> #{b.reference}</span> : null}
+                        {TRANSACTION_TYPE_LABELS[b.billType]}{b.reference ? <span className="text-muted"> #{b.reference}</span> : null}
                         <span className="block text-xs text-muted">
                           {formatDate(b.date)} · Bill {formatINR(b.billTotal, true)}
                         </span>
@@ -287,7 +309,7 @@ export function TransactionDetailDrawer({
                     </LinkRow>
                   ))}
                 </ul>
-                {t.total > t.settles.reduce((s, b) => s + b.amount, 0) + 0.005 && (
+                {t.type !== "party_payment" && t.total > t.settles.reduce((s, b) => s + b.amount, 0) + 0.005 && (
                   <p className="mt-1.5 text-xs text-muted">
                     {formatINR(t.total - t.settles.reduce((s, b) => s + b.amount, 0), true)} kept as an advance {t.type === "payment_in" ? "from" : "to"} the party.
                   </p>
@@ -318,9 +340,10 @@ export function TransactionDetailDrawer({
         <PaymentRequestFormDrawer
           open={requesting}
           onClose={() => setRequesting(false)}
-          prefill={{ billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.billPayment?.balanceDue ?? t.total, purpose: `Payment for material bill${t.reference ? ` ${t.reference}` : ""}` }}
+          prefill={{ kind: "bill", billId: t.id, projectId: t.project.id, partyId: t.party.id, amount: t.billPayment?.balanceDue ?? t.total, purpose: `Payment for ${title.toLowerCase()}${t.reference ? ` ${t.reference}` : ""}` }}
         />
       )}
+      {settling && t?.billPayment && <SettlementDrawer scope={scope} billId={t.id} title={[title, t.reference, t.party?.name].filter(Boolean).join(" · ")} onClose={() => setSettling(false)} />}
       {writingOff && t?.billPayment && <WriteOffDialog scope={scope} bill={t} onClose={() => setWritingOff(false)} />}
       <DeleteTransactionDialog scope={scope} transaction={confirm ? t ?? null : null} onClose={() => setConfirm(false)} onDeleted={onClose} />
     </>

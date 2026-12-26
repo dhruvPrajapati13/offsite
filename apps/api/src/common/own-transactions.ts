@@ -16,7 +16,7 @@ export const ownEntries = (member: MemberContext) =>
   ({
     OR: [
       { createdById: member.userId },
-      { type: { in: ['payment_in', 'payment_out'] }, party: { memberId: member.id } },
+      { type: { in: ['payment_in', 'payment_out', 'party_payment'] }, party: { memberId: member.id } },
       { chargedTo: { memberId: member.id } },
     ],
   }) satisfies Prisma.TransactionWhereInput;

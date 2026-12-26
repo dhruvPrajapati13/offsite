@@ -277,7 +277,7 @@ model Unit {
 /// Deleted documents keep theirs.
 model DocumentNumber {
   companyId String @db.Uuid
-  series    String // MR | GRN | DC | MRET | INV | PI | BOQ | PO | WO
+  series    String // MR | GRN | DC | MRET | INV | PI | BOQ | PO | WO | PR
   key       String
   number    String
 
@@ -507,6 +507,7 @@ model Party {
   transactions        Transaction[]      @relation("TransactionParty")
   /// Expenses and payments this staff/worker party paid out of the petty cash they hold.
   chargedTransactions Transaction[]      @relation("TransactionChargedTo")
+  proformas           ProformaInvoice[]
   workers             Worker[]
   paymentRequests     PaymentRequest[]
   labourSettlements   LabourSettlement[]
@@ -549,6 +550,7 @@ enum TransactionType {
   credit_note // corrects a sales invoice: lowers what the client owes and the income
   write_off_payable // part of a purchase bill that will not be paid
   write_off_receivable // part of a sales invoice that will not be received
+  party_payment // one party paid another directly (chargedToPartyId paid, partyId received): no company account moves
 }
 
 /**
@@ -583,9 +585,10 @@ model Transaction {
   accountId           String?           @db.Uuid // bank/cash account money moved through (payments, expenses)
   /// Payment in/out with a staff or worker party: petty cash or salary.
   staffPaymentType    StaffPaymentType?
-  /// Expense or payment out paid from the petty cash a staff/worker party holds (no company account moves; their petty cash goes down).
+  /// Who paid when it wasn't the company (no company account moves, their balance goes down): the staff/worker party whose petty
+  /// cash an expense or payment out came from, or the payer of a party to party payment.
   chargedToPartyId    String?           @db.Uuid
-  /// Material bills, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
+  /// Purchase bills, material sales, returns and transfers: { charges, discount, deduction, roundOff, paidAmount }.
   extras              Json?
   /// Sales invoice raised from a BOQ: which one, and whether for quantities done (ra) or milestones.
   boqId               String?           @db.Uuid
@@ -595,6 +598,15 @@ model Transaction {
   /// Write-offs: rounding, discount or bad_debt.
   writeOffKind        String?
   equipmentId         String?           @db.Uuid
+  /// Expenses and purchase bills: the task they are for.
+  taskId              String?           @db.Uuid
+  /// The date on a cheque.
+  chequeDate          DateTime?         @db.Date
+  /// Bills and invoices: when they are to be paid.
+  dueDate             DateTime?         @db.Date
+  /// Equipment: the days it is charged for.
+  periodFrom          DateTime?         @db.Date
+  periodTo            DateTime?         @db.Date
   /// Part of the bill or invoice total kept back until it is released.
   retentionPct        Decimal           @default(0) @db.Decimal(5, 2)
   retention           Decimal           @default(0) @db.Decimal(16, 2)
@@ -613,6 +625,7 @@ model Transaction {
   boq       Boq?              @relation(fields: [boqId], references: [id], onDelete: SetNull)
   workOrder WorkOrder?        @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
   equipment Equipment?        @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  task      Task?             @relation(fields: [taskId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
   /// Payment: the bills it settles (out: purchase bills, in: sales invoices). Bill: the payments settling it.
   settles   BillSettlement[]  @relation("SettlementPayment")
@@ -709,19 +722,20 @@ model Task {
   updatedAt   DateTime   @updatedAt
   deletedAt   DateTime?
 
-  project    Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  parent     Task?              @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
-  children   Task[]             @relation("TaskTree")
-  waitsFor   TaskDependency[]   @relation("TaskWaits")
-  waitedOnBy TaskDependency[]   @relation("TaskWaitedOn")
-  assignee   CompanyMember?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  progress   TaskProgress[]
-  boqItems   TaskBoqItem[]
-  resources  TaskResource[]
-  delays     TaskDelay[]
-  baselines  TaskBaselineItem[]
-  attendance Attendance[]
-  todos      Todo[]
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent       Task?              @relation("TaskTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children     Task[]             @relation("TaskTree")
+  waitsFor     TaskDependency[]   @relation("TaskWaits")
+  waitedOnBy   TaskDependency[]   @relation("TaskWaitedOn")
+  assignee     CompanyMember?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  progress     TaskProgress[]
+  boqItems     TaskBoqItem[]
+  resources    TaskResource[]
+  delays       TaskDelay[]
+  baselines    TaskBaselineItem[]
+  attendance   Attendance[]
+  transactions Transaction[]
+  todos        Todo[]
 
   @@index([companyId, projectId])
 }
@@ -1198,15 +1212,22 @@ model Account {
   bankName       String?
   accountNumber  String?
   ifsc           String?
+  holderName     String?
+  bankAddress    String?
+  iban           String?
+  upiId          String?
+  /// How far below zero the bank lets it go; null: no overdraft agreed.
+  overdraftLimit Decimal?    @db.Decimal(16, 2)
   openingBalance Decimal     @default(0) @db.Decimal(16, 2)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   deletedAt      DateTime?
 
-  company      Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
-  transfersOut AccountTransfer[] @relation("TransferFrom")
-  transfersIn  AccountTransfer[] @relation("TransferTo")
+  company         Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions    Transaction[]
+  paymentRequests PaymentRequest[]
+  transfersOut    AccountTransfer[] @relation("TransferFrom")
+  transfersIn     AccountTransfer[] @relation("TransferTo")
 
   @@index([companyId])
 }
@@ -1247,10 +1268,22 @@ model PaymentRequest {
   partyId       String?              @db.Uuid
   otherParty    Boolean              @default(false) // "Others" (see Transaction)
   costCodeId    String?              @db.Uuid
-  billId        String?              @db.Uuid // material purchase bill this pays (M5)
+  /// PR-1, PR-2, ... in the company.
+  number        String
+  /// bill | order_advance | work_order_advance | boq_advance | labour_advance | petty_cash | other
+  kind          String               @default("other")
+  /// What it is raised against, by kind: a purchase bill, purchase order, work order or BOQ.
+  billId        String?              @db.Uuid
+  orderId       String?              @db.Uuid
+  workOrderId   String?              @db.Uuid
+  boqId         String?              @db.Uuid
+  /// How the site asked for it to be paid.
+  paymentMode   String?
+  accountId     String?              @db.Uuid
+  notes         String?
   amount        Decimal              @db.Decimal(16, 2)
   purpose       String
-  neededBy      DateTime?            @db.Date
+  neededBy      DateTime?            @db.Date // due date
   status        PaymentRequestStatus @default(pending)
   requestedById String               @db.Uuid // company member
   transactionId String?              @db.Uuid
@@ -1259,10 +1292,15 @@ model PaymentRequest {
   updatedAt     DateTime             @updatedAt
   deletedAt     DateTime?
 
-  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  party   Party?   @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  project   Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party     Party?         @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  order     PurchaseOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  workOrder WorkOrder?     @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  boq       Boq?           @relation(fields: [boqId], references: [id], onDelete: SetNull)
+  account   Account?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
 
   @@index([companyId, status])
+  @@index([billId])
 }
 
 // ---------------- Team Schedule (M3) ----------------
@@ -1634,10 +1672,11 @@ enum MaterialEntryType {
   wastage
   transfer_out
   returned
+  sold // to a client, on a sales invoice
 }
 
 /**
- * One stock movement on a project. received and transfer_in add stock; used, wastage, transfer_out and returned
+ * One stock movement on a project. received and transfer_in add stock; used, wastage, transfer_out, returned and sold
  * take it away. Current stock = sum(in) - sum(out), defective quantity on a transfer in not counted.
  */
 model MaterialEntry {
@@ -1737,14 +1776,15 @@ model Boq {
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
 
-  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  client     Party?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  sections   BoqSection[]
-  items      BoqItem[]
-  milestones BoqMilestone[]
-  revisions  BoqRevision[]
-  invoices   Transaction[]
-  proformas  ProformaInvoice[]
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client          Party?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sections        BoqSection[]
+  items           BoqItem[]
+  milestones      BoqMilestone[]
+  revisions       BoqRevision[]
+  invoices        Transaction[]
+  proformas       ProformaInvoice[]
+  paymentRequests PaymentRequest[]
 
   @@index([companyId, projectId])
 }
@@ -1890,27 +1930,34 @@ model ProjectBudgetLine {
 
 /// A bill shown to the client before the real one. Never counts in any balance; converting it makes the invoice.
 model ProformaInvoice {
-  id          String   @id @default(uuid()) @db.Uuid
-  companyId   String   @db.Uuid
-  projectId   String   @db.Uuid
-  boqId       String   @db.Uuid
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String    @db.Uuid
+  /// null: typed line by line, with no BOQ behind it.
+  boqId       String?   @db.Uuid
+  clientId    String?   @db.Uuid
+  /// Goes up with every edit; an edit sent with an older number is refused.
+  version     Int       @default(1)
   number      String
-  date        DateTime @db.Date
+  date        DateTime  @db.Date
   /// open | converted | cancelled
-  status      String   @default("open")
+  status      String    @default("open")
   /// The bill as entered, to convert it, and as worked out, to show it.
   body        Json
   detail      Json
-  subtotal    Decimal  @db.Decimal(16, 2)
-  total       Decimal  @db.Decimal(16, 2)
-  invoiceId   String?  @db.Uuid
-  createdById String?  @db.Uuid
-  createdAt   DateTime @default(now())
+  subtotal    Decimal   @db.Decimal(16, 2)
+  total       Decimal   @db.Decimal(16, 2)
+  invoiceId   String?   @db.Uuid
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  boq     Boq     @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  boq     Boq?    @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  client  Party?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   @@index([boqId])
+  @@index([companyId, projectId])
 }
 
 // ---------------- Purchase orders, subcontracts and equipment ----------------
@@ -1943,9 +1990,10 @@ model PurchaseOrder {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  vendor  Party               @relation(fields: [vendorId], references: [id])
-  lines   PurchaseOrderLine[]
+  project         Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  vendor          Party               @relation(fields: [vendorId], references: [id])
+  lines           PurchaseOrderLine[]
+  paymentRequests PaymentRequest[]
 
   @@index([companyId, projectId, status])
 }
@@ -1997,11 +2045,12 @@ model WorkOrder {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  party   Party           @relation(fields: [partyId], references: [id])
-  items   WorkOrderItem[]
-  bills   Transaction[]
-  issues  MaterialEntry[]
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  party           Party            @relation(fields: [partyId], references: [id])
+  items           WorkOrderItem[]
+  bills           Transaction[]
+  issues          MaterialEntry[]
+  paymentRequests PaymentRequest[]
 
   @@index([companyId, projectId, status])
 }

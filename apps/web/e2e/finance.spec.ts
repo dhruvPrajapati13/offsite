@@ -84,7 +84,7 @@ test("party with full details, then payment out and in from its ledger", async (
   // A site expense out of the petty cash with them, more than is left: partly paid.
   await page.getByRole("button", { name: "+ Site expense" }).click();
   await picker.getByRole("button", { name: /Demo Tower/ }).click();
-  const expense = page.getByRole("dialog", { name: "New expense" });
+  const expense = page.getByRole("dialog", { name: "Site expense" });
   await expense.getByLabel(/Amount/).fill("1500");
   await expense.getByRole("button", { name: "Save" }).click();
   await expect(expense).toBeHidden();
@@ -143,7 +143,7 @@ test("money given to a project member: payment out for the Admin, payment in for
 
   // Dhruv was never added as a party, but is offered because they're on the project.
   await page.goto(`${projectUrl}/transaction`);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Transaction", exact: true }).click();
   await page.getByRole("menuitem", { name: "Payment out" }).click();
   const pay = page.getByRole("dialog", { name: "Payment out" });
   await pay.getByLabel("Party name").click();

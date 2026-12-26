@@ -2,27 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
-import { TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type TransactionType } from "@offsite/shared";
+import { usePermission } from "@/lib/company";
 import { Button } from "@/components/ui/button";
+import { moneyModule, type TxScope } from "./api";
+import { ENTRY_GROUPS, PROJECT_ONLY, type EntryKind } from "./entry-kinds";
 
-const HINTS: Record<TransactionType, string> = {
-  payment_in: "Money received, e.g. from the client",
-  payment_out: "Money paid to a vendor or contractor",
-  purchase: "Vendor bill with items and GST",
-  expense: "Paid on the spot, at site or office",
-  sales_invoice: "Bill raised to the client",
-  debit_note: "Lowers a vendor or subcontractor bill",
-  credit_note: "Lowers an invoice to the client",
-};
-
-export type MaterialEntryKind = "material_purchase" | "material_return";
-const MATERIAL_ITEMS: { kind: MaterialEntryKind; label: string; hint: string }[] = [
-  { kind: "material_purchase", label: "Material purchase", hint: "Vendor bill for material received or bought" },
-  { kind: "material_return", label: "Material return", hint: "Material sent back to the vendor" },
-];
-
-/** "+ Add" button opening a menu of transaction types (and, on a project, the material entries). */
-export function AddTransactionMenu({ onPick, onPickMaterial }: { onPick: (t: TransactionType) => void; onPickMaterial?: (k: MaterialEntryKind) => void }) {
+/** "+ Transaction": everything this person may enter, in groups. */
+export function AddTransactionMenu({ scope, onPick }: { scope: TxScope; onPick: (kind: EntryKind) => void }) {
+  const [billWork, seeRates] = [usePermission("subcontracts", "create"), usePermission("finance", "view")];
+  const allowed = { projectEdit: usePermission("project", "edit"), moneyEdit: usePermission(moneyModule(scope), "edit"), subcontracts: billWork && seeRates, equipment: usePermission("equipment") };
+  const onProjects = usePermission("finance", "create");
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,48 +25,36 @@ export function AddTransactionMenu({ onPick, onPickMaterial }: { onPick: (t: Tra
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  const groups = ENTRY_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => (!i.needs || allowed[i.needs]) && (onProjects || !PROJECT_ONLY.includes(i.kind))) })).filter((g) => g.items.length);
   return (
     <div ref={ref} className="relative">
       <Button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        <Plus className="h-4 w-4" /> Add <ChevronDown className="h-3.5 w-3.5" />
+        <Plus className="h-4 w-4" /> Transaction <ChevronDown className="h-3.5 w-3.5" />
       </Button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 max-h-[70vh] w-64 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg">
-          {TRANSACTION_TYPES.map((t) => (
-            <button
-              key={t}
-              role="menuitem"
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onPick(t);
-              }}
-              className="block w-full px-3 py-2 text-left hover:bg-surface"
-            >
-              <span className="block text-sm text-text">{TRANSACTION_TYPE_LABELS[t]}</span>
-              <span className="block text-xs text-muted">{HINTS[t]}</span>
-            </button>
-          ))}
-          {onPickMaterial && (
-            <>
-              <p className="mt-1 border-t border-line px-3 pb-1 pt-2 text-xs font-medium text-muted">Material</p>
-              {MATERIAL_ITEMS.map((m) => (
+        <div role="menu" aria-label="New transaction" className="absolute right-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg">
+          {groups.map((g, i) => (
+            <div key={g.title} role="group" aria-label={g.title} className={i ? "mt-1 border-t border-line pt-1" : undefined}>
+              <p className="px-3 pb-1 pt-1.5 text-xs font-medium text-muted" aria-hidden>
+                {g.title}
+              </p>
+              {g.items.map((item) => (
                 <button
-                  key={m.kind}
+                  key={item.kind}
                   role="menuitem"
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    onPickMaterial(m.kind);
+                    onPick(item.kind);
                   }}
-                  className="block w-full px-3 py-2 text-left hover:bg-surface"
+                  className="block w-full px-3 py-2 text-left hover:bg-surface focus-visible:bg-surface focus-visible:outline-none"
                 >
-                  <span className="block text-sm text-text">{m.label}</span>
-                  <span className="block text-xs text-muted">{m.hint}</span>
+                  <span className="block text-sm text-text">{item.label}</span>
+                  <span className="block text-xs text-muted">{item.hint}</span>
                 </button>
               ))}
-            </>
-          )}
+            </div>
+          ))}
         </div>
       )}
     </div>

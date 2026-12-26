@@ -12,13 +12,14 @@ export interface StockLevel {
   wastage: number;
   transferOut: number;
   returned: number;
+  sold: number;
   /** Received + transfer in (defective quantity not counted). */
   stockIn: number;
   stockOut: number;
   stock: number;
 }
 
-const empty = (): StockLevel => ({ received: 0, transferIn: 0, used: 0, wastage: 0, transferOut: 0, returned: 0, stockIn: 0, stockOut: 0, stock: 0 });
+const empty = (): StockLevel => ({ received: 0, transferIn: 0, used: 0, wastage: 0, transferOut: 0, returned: 0, sold: 0, stockIn: 0, stockOut: 0, stock: 0 });
 const KEY: Record<MaterialEntryType, keyof StockLevel> = {
   received: 'received',
   transfer_in: 'transferIn',
@@ -26,6 +27,7 @@ const KEY: Record<MaterialEntryType, keyof StockLevel> = {
   wastage: 'wastage',
   transfer_out: 'transferOut',
   returned: 'returned',
+  sold: 'sold',
 };
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 

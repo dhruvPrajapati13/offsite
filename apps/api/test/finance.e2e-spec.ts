@@ -133,7 +133,7 @@ describe('Company Finance (e2e)', () => {
         }
         await as(token).post(`${c}/accounts`).send({ name: 'Office', type: 'cash' }).expect(403);
         await as(token).post(`${c}/transactions`).send({ type: 'expense', date: today(), amount: 300 }).expect(403);
-        await as(token).post(`${c}/payment-requests`).send({ amount: 100, purpose: 'Office' }).expect(403);
+        await as(token).post(`${c}/payment-requests`).send({ amount: 100, purpose: 'Office', neededBy: today() }).expect(403);
       }
     });
 
@@ -178,8 +178,8 @@ describe('Company Finance (e2e)', () => {
       const at = (id: string) => `/companies/${owner.companyId}/projects/${id}/payment-requests`;
       const site = as(people.site_engineer.token);
       const pm = as(people.project_manager.token);
-      const other = (await pm.post(`${c}/payment-requests`).send({ projectId, amount: 700, purpose: 'Crane hire' }).expect(201)).body.id;
-      const office = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 50, purpose: 'Office tea' }).expect(201)).body.id;
+      const other = (await pm.post(`${c}/payment-requests`).send({ projectId, amount: 700, purpose: 'Crane hire', neededBy: today() }).expect(201)).body.id;
+      const office = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 50, purpose: 'Office tea', neededBy: today() }).expect(201)).body.id;
       const ids = (b: { items: { id: string }[] }) => b.items.map((r) => r.id);
 
       const mine = (await site.get(at(projectId)).expect(200)).body;
@@ -193,7 +193,8 @@ describe('Company Finance (e2e)', () => {
         const wb = new ExcelJS.Workbook();
         const file = await who.get(`${at(projectId)}/export`).responseType('blob').expect(200);
         await wb.xlsx.load(file.body);
-        return (wb.worksheets[0].getColumn(5).values as string[]).slice(2);
+        const details = (wb.worksheets[0].getRow(1).values as string[]).indexOf('Details');
+        return (wb.worksheets[0].getColumn(details).values as string[]).slice(2);
       };
       expect(await sheet(pm)).toEqual(['Crane hire', 'Advance for shuttering material']);
       expect(await sheet(site)).toEqual(['Advance for shuttering material']);
@@ -237,7 +238,7 @@ describe('Company Finance (e2e)', () => {
     });
 
     it('reserves listing and withdrawing pending requests for admins', async () => {
-      const r = await as(people.project_manager.token).post(`${c}/payment-requests`).send({ projectId, amount: 500, purpose: 'Diesel for generator' }).expect(201);
+      const r = await as(people.project_manager.token).post(`${c}/payment-requests`).send({ projectId, amount: 500, purpose: 'Diesel for generator', neededBy: today() }).expect(201);
       await as(people.site_engineer.token).get(`${c}/payment-requests`).expect(403);
       expect((await as(owner.token).get(`${c}/payment-requests`).expect(200)).body.items).toHaveLength(2);
       await as(people.project_manager.token).del(`${c}/payment-requests/${r.body.id}`).expect(403);
@@ -333,7 +334,7 @@ describe('Company Finance (e2e)', () => {
     });
 
     it('pays a request for Others as an expense marked Others', async () => {
-      const req = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 900, purpose: 'Day labour', projectId, otherParty: true }).expect(201)).body;
+      const req = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 900, purpose: 'Day labour', projectId, otherParty: true, neededBy: today() }).expect(201)).body;
       expect(req).toMatchObject({ party: null, otherParty: true, status: 'pending' });
       const company = `/companies/${owner.companyId}`;
       const approval = (await as(owner.token).get(`${company}/approvals`).expect(200)).body.find((a: { docId: string }) => a.docId === req.id);

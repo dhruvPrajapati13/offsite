@@ -81,7 +81,7 @@ function BillView() {
           {!proforma && b.approvalStatus === "approved" && b.dueNow > 0 && canBill && <Button onClick={() => setOpen("receive")}><Plus className="h-4 w-4" /> Payment in</Button>}
           {proforma && b.status === "open" && canBill && <Button onClick={() => setOpen("convert")}>Convert to invoice</Button>}
           {proforma && b.invoiceId && <Link href={`${back}/bill/${b.invoiceId}`} className="text-sm font-medium text-brand-700 hover:underline">Open the invoice</Link>}
-          {!proforma && canEdit && !b.retentionReleasedAt && <Button variant="secondary" onClick={() => setOpen("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
+          {(proforma ? b.status === "open" && canBill : canEdit && !b.retentionReleasedAt) && <Button variant="secondary" onClick={() => setOpen("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
           <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print or save as PDF</Button>
           <RowMenu
             items={[
@@ -160,7 +160,7 @@ function BillView() {
         </div>
       )}
 
-      {open === "edit" && <BillFormDrawer projectId={projectId} boq={boq.data} kind={b.kind} bill={b} files={b.attachments} onClose={() => setOpen(null)} />}
+      {open === "edit" && <BillFormDrawer projectId={projectId} boq={boq.data} kind={b.kind} proforma={proforma} bill={b} files={b.attachments} onClose={() => setOpen(null)} />}
       {open === "receive" && <TransactionFormDrawer scope={{ projectId }} type="payment_in" prefill={{ partyId: b.clientId, projectId, amount: b.dueNow, billIds: [b.id], notes: `Received against ${b.number}` }} onClose={() => setOpen(null)} onSaved={() => void invalidate()} />}
       {(open === "convert" || open === "release") && (
         <Dialog open onClose={() => setOpen(null)} title={open === "convert" ? "Convert to an invoice" : "Release the retention"}>

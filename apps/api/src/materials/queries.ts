@@ -128,6 +128,7 @@ export function entryCounterpart(
   switch (e.type) {
     case 'received':
     case 'returned':
+    case 'sold':
       return e.partyId ? names.party.get(e.partyId)?.name ?? null : null;
     case 'transfer_out':
       return e.toProjectId ? `To ${names.project.get(e.toProjectId)?.name ?? 'another project'}` : null;

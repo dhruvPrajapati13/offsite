@@ -22,6 +22,7 @@ const TONE: Record<MaterialEntryType, "green" | "red" | "amber" | "blue" | "neut
   wastage: "amber",
   transfer_out: "blue",
   returned: "neutral",
+  sold: "blue",
 };
 
 /** "Recent entries" sub-tab: every stock entry on the project, newest first. */
@@ -45,7 +46,7 @@ export function RecentEntries({ projectId, onOpen }: { projectId: string; onOpen
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : !list.rows.length ? (
-        <EmptyState title="No entries yet">Received, used, transferred and returned material shows here.</EmptyState>
+        <EmptyState title="No entries yet">Received, used, transferred, returned and sold material shows here.</EmptyState>
       ) : (
         <ul className="divide-y divide-line">
           {list.rows.map((e) => {
@@ -89,7 +90,7 @@ export function EntryDetailDrawer({ projectId, entryId, onClose }: { projectId: 
   const [busy, setBusy] = useState(false);
   const e = detail.data;
   const priced = e?.lines.some((l) => l.rate !== null);
-  const deletable = e && !e.billId && e.type !== "returned" && !e.lines.some((l) => l.billed) && !(e.type === "transfer_out" && e.receivedOn);
+  const deletable = e && !e.billId && e.type !== "returned" && e.type !== "sold" && !e.lines.some((l) => l.billed) && !(e.type === "transfer_out" && e.receivedOn);
 
   async function remove() {
     setBusy(true);

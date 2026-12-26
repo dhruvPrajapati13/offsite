@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SYSTEM_TRANSACTION_TYPES, WRITE_OFF_TYPES, type BillPaymentStatus, type ModuleKey, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
+import { SYSTEM_TRANSACTION_TYPES, transactionLabel, WRITE_OFF_TYPES, type BillPaymentStatus, type BillType, type ModuleKey, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
@@ -58,10 +58,12 @@ export interface OpenBill {
   total: number;
   settled: number;
   balanceDue: number;
+  /** Asked for in payment requests not paid yet. */
+  requested: number;
 }
 
 /** Open bills of a party, for a payment to settle (purchase bills for a payment out, invoices for a payment in). In company Finance, projectId narrows to one project. */
-export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?: string; excludePaymentId?: string; type?: "purchase" | "sales_invoice" } = {}) {
+export function useOpenBills(scope: TxScope, partyId: string, opts: { projectId?: string; excludePaymentId?: string; type?: BillType } = {}) {
   const companyId = useCompanyId();
   const params = new URLSearchParams({ partyId });
   if (opts.type) params.set("type", opts.type);
@@ -93,8 +95,16 @@ export interface Transaction {
   paymentMode: string | null;
   /** Payment in/out with a staff or worker party. */
   staffPaymentType: StaffPaymentType | null;
-  /** Expense or payment out paid from this staff/worker party's petty cash (no company account moved). */
+  /** Who paid when no company account moved: a staff/worker party's petty cash, or the payer of a party to party payment. */
   chargedTo?: { id: string; name: string; type: PartyType } | null;
+  task?: { id: string; name: string } | null;
+  /** The date on a cheque, which can be ahead of the entry's. */
+  chequeDate?: string | null;
+  /** Bills: when they are due. */
+  dueDate?: string | null;
+  /** Equipment expense: the days it was hired for. */
+  periodFrom?: string | null;
+  periodTo?: string | null;
   reference: string | null;
   notes: string | null;
   subtotal: number;
@@ -119,7 +129,7 @@ export interface Transaction {
   /** Purchase bills and sales invoices: what is paid against it and what is still due. */
   billPayment: BillPayment | null;
   /** Payments: the bills it settles. */
-  settles: { billId: string; reference: string | null; date: string; billTotal: number; amount: number }[];
+  settles: { billId: string; billType: BillType; reference: string | null; date: string; billTotal: number; amount: number }[];
   /**
    * Set when the person looking is on the other end of the payment: the type from their side. Whoever gives sees
    * a payment out, whoever receives sees a payment in.
@@ -164,6 +174,13 @@ export interface TransactionFilters {
   projectId?: string;
   status?: ApprovalState | "";
   partyId?: string;
+  /** Category: the kind of party. */
+  partyType?: PartyType | "";
+  costCodeId?: string;
+  /** The user who entered it. */
+  createdById?: string;
+  paymentMode?: string;
+  accountId?: string;
 }
 
 export function transactionQuery(filters: TransactionFilters) {
@@ -193,6 +210,42 @@ export function useTransaction(scope: TxScope, id: string | null) {
   });
 }
 
+/** The people who entered something here, for the "Entered by" filter. */
+export function useEnteredBy(scope: TxScope, enabled: boolean) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["transactions", companyId, scopeKey(scope), "entered-by"],
+    queryFn: () => api<{ id: string; name: string }[]>(`${txBase(companyId, scope)}/entered-by`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** A bill, and the payments and notes of its party that settle it or still could. */
+export interface SettlementOptions {
+  bill: { id: string; version: number; type: BillType; approvalStatus: ApprovalState; total: number; retentionHeld: number };
+  payments: {
+    id: string; type: TransactionKind; number: string | null; date: string; reference: string | null; paymentMode: string | null; approvalStatus: ApprovalState; total: number;
+    /** Of it on this bill now, and the most that can be: what no other bill uses. */
+    amount: number;
+    available: number;
+    /** A note counts in full or not at all. */
+    whole: boolean;
+    /** A write-off: undone by deleting it. */
+    locked: boolean;
+  }[];
+}
+export function useSettlementOptions(scope: TxScope, billId: string) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ["transactions", companyId, scopeKey(scope), "settlements", billId],
+    queryFn: () => api<SettlementOptions>(`${txBase(companyId, scope)}/${billId}/settlements`),
+    retry: false,
+    // Always what is free now, never what was free when it was last opened.
+    gcTime: 0,
+  });
+}
+
 /** The number a new payment or note gets. */
 export function useNextPaymentNumber(type: TransactionType, enabled: boolean) {
   const companyId = useCompanyId();
@@ -203,7 +256,7 @@ export function useNextPaymentNumber(type: TransactionType, enabled: boolean) {
   });
 }
 
-/** After a money change: transactions, party balances/ledgers, project totals and Finance figures. */
+/** After a money change: transactions, party balances/ledgers, project totals, Finance figures, and the stock and BOQ bills behind an entry. */
 export function useInvalidateMoney() {
   const qc = useQueryClient();
   const companyId = useCompanyId();
@@ -214,11 +267,16 @@ export function useInvalidateMoney() {
       qc.invalidateQueries({ queryKey: ["projects", companyId] }),
       qc.invalidateQueries({ queryKey: ["finance", companyId] }),
       qc.invalidateQueries({ queryKey: ["approvals", companyId] }),
+      qc.invalidateQueries({ queryKey: ["materials", companyId] }),
+      qc.invalidateQueries({ queryKey: ["boq", companyId] }),
     ]);
 }
 
 /** The type as it reads to the person looking. */
 export const shownType = (t: Pick<Transaction, "type" | "myType">): TransactionKind => t.myType ?? t.type;
+
+/** What the entry is called for the person looking: "Material purchase", "Equipment expense", "Payment in", ... */
+export const entryLabel = (t: Pick<Transaction, "type" | "myType" | "isMaterial" | "workOrderId" | "equipment">) => transactionLabel({ ...t, type: shownType(t) });
 
 /** Entries posted by Payroll: shown everywhere, edited only in Payroll. */
 export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as readonly string[]).includes(t);
@@ -246,6 +304,7 @@ export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blu
   material_transfer: "neutral",
   debit_note: "green",
   credit_note: "amber",
+  party_payment: "blue",
   write_off_payable: "neutral",
   write_off_receivable: "neutral",
 };
@@ -253,9 +312,10 @@ export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blu
 export const NEW_TITLES: Record<TransactionType, string> = {
   payment_in: "Payment in",
   payment_out: "Payment out",
-  purchase: "New purchase bill",
-  expense: "New expense",
+  purchase: "Other expense",
+  expense: "Site expense",
   sales_invoice: "New sales invoice",
   debit_note: "New debit note",
   credit_note: "New credit note",
+  party_payment: "Party to party",
 };

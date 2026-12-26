@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import {
   accountSchema,
@@ -7,18 +8,18 @@ import {
   MONEY_OUT_TYPES,
   partyDisplayName,
   round2,
-  TRANSACTION_TYPE_LABELS,
   transferSchema,
   type TransactionKind,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
-import { POSTED } from '../common/money.js';
+import { entryLabel, LABEL_ITEMS, POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
+import { statementWorkbook } from './account-export.js';
 
 const uuid = { schema: z.uuid() };
 type AccountBody = z.output<typeof accountSchema>;
@@ -40,6 +41,7 @@ export class AccountsController {
     const moves = await this.finance.movements(member.companyId, { accountIds: rows.map((r) => r.id) });
     return rows.map((a) => {
       const m = moves.get(a.id);
+      const balance = FinanceService.balance(Number(a.openingBalance), m);
       return {
         id: a.id,
         version: a.version,
@@ -48,10 +50,16 @@ export class AccountsController {
         bankName: a.bankName,
         accountNumber: a.accountNumber,
         ifsc: a.ifsc,
+        holderName: a.holderName,
+        bankAddress: a.bankAddress,
+        iban: a.iban,
+        upiId: a.upiId,
+        overdraftLimit: num(a.overdraftLimit),
         openingBalance: num(a.openingBalance)!,
         moneyIn: round2((m?.moneyIn ?? 0) + (m?.transfersIn ?? 0)),
         moneyOut: round2((m?.moneyOut ?? 0) + (m?.transfersOut ?? 0)),
-        balance: FinanceService.balance(Number(a.openingBalance), m),
+        balance,
+        overLimit: FinanceService.overLimit(balance, a),
       };
     });
   }
@@ -106,6 +114,27 @@ export class AccountsController {
     @Param('accountId', uuid) accountId: string,
     @Query({ schema: dateRangeQuerySchema }) q: z.output<typeof dateRangeQuerySchema>,
   ) {
+    return this.buildStatement(member, accountId, q);
+  }
+
+  /** The statement as an Excel sheet, for the same dates. */
+  @Get('accounts/:accountId/statement/export')
+  async exportStatement(
+    @CurrentMember() member: MemberContext,
+    @Param('accountId', uuid) accountId: string,
+    @Query({ schema: dateRangeQuerySchema }) q: z.output<typeof dateRangeQuerySchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const statement = await this.buildStatement(member, accountId, q);
+    const name = statement.account.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'account';
+    res.setHeader('Cache-Control', 'no-store');
+    return new StreamableFile(await statementWorkbook(statement), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="${name}-statement.xlsx"`,
+    });
+  }
+
+  private async buildStatement(member: MemberContext, accountId: string, q: z.output<typeof dateRangeQuerySchema>) {
     const account = await this.find(member, accountId);
     const from = q.from ? new Date(q.from) : null;
     const to = q.to ? new Date(q.to) : null;
@@ -115,7 +144,7 @@ export class AccountsController {
     const [txs, transfers] = await Promise.all([
       this.prisma.transaction.findMany({
         where: { companyId: member.companyId, ...POSTED, accountId, ...(from || to ? { date: range } : {}) },
-        include: { party: { select: { name: true } }, project: { select: { name: true } } },
+        include: { party: { select: { name: true } }, project: { select: { name: true } }, items: LABEL_ITEMS },
       }),
       this.prisma.accountTransfer.findMany({
         where: { companyId: member.companyId, deletedAt: null, OR: [{ fromAccountId: accountId }, { toAccountId: accountId }], ...(from || to ? { date: range } : {}) },
@@ -135,7 +164,7 @@ export class AccountsController {
         kind: 'transaction',
         date: t.date,
         createdAt: t.createdAt,
-        description: [TRANSACTION_TYPE_LABELS[type], partyDisplayName(t) ?? t.notes].filter(Boolean).join(' · '),
+        description: [entryLabel(t), partyDisplayName(t) ?? t.notes].filter(Boolean).join(' · '),
         projectName: t.project?.name ?? null,
         reference: t.reference,
         moneyIn: isIn ? total : 0,
@@ -163,7 +192,7 @@ export class AccountsController {
       return { id: e.id, kind: e.kind, date: isoDate(e.date), description: e.description, projectName: e.projectName, reference: e.reference, moneyIn: e.moneyIn, moneyOut: e.moneyOut, balance: running };
     });
     return {
-      account: { id: account.id, name: account.name, type: account.type },
+      account: { id: account.id, name: account.name, type: account.type, bankName: account.bankName, accountNumber: account.accountNumber },
       from: q.from ?? null,
       to: q.to ?? null,
       openingBalance: round2(opening),

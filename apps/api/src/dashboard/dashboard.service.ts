@@ -10,7 +10,6 @@ import {
   countTasks,
   rollUpTasks,
   round2,
-  TRANSACTION_TYPE_LABELS,
   type ActivityItem,
   type CompanyDashboard,
   type DashboardProjectRow,
@@ -19,7 +18,7 @@ import {
 } from '@offsite/shared';
 import { treeTask } from '../tasks/tasks.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { COMPANY_MONEY, isCompanyMoney, POSTED, formatInr } from '../common/money.js';
+import { COMPANY_MONEY, entryLabel, formatInr, isCompanyMoney, LABEL_ITEMS, POSTED } from '../common/money.js';
 import { canOpenLink } from '../common/links.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { todayIso } from '../common/today.js';
@@ -354,7 +353,7 @@ export class DashboardService {
             where: txWhere,
             orderBy: { createdAt: 'desc' },
             take,
-            include: { party: { select: { name: true, memberId: true } }, project: { select: { name: true } } },
+            include: { party: { select: { name: true, memberId: true } }, project: { select: { name: true } }, items: LABEL_ITEMS },
           })
         : [],
       this.prisma.approvalRequest.findMany({
@@ -403,7 +402,7 @@ export class DashboardService {
         return {
           id: `tx-${t.id}`,
           kind: 'transaction' as const,
-          title: `${TRANSACTION_TYPE_LABELS[myType ?? t.type]} ${formatInr(Number(t.total))}`,
+          title: `${entryLabel({ ...t, type: myType ?? t.type })} ${formatInr(Number(t.total))}`,
           // A payment to this member: their own name says nothing; the actor is who gave it.
           detail: (myType ? null : partyDisplayName(t)) ?? t.notes ?? null,
           actor: t.createdById ? user.get(t.createdById) ?? null : null,

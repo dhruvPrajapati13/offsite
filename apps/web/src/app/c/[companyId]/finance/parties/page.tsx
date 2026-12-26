@@ -30,7 +30,8 @@ import { useInvalidateParties, type Party } from "@/features/parties/api";
 import { useCompanyLedger, useCompanyParties, type CompanyParty, type LedgerCategory, type LedgerEntry } from "@/features/finance/api";
 import { TransactionDetailDrawer } from "@/features/transactions/transaction-detail";
 import { TransactionFormDrawer, type PaymentPrefill } from "@/features/transactions/transaction-form";
-import type { TransactionDetail } from "@/features/transactions/api";
+import { entryLabel, type TransactionDetail } from "@/features/transactions/api";
+import { PartyPaymentDrawer } from "@/features/transactions/party-payment-form";
 
 const COMPANY_SCOPE = { company: true } as const;
 
@@ -372,8 +373,8 @@ function actionsFor(type: PartyType): LedgerAction[] {
       : STAFF_PARTY_TYPES.includes(type)
         ? [{ label: "Site expense", type: "expense", tone: "neutral", pettyCash: true }]
         : [
-            { label: "Purchase bill", type: "purchase", tone: "neutral" },
-            { label: "Expense", type: "expense", tone: "neutral" },
+            { label: "Other expense", type: "purchase", tone: "neutral" },
+            { label: "Site expense", type: "expense", tone: "neutral" },
           ];
   return [{ label: "Payment in", type: "payment_in", tone: "in" }, { label: "Payment out", type: "payment_out", tone: "out" }, ...extra];
 }
@@ -537,12 +538,16 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
               projectId: bill.project?.id ?? null,
               amount: bill.billPayment?.balanceDue ?? bill.total,
               billIds: [bill.id],
-              notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${bill.isMaterial ? "material purchase" : "purchase bill"}`}${bill.reference ? ` ${bill.reference}` : ""}`,
+              notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${entryLabel(bill).toLowerCase()}`}${bill.reference ? ` ${bill.reference}` : ""}`,
             },
           });
         }}
       />
-      <TransactionFormDrawer scope={COMPANY_SCOPE} type={null} transaction={editing ?? undefined} onClose={() => setEditing(null)} />
+      {editing?.type === "party_payment" ? (
+        <PartyPaymentDrawer scope={COMPANY_SCOPE} transaction={editing} onClose={() => setEditing(null)} />
+      ) : (
+        <TransactionFormDrawer scope={COMPANY_SCOPE} type={null} transaction={editing ?? undefined} onClose={() => setEditing(null)} />
+      )}
       {adding && <TransactionFormDrawer scope={COMPANY_SCOPE} type={adding.type} prefill={adding.prefill} onClose={() => setAdding(null)} />}
     </Card>
   );

@@ -23,7 +23,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   const costCode = async (code: string) => (await prisma.costCode.findFirst({ where: { companyId, code } }))?.id ?? null;
 
   const bank = await prisma.account.create({
-    data: { companyId, name: 'HDFC Current A/c', type: 'bank', bankName: 'HDFC Bank', accountNumber: '50200012345678', ifsc: 'HDFC0001234', openingBalance: 3500000 },
+    data: { companyId, name: 'HDFC Current A/c', type: 'bank', bankName: 'HDFC Bank', accountNumber: '50200012345678', ifsc: 'HDFC0001234', holderName: 'Demo Constructions', bankAddress: 'MG Road, Indore', upiId: 'accounts@hdfcbank', overdraftLimit: 500000, openingBalance: 3500000 },
   });
   const cash = await prisma.account.create({ data: { companyId, name: 'Site cash', type: 'cash', openingBalance: 50000 } });
 
@@ -63,6 +63,14 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
     },
   });
 
+  // Claimed as the API would, so the next request carries on from here.
+  let requests = 0;
+  const requestNumber = async () => {
+    const number = `PR-${++requests}`;
+    await prisma.documentNumber.create({ data: { companyId, series: 'PR', key: number.toLowerCase(), number } });
+    return number;
+  };
+
   // Payment requests from site go to the Admin.
   const rule = await prisma.approvalRule.create({
     data: { companyId, docType: 'payment_request', name: 'Site payment requests', levels: { create: { level: 1, roleId: adminRole.id } } },
@@ -73,6 +81,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   const pending = await prisma.paymentRequest.create({
     data: {
       companyId,
+      number: await requestNumber(),
       projectId: project.id,
       partyId: vendor?.id ?? null,
       costCodeId: await costCode('CC-01'),
@@ -112,6 +121,7 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   const approved = await prisma.paymentRequest.create({
     data: {
       companyId,
+      number: await requestNumber(),
       projectId: project.id,
       partyId: electrician?.id ?? null,
       costCodeId: await costCode('CC-03'),
@@ -164,10 +174,12 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   await prisma.paymentRequest.create({
     data: {
       companyId,
+      number: await requestNumber(),
       projectId: project.id,
       costCodeId: await costCode('CC-07'),
       amount: 6500,
       purpose: 'Drinking water cans and first-aid kit',
+      neededBy: day(-5),
       status: 'paid',
       paidAt: day(-5),
       transactionId: paidTx.id,

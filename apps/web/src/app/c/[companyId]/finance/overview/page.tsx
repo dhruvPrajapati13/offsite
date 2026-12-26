@@ -83,6 +83,7 @@ function Overview() {
                     <span className="flex min-w-0 items-center gap-1.5 truncate">
                       {a.type === "cash" ? <Banknote className="h-3.5 w-3.5 text-muted" /> : <Landmark className="h-3.5 w-3.5 text-muted" />}
                       {a.name}
+                      {a.overLimit > 0 && <span className="text-xs text-red-700">over limit</span>}
                     </span>
                     <span className={cn("num", a.balance < 0 && "text-red-700")}>{formatINR(a.balance)}</span>
                   </li>

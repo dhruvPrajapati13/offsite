@@ -80,13 +80,16 @@ erDiagram
   WorkOrder ||--o{ Transaction : "billed by"
   MaterialEntry ||--o| Transaction : "billed by"
   Transaction ||--o{ BillSettlement : "settled by"
+  ProformaInvoice |o--o| Transaction : "converted into"
+  PaymentRequest |o--o| Transaction : "paid by"
   Equipment ||--o{ EquipmentReading : records
 ```
 
-- **`Transaction` is the only ledger.** Client bills, purchase bills, subcontract bills, payments, expenses, salaries, notes and write-offs are all transactions of different types. Balances, dashboards and reports read this one table, so they can't disagree.
+- **`Transaction` is the only ledger.** Client bills, purchase bills, subcontract bills, payments, payments from one party to another, expenses, salaries, notes and write-offs are all transactions of different types. Balances, dashboards and reports read this one table, so they can't disagree.
 - **`MaterialEntry` is the only stock record.** Stock is never stored. It is always added up from the entries.
-- **`BillSettlement`** ties a payment to the bills it pays.
-- **`DocumentNumber`** holds every number used for requests, receipts, challans, returns, invoices, proformas, BOQs and orders. A number is claimed once per company and series, even when two people save together.
+- **`BillSettlement`** ties a payment to the bills it pays. What a bill still has due is worked out from these rows, never stored.
+- **`ProformaInvoice` and `PaymentRequest`** are not in the ledger. They count nowhere until one is converted into an invoice and the other is paid.
+- **`DocumentNumber`** holds every number used for requests, receipts, challans, returns, invoices, proformas, payment requests, BOQs and orders. A number is claimed once per company and series, even when two people save together.
 - **Deleting** a transaction, task or material entry hides it. It stops counting but stays in the database.
 
 ## The two main flows
@@ -125,6 +128,88 @@ flowchart LR
 
 Subcontracts work the same way: a work order, then measured work, then a bill with retention, then payment.
 
+## Finance
+
+Money is entered from **+ Transaction**, on a project's Transactions page or in company Finance. Company Finance asks for the project first. An entry can also belong to the office and no project, except for what only a project can have: material, proformas and subcontract bills.
+
+### What each entry does
+
+| Entry | Saved as | Party balance | Company account | Income or cost |
+| --- | --- | --- | --- | --- |
+| Payment in | `payment_in` | they owe less | money in | |
+| Payment out | `payment_out` | we owe less | money out | |
+| Party to party | `party_payment` | the payer owes less, and we owe the receiver less | none | |
+| Sales invoice | `sales_invoice` | they owe more | | income |
+| Material sale | `sales_invoice` with materials, and a `sold` stock entry | they owe more | | income |
+| Material purchase, subcontract bill, other expense, equipment expense | `purchase` | we owe more | | cost |
+| Material return, debit note | `material_return`, `debit_note` | we owe less | | less cost |
+| Credit note | `credit_note` | they owe less | | less income |
+| Journal entry | `write_off_payable` or `write_off_receivable` | clears what is left | none | less cost or less income |
+| I paid, for something bought | `expense` | lowers the petty cash of whoever paid | money out, unless paid from petty cash | cost |
+| I paid, to a party | `payment_out` | we owe them less, and the payer holds less petty cash | none when paid from petty cash | |
+| I received | `party_payment` to the person's own party | the payer owes less, and the person holds more petty cash | none | |
+
+- **A bill counts as cost on the day it is booked, and as money out only when it is paid.** An expense of ₹100 with ₹40 paid is ₹100 of cost, ₹40 of money out and ₹60 due.
+- **Paid now** on a bill saves a payment of its own that settles the bill, so the account and the bill always agree.
+- A `purchase` is named on screen after what it is for: Material purchase, Subcontract bill, Equipment expense or Other expense.
+- A bank transfer or cheque needs a bank account. Entries saved before this rule stay as they are until their amount, method or account changes.
+- Someone with no staff or worker party of their own has no petty cash. For them, "I received" is a payment into a company account.
+
+### Settling bills
+
+```mermaid
+flowchart LR
+  A[Payment, note or write-off] -->|settles| B[Bill or invoice]
+  B --> C{Anything left?}
+  C -->|All| D[Unpaid]
+  C -->|Some| E[Partly paid]
+  C -->|None| F[Paid]
+```
+
+- A payment settles bills when it is entered. Later, **Settled amount → View** on a bill moves the party's payments and notes on or off it. No money moves: what is taken off goes back to being an advance.
+- Due = total − settled − retention held. Payments waiting for approval hold their share, so two people can't settle the same amount.
+- A payment never settles more than its own amount or more than the bill has due. A party to party payment counts in full on each side: once against the payer's invoices and once against the receiver's bills.
+- A debit or credit note goes on one bill, in full. A write-off is undone by deleting it.
+
+### Payment requests
+
+```mermaid
+stateDiagram-v2
+  [*] --> Awaiting: raised
+  Awaiting --> Approved: approved
+  Awaiting --> Rejected: rejected
+  Approved --> Paid: paid from an account
+  Paid --> Approved: its payment is deleted or rejected
+  Awaiting --> [*]: withdrawn
+  Approved --> [*]: withdrawn
+```
+
+- Approval and payment are shown as two separate statuses, because they answer different questions.
+- A request is for a bill, an advance on a purchase order, work order or BOQ, a labour advance, petty cash or something else. The document it is raised against must belong to that party and project, and an order must be open and approved.
+- Unpaid requests on a bill can't add up to more than it has due.
+- Paying one records the payment and settles its bill. If the bill has less due by then, the rest stays with the party as an advance.
+
+### Proforma invoices
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open: from BOQ items or typed
+  Open --> Converted: raise the invoice, once
+  Open --> Cancelled: cancelled
+  Converted --> Open: its invoice is deleted
+  Open --> [*]: deleted
+```
+
+An open proforma can be changed. One made from a BOQ is changed there, where its quantities are checked again when it is converted.
+
+### Filters and totals
+
+One set of filters covers the project and company lists: type, party, category, cost code, who entered it, method, account, status and dates, plus project in company Finance. **The cards, the rows and the Excel export all follow the filters. The cards count approved entries only.** All three use the same query (`transactionWhere`), so they can't disagree.
+
+### Accounts
+
+An account's balance is its opening balance, plus money in, less money out, with transfers added or taken off. An account can have an overdraft limit; going past it shows a warning but doesn't block the payment.
+
 ## Status flows
 
 | Record | Statuses | Notes |
@@ -134,6 +219,7 @@ Subcontracts work the same way: a work order, then measured work, then a bill wi
 | Material request | Pending → Approved or Rejected | |
 | Transaction, order, payroll run | Pending → Approved or Rejected | Approved at once if no rule or control asks for approval |
 | Payment request | Pending → Approved → Paid, or Rejected | Deleting or rejecting its payment returns it to Approved |
+| Proforma invoice | Open → Converted, or Cancelled | Deleting the invoice it became opens it again |
 | Task | Not started, Ongoing, On hold, Needs revision, Cancelled, Completed | "Late" is worked out from the dates, not chosen |
 | To-do | Open → Done | |
 
@@ -142,7 +228,7 @@ Subcontracts work the same way: a work order, then measured work, then a bill wi
 | Rejected | Result |
 | --- | --- |
 | Purchase bill for received goods | The goods stay in stock and the receipt can be billed again |
-| Vendor return | The goods go back into stock |
+| Vendor return, material sale | The goods go back into stock |
 | Client or subcontract bill | The quantities can be billed again |
 | Labour contractor bill | Its attendance days can be billed again |
 | Payment | The bills it settled are due again |
@@ -202,6 +288,7 @@ Only approved entries that aren't deleted count.
 | Credit note, write-off on an invoice | they owe less | less income |
 | Purchase bill | we owe more | cost |
 | Payment out | we owe less | |
+| Party to party | the payer owes less, we owe the receiver less | |
 | Debit note, vendor return, write-off on a bill | we owe less | less cost |
 | Expense, salary | | cost |
 
@@ -214,7 +301,7 @@ Only approved entries that aren't deleted count.
 
 ## Stock rules
 
-**Stock** = received + transferred in − used − wasted − transferred out − returned. Defective goods on a transfer aren't counted.
+**Stock** = received + transferred in − used − wasted − transferred out − returned − sold. Defective goods on a transfer aren't counted.
 
 - Goods count when they arrive, whether or not the bill is approved.
 - Nothing can be taken out beyond what is in stock, to 3 decimals. An entry can't be deleted if the goods have been used since.
@@ -246,4 +333,4 @@ Each setting is explained in [`.env.example`](../apps/api/.env.example).
 
 ## Not covered
 
-Meetings, custom fields, alternate units, sale of material, payments from one party to another, reading bills with AI, splitting a BOQ item into supply and installation, counting contractor labour without names, and checking that attendance is marked at the site.
+Meetings, custom fields, alternate units, reading bills with AI, sending entries to Tally or Zoho, splitting a BOQ item into supply and installation, counting contractor labour without names, and checking that attendance is marked at the site.

@@ -132,7 +132,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await page.goto(`/c/${companyId}/p/${towerA}/transaction`);
   // A new material purchase counts the party's received items waiting to be billed.
   await expect(async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Transaction", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: /Material purchase/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
   await page.getByRole("menuitem", { name: /Material purchase/ }).click();
@@ -183,7 +183,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
 
   // Petty cash to a staff member: picking a Staff party shows Petty cash / Salary, and no bills to settle.
   await expect(async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Transaction", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: /Payment out/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
   await page.getByRole("menuitem", { name: /Payment out/ }).click();
@@ -204,7 +204,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await expect(page.getByText("Cash · Petty cash")).toBeVisible();
 
   await expect(async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Transaction", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: /Material return/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
   await page.getByRole("menuitem", { name: /Material return/ }).click();

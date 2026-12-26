@@ -1,13 +1,13 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema, writeOffSchema } from '@offsite/shared';
+import { billSettlementsSchema, costKind, MONEY_OUT_TYPES, round2, SYSTEM_TRANSACTION_TYPES, transactionListQuerySchema, transactionSchema, writeOffSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
-import { isCompanyMoney } from '../common/money.js';
+import { isCompanyMoney, touchesParty } from '../common/money.js';
 import { ownEntries, seenBy, typeFilter } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -26,18 +26,37 @@ function assertManual(type: string) {
   }
 }
 
-/** Same filters for the project tab and company Finance. */
+/**
+ * What the filters mean, for the project tab and company Finance. The rows, the totals and the export all use this, so they
+ * always agree.
+ */
 export function transactionFilters(member: MemberContext, q: Query): Prisma.TransactionWhereInput {
   return {
-    ...(q.type ? typeFilter(member, q.type) : {}),
-    ...(q.partyId ? { partyId: q.partyId } : {}),
-    ...(q.from || q.to ? { date: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {}),
+    AND: [
+      q.type ? typeFilter(member, q.type) : {},
+      // Their entries, and what they paid for the company.
+      q.partyId ? touchesParty(q.partyId) : {},
+      q.partyType ? { party: { type: q.partyType } } : {},
+      q.costCodeId ? { costCodeId: q.costCodeId } : {},
+      q.createdById ? { createdById: q.createdById } : {},
+      q.paymentMode ? { paymentMode: q.paymentMode } : {},
+      q.accountId ? { accountId: q.accountId } : {},
+      q.status ? { approvalStatus: q.status } : {},
+      q.from || q.to ? { date: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } } : {},
+    ],
   };
+}
+
+/** Everyone who entered something in this scope, for the "Entered by" filter. */
+export async function enteredBy(prisma: PrismaService, where: Prisma.TransactionWhereInput) {
+  const rows = await prisma.transaction.groupBy({ by: ['createdById'], where: { AND: [where, { createdById: { not: null } }] } });
+  const names = await userNames(prisma, rows.map((r) => r.createdById));
+  return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Totals by type over approved entries. */
 export async function transactionSummary(prisma: PrismaService, where: Prisma.TransactionWhereInput) {
-  const sums = await prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where: { ...where, approvalStatus: 'approved' }, _sum: { total: true, cgst: true, sgst: true, igst: true } });
+  const sums = await prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where: { AND: [where, { approvalStatus: 'approved' }] }, _sum: { total: true, cgst: true, sgst: true, igst: true } });
   const add = (rows: typeof sums) => round2(rows.reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
   const get = (type: string) => add(sums.filter((s) => s.type === type));
   const gst = (type: string) => {
@@ -66,7 +85,8 @@ export async function transactionSummary(prisma: PrismaService, where: Prisma.Tr
  * - finance "view": every transaction on projects they can open, plus the totals;
  * - finance "create" without "view" (e.g. site engineers): the entries they made, and money given to them, which
  *   reads as a payment in on their side (see own-transactions).
- * Totals count approved entries only; pending and rejected ones are listed with their status.
+ * Rows, totals and export follow the filters. Totals count approved entries only; pending and rejected ones are listed with
+ * their status.
  */
 @Controller('companies/:companyId/projects/:projectId/transactions')
 export class TransactionsController {
@@ -91,9 +111,9 @@ export class TransactionsController {
   @RequirePermission('project', 'view')
   async list(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Query({ schema: listQuerySchema }) q: Query & PageQuery, @Res({ passthrough: true }) res: Response) {
     await getAccessibleProject(this.prisma, member, projectId);
-    const base = this.scope(member, projectId);
+    const where = { AND: [this.scope(member, projectId), transactionFilters(member, q)] };
     const found = await this.prisma.transaction.findMany({
-      where: { AND: [base, transactionFilters(member, q)] },
+      where,
       include: TRANSACTION_INCLUDE,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       ...page(q),
@@ -111,8 +131,8 @@ export class TransactionsController {
         attachmentCount: counts.get(r.id) ?? 0,
         waitingOn: approvals.get(r.id)?.waitingOn ?? null,
       })),
-      // Totals cover the whole project (not just the filtered rows) and only for finance viewers.
-      summary: hasPermission(member, 'finance', 'view') ? await transactionSummary(this.prisma, base) : null,
+      // Totals of everything the filters match (not just this page), for finance viewers.
+      summary: hasPermission(member, 'finance', 'view') ? await transactionSummary(this.prisma, where) : null,
       ownOnly: !hasPermission(member, 'finance', 'view'),
     };
   }
@@ -133,6 +153,13 @@ export class TransactionsController {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: `attachment; filename="transactions-${safe}.xlsx"`,
     });
+  }
+
+  @Get('entered-by')
+  @RequirePermission('project', 'view')
+  async enteredBy(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return enteredBy(this.prisma, this.scope(member, projectId));
   }
 
   /** Purchase bills (or sales invoices) of a party with a balance due, for a payment to settle. */
@@ -160,6 +187,29 @@ export class TransactionsController {
     await getAccessibleProject(this.prisma, member, projectId);
     const id = await this.transactions.create(member, projectId, body);
     return this.detail(member, projectId, id);
+  }
+
+  /** The payments and notes that settle a bill, or could. */
+  @Get(':transactionId/settlements')
+  @RequirePermission('finance', 'view')
+  async settlements(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Param('transactionId', uuid) transactionId: string) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return this.transactions.settlementOptions(this.scope(member, projectId), transactionId);
+  }
+
+  @Put(':transactionId/settlements')
+  @RequirePermission('finance', 'edit')
+  async settle(
+    @CurrentMember() member: MemberContext,
+    @Param('projectId', uuid) projectId: string,
+    @Param('transactionId', uuid) transactionId: string,
+    @Body({ schema: billSettlementsSchema }) body: z.output<typeof billSettlementsSchema>,
+  ) {
+    // Sets every payment of the bill, so it takes seeing them all.
+    if (!hasPermission(member, 'finance', 'view')) throw new ForbiddenException("Your role doesn't allow this action");
+    await getAccessibleProject(this.prisma, member, projectId);
+    await this.transactions.settleBill(member, this.scope(member, projectId), transactionId, body);
+    return this.detail(member, projectId, transactionId);
   }
 
   /** Clears what is left on a bill: rounding, a discount, or a client's bad debt. */

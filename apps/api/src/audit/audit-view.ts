@@ -49,7 +49,7 @@ export async function referenceNames(prisma: PrismaService, rows: Row[]) {
 
 const label = (key: string) => {
   const words = key.replace(/Id$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-  const special: Record<string, string> = { gstin: 'GSTIN', pan: 'PAN', ifsc: 'IFSC', cgst: 'CGST', sgst: 'SGST', igst: 'IGST', 'gst rate': 'GST rate', aadhaar: 'Aadhaar' };
+  const special: Record<string, string> = { gstin: 'GSTIN', pan: 'PAN', ifsc: 'IFSC', iban: 'IBAN', 'upi id': 'UPI ID', upi: 'UPI ID', boq: 'BOQ', cgst: 'CGST', sgst: 'SGST', igst: 'IGST', 'gst rate': 'GST rate', aadhaar: 'Aadhaar' };
   return special[words] ?? words.charAt(0).toUpperCase() + words.slice(1);
 };
 

@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Users } from "lucide-react";
-import { PARTY_TYPES, PARTY_TYPE_LABELS, partyTypeLabel, TRANSACTION_TYPE_LABELS, type PartyType, type TransactionType } from "@offsite/shared";
+import { PARTY_TYPES, PARTY_TYPE_LABELS, partyTypeLabel, type PartyType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
@@ -358,7 +358,7 @@ function LedgerDrawer({ projectId, party, onClose }: { projectId: string; party:
                   {data.entries.map((e) => (
                     <tr key={e.id} className="border-b border-line last:border-0">
                       <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
-                      <td className="px-3 py-2">{TRANSACTION_TYPE_LABELS[e.type as TransactionType] ?? e.type}</td>
+                      <td className="px-3 py-2">{e.label}</td>
                       <td className="hidden px-3 py-2 text-muted sm:table-cell">{e.reference ?? "—"}</td>
                       <td className="num px-3 py-2 text-right">{e.debit ? formatINR(e.debit, true) : ""}</td>
                       <td className="num px-3 py-2 text-right">{e.credit ? formatINR(e.credit, true) : ""}</td>

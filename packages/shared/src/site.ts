@@ -140,7 +140,7 @@ export const projectPartySchema = z.object({ partyId: z.uuid('Pick a party') });
 
 // ---------- Transactions ----------
 /** Entries people add by hand. */
-export const TRANSACTION_TYPES = ['payment_in', 'payment_out', 'purchase', 'expense', 'sales_invoice', 'debit_note', 'credit_note'] as const;
+export const TRANSACTION_TYPES = ['payment_in', 'payment_out', 'purchase', 'expense', 'sales_invoice', 'debit_note', 'credit_note', 'party_payment'] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 /** Entries Offsite posts itself: salaries from a paid payroll run, and salary advances. */
 export const SYSTEM_TRANSACTION_TYPES = ['salary', 'salary_advance'] as const;
@@ -159,7 +159,7 @@ export const MAX_ROUNDING = 10;
 /** Notes to a party that correct a bill: a debit note lowers a purchase bill, a credit note a sales invoice. */
 export const NOTE_TYPES: readonly TransactionKind[] = ['debit_note', 'credit_note'];
 export type TransactionKind = TransactionType | SystemTransactionType | MaterialTransactionType | WriteOffType;
-export const ALL_TRANSACTION_TYPES: readonly TransactionKind[] = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES, ...WRITE_OFF_TYPES];
+export const ALL_TRANSACTION_TYPES = [...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES, ...WRITE_OFF_TYPES] as const satisfies readonly TransactionKind[];
 export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   payment_in: 'Payment in',
   payment_out: 'Payment out',
@@ -172,23 +172,34 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionKind, string> = {
   material_transfer: 'Material transfer out',
   debit_note: 'Debit note',
   credit_note: 'Credit note',
+  party_payment: 'Party to party',
   write_off_payable: 'Write-off (payable)',
   write_off_receivable: 'Write-off (receivable)',
 };
+/**
+ * What an entry is called on screen. A purchase bill is named after what it is for, a sales invoice for stock is a
+ * material sale; everything else goes by its type.
+ */
+export function transactionLabel(t: { type: TransactionKind; isMaterial?: boolean; workOrderId?: string | null; equipment?: unknown }): string {
+  if (t.type === 'purchase') return t.isMaterial ? 'Material purchase' : t.workOrderId ? 'Subcontract bill' : t.equipment ? 'Equipment expense' : 'Other expense';
+  if (t.type === 'sales_invoice' && t.isMaterial) return 'Material sale';
+  if (t.type === 'expense') return 'Site expense';
+  return TRANSACTION_TYPE_LABELS[t.type];
+}
 /** Money that left a bank/cash account. */
 export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expense', 'salary', 'salary_advance'];
 /** Money that came into a bank/cash account. */
 export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
 /** Payments and notes carry a number of their own (PAY-1, DN-1, CN-1, ...). */
 export const NUMBER_PREFIXES: Partial<Record<TransactionKind, string>> = {
-  payment_in: 'PAY-', payment_out: 'PAY-', debit_note: 'DN-', credit_note: 'CN-', write_off_payable: 'JV-', write_off_receivable: 'JV-',
+  payment_in: 'PAY-', payment_out: 'PAY-', debit_note: 'DN-', credit_note: 'CN-', party_payment: 'PP-', write_off_payable: 'JV-', write_off_receivable: 'JV-',
 };
-export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'debit_note', 'credit_note'];
+export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'debit_note', 'credit_note', 'party_payment'];
 export const PAYMENT_NUMBER_PREFIX = 'PAY-';
 /** Bills carry line items; the others are a single amount. */
 export const ITEMISED_TYPES: readonly TransactionType[] = ['purchase', 'sales_invoice', 'debit_note', 'credit_note'];
 /** Types that must name a party. */
-export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice', 'debit_note', 'credit_note'];
+export const PARTY_REQUIRED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'purchase', 'sales_invoice', 'debit_note', 'credit_note', 'party_payment'];
 /** Types that can be with "Others": people not kept as parties, e.g. one-day workers. Bills always name a party. */
 export const OTHER_PARTY_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'expense'];
 export const OTHER_PARTY_LABEL = 'Others';
@@ -233,12 +244,33 @@ export const PAYMENT_MODE_LABELS: Record<(typeof PAYMENT_MODES)[number], string>
   card: 'Card',
 };
 
+/** Ways to pay that always go through one of the company's bank accounts. */
+export const BANK_MODES: readonly string[] = ['bank_transfer', 'cheque'];
+/** Entries that move the company's own money through an account. */
+export const ACCOUNT_MOVING_TYPES: readonly TransactionKind[] = ['payment_in', 'payment_out', 'expense'];
+/** Whether an entry must name the bank account. Money from petty cash moves no account. */
+export const needsBankAccount = (t: { type: TransactionKind; paymentMode?: string | null; chargedToPartyId?: string | null }) =>
+  ACCOUNT_MOVING_TYPES.includes(t.type) && !t.chargedToPartyId && BANK_MODES.includes(t.paymentMode ?? '');
+
 export const transactionItemSchema = z.object({
   description: trimmed(200).min(1, 'Describe the item'),
   quantity: amount(0.001, 1e9, 'a quantity'),
   unit: optionalText(20),
   rate: amount(0, 1e11, 'a rate'),
 });
+
+/** Empty counts as 0; may be negative (round-off). */
+const money = z
+  .union([z.number(), z.string(), z.null()])
+  .optional()
+  .transform((v, ctx) => {
+    const n = v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ? 0 : Number(String(v).replace(/,/g, ''));
+    if (Number.isNaN(n) || Math.abs(n) > 1e12) {
+      ctx.addIssue({ code: 'custom', message: 'Enter an amount' });
+      return z.NEVER;
+    }
+    return round2(n);
+  });
 
 const transactionFields = {
   type: z.enum(TRANSACTION_TYPES),
@@ -267,8 +299,27 @@ const transactionFields = {
   equipmentId: optionalId,
   /** Payment in/out with a staff or worker party: petty cash or salary (petty cash when not given). */
   staffPaymentType: z.union([z.enum(STAFF_PAYMENT_TYPES), z.literal(''), z.null()]).optional().transform((v) => v || null),
-  /** Expense or payment out paid from the petty cash of this staff/worker party (instead of a company account). */
+  /**
+   * Who paid, when it wasn't the company: the staff or worker party whose petty cash an expense or payment out came
+   * from, or the party that paid the other one directly (party to party).
+   */
   chargedToPartyId: optionalId,
+  /** The date on a cheque. */
+  chequeDate: optionalDate,
+  /** Bills and invoices: when they are to be paid. */
+  dueDate: optionalDate,
+  /** Equipment: the days it is charged for. */
+  periodFrom: optionalDate,
+  periodTo: optionalDate,
+  /** Expenses and purchase bills: the task they are for. */
+  taskId: optionalId,
+  /** Purchase bills. See computeTransactionTotals. */
+  charges: money.refine((n) => n >= 0, 'Enter an amount'),
+  discount: money.refine((n) => n >= 0, 'Enter an amount'),
+  deduction: money.refine((n) => n >= 0, 'Enter an amount'),
+  roundOff: money.refine((n) => Math.abs(n) <= 10, 'Round-off is at most ₹10'),
+  /** New purchase bills: paid at once from `accountId`. Saved as a payment of its own that settles the bill. */
+  paidAmount: money.refine((n) => n >= 0, 'Enter an amount'),
   /** The bills of the party it settles, and how much of each: a payment out settles purchase bills, a payment in sales invoices. */
   settlements: z.array(z.object({ billId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') })).max(100).default([]),
   attachmentIds,
@@ -284,6 +335,16 @@ function checkTransaction(
     amount?: number | string | null;
     gstRate: number;
     settlements?: { billId: string; amount: number | string }[];
+    date: Date;
+    dueDate: Date | null;
+    periodFrom: Date | null;
+    periodTo: Date | null;
+    charges: number;
+    discount: number;
+    deduction: number;
+    roundOff: number;
+    paidAmount: number;
+    accountId: string | null;
   },
   ctx: z.RefinementCtx,
 ) {
@@ -294,7 +355,11 @@ function checkTransaction(
   } else if (PARTY_REQUIRED_TYPES.includes(t.type) && !t.partyId && !t.otherParty) {
     ctx.addIssue({ code: 'custom', path: ['partyId'], message: 'Pick a party' });
   }
-  if (t.chargedToPartyId) {
+  const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+  if (t.type === 'party_payment') {
+    if (!t.chargedToPartyId) issue('chargedToPartyId', 'Pick the party that paid');
+    else if (t.chargedToPartyId === t.partyId) issue('chargedToPartyId', 'Pick two different parties');
+  } else if (t.chargedToPartyId) {
     if (!PETTY_CASH_SPEND_TYPES.includes(t.type)) {
       ctx.addIssue({ code: 'custom', path: ['chargedToPartyId'], message: 'Only an expense or a payment out can be paid from petty cash' });
     } else if (t.chargedToPartyId === t.partyId) {
@@ -310,6 +375,14 @@ function checkTransaction(
   if (!GST_TYPES.includes(t.type) && t.gstRate !== 0) {
     ctx.addIssue({ code: 'custom', path: ['gstRate'], message: 'Payments carry no GST' });
   }
+  if (t.dueDate && (t.type === 'purchase' || t.type === 'sales_invoice') && t.dueDate < t.date) issue('dueDate', 'Pick a due date on or after the bill’s');
+  if (t.periodFrom && t.periodTo && t.periodTo < t.periodFrom) issue('periodTo', '“To” must be on or after “From”');
+  if (t.type === 'purchase') {
+    if ((t.discount || t.deduction) && computeTransactionTotals({ ...t, items: t.items as { quantity: number; rate: number }[] }).total <= 0) issue(t.discount ? 'discount' : 'deduction', 'That leaves nothing to pay');
+    if (t.paidAmount > 0 && !t.accountId) issue('accountId', 'Pick the account you paid from');
+  } else if (t.charges || t.discount || t.deduction || t.roundOff || t.paidAmount) {
+    issue('type', 'Only a purchase bill has charges, discounts, deductions and an amount paid with it');
+  }
   const settlements = t.settlements ?? [];
   if (settlements.length) {
     if (!SETTLES[t.type]) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Only a payment or a note settles bills' });
@@ -317,21 +390,36 @@ function checkTransaction(
     else {
       const settled = round2(settlements.reduce((s, x) => s + (Number(x.amount) || 0), 0));
       // A note's total is known once its GST is worked out; the API checks it.
-      if (!NOTE_TYPES.includes(t.type) && settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the payment' });
+      // Party to party settles bills on both sides, so the API checks each side.
+      if (!NOTE_TYPES.includes(t.type) && t.type !== 'party_payment' && settled > round2(Number(t.amount) || 0)) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Bills settled can’t add up to more than the payment' });
       if (new Set(settlements.map((x) => x.billId)).size !== settlements.length) ctx.addIssue({ code: 'custom', path: ['settlements'], message: 'Each bill can be picked once' });
     }
   }
 }
 
-/** The kind of bill a payment, note or write-off settles. */
-export const SETTLES: Partial<Record<TransactionKind, 'purchase' | 'sales_invoice'>> = {
-  payment_out: 'purchase',
-  payment_in: 'sales_invoice',
-  debit_note: 'purchase',
-  credit_note: 'sales_invoice',
-  write_off_payable: 'purchase',
-  write_off_receivable: 'sales_invoice',
+export type BillType = 'purchase' | 'sales_invoice';
+/**
+ * The kinds of bill a payment, note or write-off settles. One party paying another settles what the company owes the one
+ * who received, and what the one who paid owes the company.
+ */
+export const SETTLES: Partial<Record<TransactionKind, readonly BillType[]>> = {
+  payment_out: ['purchase'],
+  payment_in: ['sales_invoice'],
+  debit_note: ['purchase'],
+  credit_note: ['sales_invoice'],
+  party_payment: ['purchase', 'sales_invoice'],
+  write_off_payable: ['purchase'],
+  write_off_receivable: ['sales_invoice'],
 };
+
+/** Sets which of a party's payments and notes settle a bill, and how much of each. Write-offs stay as they are. */
+export const billSettlementsSchema = z.object({
+  settlements: z
+    .array(z.object({ paymentId: z.uuid(), amount: amount(0.01, 1e12, 'an amount') }))
+    .max(200)
+    .refine((xs) => new Set(xs.map((x) => x.paymentId)).size === xs.length, 'Each payment can be picked once'),
+});
+export type BillSettlementsInput = z.input<typeof billSettlementsSchema>;
 
 /** Writes off what is left on a bill, or part of it. */
 export const writeOffSchema = z.object({
@@ -366,30 +454,44 @@ export interface TransactionTotals {
   cgst: number;
   sgst: number;
   igst: number;
+  charges: number;
+  discount: number;
+  deduction: number;
+  roundOff: number;
   total: number;
 }
 
-/** Subtotal, GST (CGST and SGST in halves, or IGST between states) and total, rounded to paise. */
+/**
+ * Subtotal, GST (CGST and SGST in halves, or IGST between states) and total, rounded to paise. A purchase bill then adds
+ * charges and round-off and takes off its discount and deduction, as a material bill does (computeMaterialBill).
+ */
 export function computeTransactionTotals(t: {
   type: TransactionType;
   amount?: number | string | null;
   gstRate?: number | string | null;
   items?: { quantity: number | string; rate: number | string }[];
   interState?: boolean | null;
+  charges?: number | string | null;
+  discount?: number | string | null;
+  deduction?: number | string | null;
+  roundOff?: number | string | null;
 }): TransactionTotals {
   const itemised = ITEMISED_TYPES.includes(t.type);
   const items = itemised ? (t.items ?? []).map((i) => ({ amount: round2((Number(i.quantity) || 0) * (Number(i.rate) || 0)) })) : [];
   const subtotal = itemised ? round2(items.reduce((s, i) => s + i.amount, 0)) : round2(Number(t.amount) || 0);
   const rate = GST_TYPES.includes(t.type) ? Number(t.gstRate) || 0 : 0;
   const { cgst, sgst, igst } = taxSplit((subtotal * rate) / 100, !!t.interState);
-  return { items, subtotal, cgst, sgst, igst, total: round2(subtotal + cgst + sgst + igst) };
+  const extra = (v: number | string | null | undefined) => (t.type === 'purchase' ? round2(Number(String(v ?? '').replace(/,/g, '')) || 0) : 0);
+  const [charges, discount, deduction, roundOff] = [t.charges, t.discount, t.deduction, t.roundOff].map(extra);
+  return { items, subtotal, cgst, sgst, igst, charges, discount, deduction, roundOff, total: round2(subtotal + cgst + sgst + igst + charges - discount - deduction + roundOff) };
 }
 
 /**
  * How a transaction moves a party's balance on a project. Positive means the party owes the company
  * (to receive), negative means the company owes the party (to pay).
  * Sales invoices, payments out, material returns, debit notes and write-offs of a payable raise it; payments in, purchase
- * bills, credit notes and write-offs of a receivable lower it. Expenses are paid on the spot.
+ * bills, credit notes and write-offs of a receivable lower it. Expenses are paid on the spot. Party to party raises the
+ * balance of the one who received; what it does to the one who paid is `chargedToPartyId` (effectOnParty in the API).
  */
 export function partyBalanceEffect(type: TransactionKind, total: number): number {
   switch (type) {
@@ -397,6 +499,7 @@ export function partyBalanceEffect(type: TransactionKind, total: number): number
     case 'payment_out':
     case 'material_return':
     case 'debit_note':
+    case 'party_payment':
     case 'write_off_payable':
       return total;
     case 'payment_in':
@@ -409,9 +512,19 @@ export function partyBalanceEffect(type: TransactionKind, total: number): number
   }
 }
 
+export const APPROVAL_FILTERS = ['approved', 'pending', 'rejected'] as const;
+/** The one set of filters for transactions: the list, its totals and its export all follow them. */
 export const transactionListQuerySchema = z.object({
-  type: z.enum([...TRANSACTION_TYPES, ...SYSTEM_TRANSACTION_TYPES, ...MATERIAL_TRANSACTION_TYPES, ...WRITE_OFF_TYPES]).optional(),
+  type: z.enum(ALL_TRANSACTION_TYPES).optional(),
   partyId: z.uuid().optional(),
+  /** Category: the kind of party. */
+  partyType: z.enum(PARTY_TYPES).optional(),
+  costCodeId: z.uuid().optional(),
+  /** The user who entered it. */
+  createdById: z.uuid().optional(),
+  paymentMode: z.enum(PAYMENT_MODES).optional(),
+  accountId: z.uuid().optional(),
+  status: z.enum(APPROVAL_FILTERS).optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
 });

@@ -73,11 +73,11 @@ export class ProjectPaymentRequestsController {
   async export(
     @CurrentMember() member: MemberContext,
     @Param('projectId', uuid) projectId: string,
-    @Query({ schema: paymentRequestListSchema.pick({ status: true }) }) q: Pick<PaymentRequestListQuery, 'status'>,
+    @Query({ schema: paymentRequestListSchema.pick({ status: true, kind: true, partyId: true }) }) q: Pick<PaymentRequestListQuery, 'status' | 'kind' | 'partyId'>,
     @Res({ passthrough: true }) res: Response,
   ) {
     const project = await this.open(member, projectId);
-    const buffer = await this.requests.workbook(member, projectId, q.status);
+    const buffer = await this.requests.workbook(member, projectId, q);
     const safe = project.name.replace(/[^\w-]+/g, '-').slice(0, 40);
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(buffer, {

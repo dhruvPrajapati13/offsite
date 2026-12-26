@@ -19,10 +19,10 @@ test("dashboard, project overview tabs, and a report with Excel download", async
   // One site expense of ₹25,000 on cost code CC-07.
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
   await expect(async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: /Expense/ })).toBeVisible({ timeout: 2000 });
+    await page.getByRole("button", { name: "Transaction", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: /I paid/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
-  await page.getByRole("menuitem", { name: /Expense/ }).click();
+  await page.getByRole("menuitem", { name: /I paid/ }).click();
   await page.getByLabel(/^Amount before GST/).fill("25000");
   await page.getByLabel("Cost code").selectOption({ label: "CC-07 · Site overheads" });
   await page.getByRole("button", { name: "Save" }).click();

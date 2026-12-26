@@ -25,7 +25,7 @@ export async function nextPaymentNumber(db: Db, companyId: string, prefix = PAYM
 /** Held until the transaction ends, so two people saving at once never get the same number. */
 const lock = (tx: Db, series: string, companyId: string) => lockKey(tx, `${series}:${companyId}`);
 
-export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET' | 'INV' | 'PI' | 'BOQ' | 'PO' | 'WO';
+export type DocSeries = 'MR' | 'GRN' | 'DC' | 'MRET' | 'INV' | 'PI' | 'BOQ' | 'PO' | 'WO' | 'PR';
 
 /**
  * The number a new document gets: the one typed if it's free, else the next in its series (GRN-12 after GRN-11).

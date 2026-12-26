@@ -98,7 +98,8 @@ describe('Milestone 2 project work (e2e)', () => {
     });
 
     it('keeps a running party ledger and project money totals', async () => {
-      await as(owner.token).post(`${p}/transactions`).send({ type: 'payment_out', date: today(), partyId: vendorId, amount: 40000, paymentMode: 'bank_transfer' }).expect(201);
+      const accountId = (await as(owner.token).post(`/companies/${owner.companyId}/finance/accounts`).send({ name: 'Bank', type: 'bank' }).expect(201)).body.id;
+      await as(owner.token).post(`${p}/transactions`).send({ type: 'payment_out', date: today(), partyId: vendorId, accountId, amount: 40000, paymentMode: 'bank_transfer' }).expect(201);
       await as(owner.token).post(`${p}/transactions`).send({ type: 'payment_in', date: today(), partyId: clientId, amount: 250000 }).expect(201);
       const ledger = await as(owner.token).get(`${p}/parties/${vendorId}/ledger`).expect(200);
       expect(ledger.body.balance).toBe(-6905);

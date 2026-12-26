@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { companyTransactionSchema, financeTransactionQuerySchema, NUMBER_PREFIXES, NUMBERED_TYPES, SYSTEM_TRANSACTION_TYPES, writeOffSchema, type TransactionKind, type TransactionType } from '@offsite/shared';
+import { billSettlementsSchema, companyTransactionSchema, financeTransactionQuerySchema, NUMBER_PREFIXES, NUMBERED_TYPES, SYSTEM_TRANSACTION_TYPES, writeOffSchema, type TransactionKind, type TransactionType } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
@@ -11,7 +11,7 @@ import { getAccessibleProject } from '../common/project-access.js';
 import { seenBy } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
-import { openBillsQuerySchema, transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
+import { enteredBy, openBillsQuerySchema, transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
 import { transactionsWorkbook } from '../transactions/export.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { FinanceService } from './finance.service.js';
@@ -43,8 +43,6 @@ export class FinanceTransactionsController {
         this.finance.transactionScope(member),
         transactionFilters(member, q),
         q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
-        q.status ? { approvalStatus: q.status } : {},
-        q.accountId ? { accountId: q.accountId } : {},
       ],
     };
   }
@@ -77,6 +75,11 @@ export class FinanceTransactionsController {
     });
   }
 
+  @Get('entered-by')
+  enteredBy(@CurrentMember() member: MemberContext) {
+    return enteredBy(this.prisma, this.finance.transactionScope(member));
+  }
+
   /** Purchase bills of a party with a balance due or sales invoices (on one project, or any the member can open), for a payment. */
   @Get('open-bills')
   async openBills(@CurrentMember() member: MemberContext, @Query({ schema: openBillsQuerySchema }) q: z.output<typeof openBillsQuerySchema>) {
@@ -106,6 +109,21 @@ export class FinanceTransactionsController {
     return this.detail(member, id);
   }
 
+  /** The payments and notes that settle a bill, or could. */
+  @Get(':transactionId/settlements')
+  async settlements(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
+    this.assertSeesAll(member);
+    return this.transactions.settlementOptions(this.finance.transactionScope(member), transactionId);
+  }
+
+  @Put(':transactionId/settlements')
+  @RequirePermission('companyFinance', 'edit')
+  async settle(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string, @Body({ schema: billSettlementsSchema }) body: z.output<typeof billSettlementsSchema>) {
+    this.assertSeesAll(member);
+    await this.transactions.settleBill(member, this.finance.transactionScope(member), transactionId, body);
+    return this.detail(member, transactionId);
+  }
+
   @Post('write-off')
   @RequirePermission('companyFinance', 'edit')
   async writeOff(@CurrentMember() member: MemberContext, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
@@ -129,6 +147,11 @@ export class FinanceTransactionsController {
   async remove(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
     await this.findEditable(member, transactionId);
     await this.transactions.remove(member, transactionId);
+  }
+
+  /** Setting every payment of a bill takes seeing them all. */
+  private assertSeesAll(member: MemberContext) {
+    if (!hasPermission(member, 'finance', 'view')) throw new ForbiddenException("Your role doesn't allow this action");
   }
 
   private async findEditable(member: MemberContext, transactionId: string) {

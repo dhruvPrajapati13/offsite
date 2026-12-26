@@ -379,6 +379,7 @@ export class WorkOrdersService implements OnModuleInit {
     if (date && date < t.date) throw fieldError('date', 'Pick a date on or after the bill date');
     await lockTransactions(this.prisma, [billId]);
     await claimVersion(this.prisma, 'transaction', billId);
+    if (!date) await this.transactions.assertRetentionFree(this.prisma, billId);
     await this.prisma.transaction.update({ where: { id: billId }, data: { retentionReleasedAt: date } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'work_bill', entityId: billId, action: date ? 'retention_release' : 'retention_hold' });
   }

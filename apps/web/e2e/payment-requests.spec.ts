@@ -72,6 +72,7 @@ test("payment requests on a project's Transactions page", async ({ page, browser
     await expect(form.getByLabel("Project")).toHaveCount(0);
     await form.getByLabel("Amount (₹)").fill(amount);
     await form.getByLabel("What is it for?").fill(purpose);
+    await form.getByLabel("Due date").fill(new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10));
     await form.getByRole("button", { name: "Send request" }).click();
     const detail = site.getByRole("dialog", { name: "Payment request" });
     await expect(detail.getByText("Awaiting Admin")).toBeVisible();

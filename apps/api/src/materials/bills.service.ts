@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { computeMaterialBill, effectiveRate, round3, type materialBillSchema, type materialReturnSchema } from '@offsite/shared';
+import { computeMaterialBill, effectiveRate, round3, type materialBillSchema, type materialReturnSchema, type materialSaleSchema } from '@offsite/shared';
 import { formatInr } from '../common/money.js';
 import { userNames } from '../common/names.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -9,7 +9,7 @@ import { isoDate } from '../common/assert.js';
 import type { MemberContext } from '../common/request-context.js';
 import { AttachmentsService } from '../files/attachments.service.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
-import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
+import { transactionBody, TransactionsService } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockKey, lockStock, lockTransactions } from '../common/locks.js';
 import { resolveInterState } from '../common/gst.js';
@@ -24,11 +24,13 @@ import { MaterialEntriesService } from './entries.service.js';
 
 type BillBody = z.output<typeof materialBillSchema>;
 type ReturnBody = z.output<typeof materialReturnSchema>;
+type SaleBody = z.output<typeof materialSaleSchema>;
 
 /**
  * Money side of materials. A material purchase is a "purchase" transaction whose items carry the material;
  * items picked from received (GRN) lines mark those lines billed, items added directly also receive the material.
- * A material return lowers what is owed to the vendor and takes the material out of stock.
+ * A material return lowers what is owed to the vendor and takes the material out of stock; a material sale is a sales
+ * invoice that does the same.
  */
 @Injectable()
 export class MaterialBillsService {
@@ -200,28 +202,19 @@ export class MaterialBillsService {
       await this.transactions.submitForApproval(tx, member, t.id, projectId, `Material purchase ${formatInr(totals.total)} · ${party?.name ?? ''}`, totals.total, needsApproval);
 
       if (body.paidAmount > 0) {
-        const payment: TransactionBody = {
+        const payment = transactionBody({
           type: 'payment_out',
-          number: null,
           date: body.date,
           partyId: body.partyId,
-          interState: null,
-          otherParty: false,
           costCodeId: body.costCodeId,
           paymentMode: body.paymentMode,
           reference: body.reference,
           notes: `Paid against material bill${body.reference ? ` ${body.reference}` : ''}`,
           amount: body.paidAmount,
-          gstRate: 0,
-          items: [],
           accountId: body.accountId,
           // The amount paid now settles this bill (anything above its total stays as an advance).
-          staffPaymentType: null,
-          chargedToPartyId: null,
-          equipmentId: null,
           settlements: [{ billId: t.id, amount: Math.min(body.paidAmount, totals.total) }],
-          attachmentIds: [],
-        };
+        });
         await this.transactions.create(member, projectId, payment, { tx });
       }
       return t.id;
@@ -323,13 +316,87 @@ export class MaterialBillsService {
     return this.transactions.detail(member, { id: id.t });
   }
 
-  /** Deletes a material purchase bill or return. A bill's received items become unbilled again. */
+  /** A sales invoice whose items come out of the project's stock, both saved or neither. */
+  async createSale(member: MemberContext, projectId: string, body: SaleBody) {
+    await this.workflow.assertDate(member, body.date);
+    const id = await this.prisma.$transaction(async (tx) => {
+      const party = await tx.party.findFirst({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null }, select: { name: true } });
+      if (!party) throw fieldError('partyId', 'Pick a valid party');
+      await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
+      await this.stock.assertAvailable(tx, projectId, body.lines);
+      const interState = await resolveInterState(tx, member.companyId, body.partyId, body.interState);
+      const totals = computeMaterialBill({ ...body, interState });
+      const number = await claimDocNumber(tx, member.companyId, 'INV', body.number);
+      const materials = await this.materialNames(tx, body.lines.map((l) => l.materialId));
+      const rates = [...new Set(body.lines.map((l) => l.gstRate))];
+      const t = await tx.transaction.create({
+        data: {
+          companyId: member.companyId,
+          projectId,
+          type: 'sales_invoice',
+          date: body.date,
+          dueDate: body.dueDate,
+          partyId: body.partyId,
+          reference: number,
+          notes: body.notes,
+          gstRate: rates.length === 1 ? rates[0] : 0,
+          subtotal: totals.subtotal,
+          cgst: totals.cgst,
+          sgst: totals.sgst,
+          igst: totals.igst,
+          interState,
+          total: totals.total,
+          extras: { charges: totals.charges, discount: totals.discount, deduction: 0, roundOff: totals.roundOff },
+          createdById: member.userId,
+          items: {
+            create: body.lines.map((l, i) => ({
+              description: materials.get(l.materialId)?.name ?? 'Material',
+              unit: materials.get(l.materialId)?.unit,
+              hsn: materials.get(l.materialId)?.hsnCode,
+              quantity: l.quantity,
+              rate: l.rate,
+              gstRate: l.gstRate,
+              discount: l.discount,
+              amount: totals.lines[i].taxable,
+              materialId: l.materialId,
+              sort: i,
+            })),
+          },
+        },
+      });
+      await tx.materialEntry.create({
+        data: {
+          companyId: member.companyId,
+          projectId,
+          type: 'sold',
+          number,
+          date: body.date,
+          partyId: body.partyId,
+          vehicleNo: body.vehicleNo,
+          eWayBillNo: body.eWayBillNo,
+          notes: body.notes,
+          charges: totals.charges,
+          transactionId: t.id,
+          createdById: member.userId,
+          lines: { create: body.lines.map((l, i) => ({ materialId: l.materialId, quantity: l.quantity, rate: l.rate, gstRate: l.gstRate, discount: l.discount, amount: totals.lines[i].amount, sort: i })) },
+        },
+      });
+      await tx.projectParty.upsert({ where: { projectId_partyId: { projectId, partyId: body.partyId } }, create: { projectId, partyId: body.partyId }, update: {} });
+      await this.attachments.claim(body.attachmentIds, { companyId: member.companyId, projectId, userId: member.userId }, { type: 'transaction', id: t.id }, tx);
+      await this.transactions.submitForApproval(tx, member, t.id, projectId, `Material sale ${formatInr(totals.total)} · ${party.name}`, totals.total);
+      return t.id;
+    });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'material_sale', entityId: id, action: 'create', changes: body });
+    return this.transactions.detail(member, { id });
+  }
+
+  /** Deletes a material purchase bill, return or sale. A bill's received items become unbilled again; sold goods go back into stock. */
   async remove(member: MemberContext, projectId: string, transactionId: string) {
     const t = await this.prisma.transaction.findFirst({
       where: { id: transactionId, companyId: member.companyId, projectId, deletedAt: null },
       include: { items: { select: { materialId: true } } },
     });
-    if (!t || !(t.type === 'material_return' || (t.type === 'purchase' && t.items.some((i) => i.materialId)))) throw new NotFoundException('Material bill not found');
+    if (!t || !(t.type === 'material_return' || ((t.type === 'purchase' || t.type === 'sales_invoice') && t.items.some((i) => i.materialId)))) throw new NotFoundException('Material bill not found');
     await this.workflow.assertDate(member, t.date);
     await this.prisma.$transaction(async (tx) => {
       await lockStock(tx, projectId);
@@ -340,11 +407,11 @@ export class MaterialBillsService {
         const auto = await tx.materialEntry.findMany({ where: { billId: t.id, deletedAt: null }, select: { id: true } });
         for (const e of auto) await this.entries.remove(member, projectId, e.id, { fromBill: true, tx });
         await tx.paymentRequest.updateMany({ where: { billId: t.id }, data: { billId: null } });
-        // Payments made against the bill stay, as advances to the party.
-        await tx.billSettlement.deleteMany({ where: { billId: t.id } });
       } else {
         await tx.materialEntry.updateMany({ where: { transactionId: t.id, deletedAt: null }, data: { deletedAt: new Date() } });
       }
+      // Payments made against the bill or invoice stay, as advances.
+      await tx.billSettlement.deleteMany({ where: { billId: t.id } });
       await tx.transaction.update({ where: { id: t.id }, data: { deletedAt: new Date() } });
       await this.approvals.cancel('transaction', t.id, tx);
     });
@@ -352,7 +419,7 @@ export class MaterialBillsService {
   }
 
   private async materialNames(tx: Tx, ids: string[]) {
-    const rows = await tx.material.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true } });
+    const rows = await tx.material.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true, hsnCode: true } });
     return new Map(rows.map((m) => [m.id, m]));
   }
 

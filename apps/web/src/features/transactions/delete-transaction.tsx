@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { TRANSACTION_TYPE_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { ConfirmDialog } from "@/components/ui/overlay";
-import { isSystemType, moneyModule, shownType, txBase, useInvalidateMoney, type Transaction, type TxScope } from "./api";
+import { entryLabel, isSystemType, moneyModule, txBase, useInvalidateMoney, type Transaction, type TxScope } from "./api";
 
-type Deletable = Pick<Transaction, "id" | "type" | "myType" | "viewOnly" | "isMaterial" | "project" | "date" | "total" | "number" | "reference">;
+type Deletable = Pick<Transaction, "id" | "type" | "myType" | "viewOnly" | "isMaterial" | "workOrderId" | "equipment" | "project" | "date" | "total" | "number" | "reference">;
 
 /**
  * Whether this person may delete the entry here. Salary entries are removed in Payroll; material bills and returns
@@ -70,11 +69,11 @@ export function DeleteTransactionDialog({
         t && (
           <>
             <strong className="text-text">
-              {TRANSACTION_TYPE_LABELS[shownType(t)]}
+              {entryLabel(t)}
               {t.number || t.reference ? ` ${t.number ?? t.reference}` : ""} · {formatINR(t.total, true)}
             </strong>{" "}
             of {formatDate(t.date)} will be deleted. Party balances and project totals will be updated.
-            {t.isMaterial && t.type === "purchase" ? " Received items it billed become unbilled again." : ""}
+            {t.isMaterial && t.type === "purchase" ? " Received items it billed become unbilled again." : t.isMaterial && t.type === "sales_invoice" ? " What it sold goes back into stock." : ""}
           </>
         )
       }

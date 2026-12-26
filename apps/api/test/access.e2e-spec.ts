@@ -43,7 +43,7 @@ describe('Company sections by role (e2e)', () => {
     await s().del(`${w.c}/finance/accounts/${w.accountId}`).expect(403);
     await s().post(`${w.c}/finance/transfers`, {}).expect(403);
     await s().post(`${w.c}/finance/transactions`, { type: 'expense', date: day(), amount: 300 }).expect(403);
-    await s().post(`${w.c}/finance/payment-requests`, { amount: 100, purpose: 'Office' }).expect(403);
+    await s().post(`${w.c}/finance/payment-requests`, { amount: 100, purpose: 'Office', neededBy: day() }).expect(403);
     // Finance alone opens neither of the others.
     await s().get(`${w.c}/dashboard`).expect(403);
     await s().get(`${w.c}/approvals`).expect(403);
@@ -68,7 +68,7 @@ describe('Company sections by role (e2e)', () => {
   });
 
   it('lets Approve decide payment requests they did not raise, and Edit pay them', async () => {
-    const ask = async (token: string, projectId?: string) => (await w.as(token).post(`${w.c}/finance/payment-requests`, { amount: 900, purpose: 'Diesel', projectId }).expect(201)).body.id as string;
+    const ask = async (token: string, projectId?: string) => (await w.as(token).post(`${w.c}/finance/payment-requests`, { amount: 900, purpose: 'Diesel', neededBy: day(), projectId }).expect(201)).body.id as string;
     await grant({ companyFinance: ['view', 'create'] });
     const early = await ask(other.token, w.projectId);
     expect((await w.decide('payment_request', early, 'approve', sup.token)).status).toBe(403);

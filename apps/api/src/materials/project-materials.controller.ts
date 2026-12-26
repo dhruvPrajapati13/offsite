@@ -79,6 +79,7 @@ export class ProjectMaterialsController {
       { header: 'Wastage', key: 'wastage', width: 12 },
       { header: 'Transferred out', key: 'transferOut', width: 16 },
       { header: 'Returned', key: 'returned', width: 12 },
+      { header: 'Sold', key: 'sold', width: 12 },
       { header: 'Current stock', key: 'stock', width: 14 },
     ];
     ws.getRow(1).font = { bold: true };
@@ -94,6 +95,7 @@ export class ProjectMaterialsController {
         wastage: s.wastage,
         transferOut: s.transferOut,
         returned: s.returned,
+        sold: s.sold,
         stock: s.stock,
       });
     }

@@ -10,7 +10,7 @@ import {
   type TransactionKind,
 } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { effectOnParty, POSTED, touchesParty } from '../common/money.js';
+import { effectOnParty, entryLabel, LABEL_ITEMS, POSTED, touchesParty } from '../common/money.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
@@ -206,7 +206,8 @@ export class PartiesController {
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('partyId', uuid) partyId: string) {
     await this.findParty(member, partyId);
-    const used = await this.prisma.transaction.count({ where: { partyId, deletedAt: null } });
+    // Theirs, and what they paid for the company: petty cash spent, or another party paid.
+    const used = await this.prisma.transaction.count({ where: { ...touchesParty(partyId), deletedAt: null } });
     if (used) throw new BadRequestException('This party has transactions; it can’t be deleted');
     const [orders, work, machines] = await Promise.all([
       this.prisma.purchaseOrder.count({ where: { vendorId: partyId, status: 'open' } }),
@@ -235,7 +236,7 @@ export class PartiesController {
     const [sums, spent] = showMoney
       ? await Promise.all([
           this.prisma.transaction.groupBy({ by: ['partyId', 'type'], where: { projectId, ...POSTED, partyId: { not: null } }, _sum: { total: true } }),
-          this.prisma.transaction.groupBy({ by: ['chargedToPartyId'], where: { projectId, ...POSTED, chargedToPartyId: { not: null } }, _sum: { total: true } }),
+          this.prisma.transaction.groupBy({ by: ['chargedToPartyId', 'type'], where: { projectId, ...POSTED, chargedToPartyId: { not: null } }, _sum: { total: true } }),
         ])
       : [[], []];
     const balance = new Map<string, { balance: number; billed: number; paid: number }>();
@@ -244,13 +245,14 @@ export class PartiesController {
       const total = Number(s._sum.total ?? 0);
       b.balance = round2(b.balance + partyBalanceEffect(s.type as TransactionKind, total));
       if (s.type === 'purchase' || s.type === 'sales_invoice') b.billed = round2(b.billed + total);
-      if (s.type === 'payment_in' || s.type === 'payment_out') b.paid = round2(b.paid + total);
+      if (s.type === 'payment_in' || s.type === 'payment_out' || s.type === 'party_payment') b.paid = round2(b.paid + total);
       balance.set(s.partyId!, b);
     }
-    // Petty cash they spent on this project is no longer owed by them.
+    // Petty cash they spent, or what they paid another party, is no longer owed by them.
     for (const s of spent) {
       const b = balance.get(s.chargedToPartyId!) ?? { balance: 0, billed: 0, paid: 0 };
-      balance.set(s.chargedToPartyId!, { ...b, balance: round2(b.balance - Number(s._sum.total ?? 0)) });
+      const total = Number(s._sum.total ?? 0);
+      balance.set(s.chargedToPartyId!, { ...b, balance: round2(b.balance - total), paid: s.type === 'party_payment' ? round2(b.paid + total) : b.paid });
     }
     return links.map(({ party: p }) => ({
       id: p.id,
@@ -315,15 +317,18 @@ export class PartiesController {
     const rows = await this.prisma.transaction.findMany({
       where: { projectId, ...touchesParty(partyId), ...POSTED },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      include: { items: LABEL_ITEMS },
     });
     let running = 0;
     const entries = rows.map((t) => {
       const effect = effectOnParty(partyId, t, Number(t.total));
       running = round2(running + effect);
+      const type = seenBy(member, { ...t, party: t.partyId === partyId ? party : null }).myType ?? t.type;
       return {
         id: t.id,
         date: isoDate(t.date),
-        type: seenBy(member, { ...t, party: t.partyId === partyId ? party : null }).myType ?? t.type,
+        type,
+        label: entryLabel({ ...t, type }),
         reference: t.reference,
         total: num(t.total),
         debit: effect > 0 ? effect : 0,

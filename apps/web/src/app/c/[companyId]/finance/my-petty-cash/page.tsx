@@ -99,7 +99,7 @@ function Row({ entry: e }: { entry: LedgerEntry }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs text-muted">{e.project?.name ?? "Company (office)"}</span>
-        <span className="block truncate font-medium">{incoming ? `Given by ${e.createdByName ?? "the office"}` : returned ? "Returned to the office" : e.title}</span>
+        <span className="block truncate font-medium">{incoming && e.type !== "party_payment" ? `Given by ${e.createdByName ?? "the office"}` : returned ? "Returned to the office" : e.title}</span>
         {(e.notes || e.reference) && <span className="block truncate text-xs text-muted">{[e.reference, e.notes].filter(Boolean).join(" · ")}</span>}
       </span>
       <span className="shrink-0 text-right">

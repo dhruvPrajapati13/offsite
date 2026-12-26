@@ -113,7 +113,7 @@ test("request, purchase order, receipt, bill at the ordered rate, debit note, pa
   await expect(bill).toBeHidden();
 
   // A debit note for 2 damaged bags: 2 × 350 + 18% = 826.
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Transaction", exact: true }).click();
   await page.getByRole("menuitem", { name: /Debit note/ }).click();
   const note = page.getByRole("dialog", { name: "New debit note" });
   await note.getByRole("combobox", { name: /Party/ }).click();

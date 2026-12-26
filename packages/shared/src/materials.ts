@@ -3,12 +3,12 @@
  * and material purchase bills. Schemas validate on the API and in the web forms.
  */
 import { z } from 'zod';
-import { optionalText, trimmed } from './schemas.js';
-import { gstRate, interState, nonNegative, optionalMoney, percent, qty } from './fields.js';
+import { optionalDate, optionalText, trimmed } from './schemas.js';
+import { gstRate, interState, nonNegative, optionalAmount, optionalMoney, percent, qty } from './fields.js';
 import { attachmentIds, optionalId, PAYMENT_MODES, requiredDate, round2, taxSplit } from './site.js';
 
 // ---------- Entry types ----------
-export const MATERIAL_ENTRY_TYPES = ['received', 'transfer_in', 'used', 'wastage', 'transfer_out', 'returned'] as const;
+export const MATERIAL_ENTRY_TYPES = ['received', 'transfer_in', 'used', 'wastage', 'transfer_out', 'returned', 'sold'] as const;
 export type MaterialEntryType = (typeof MATERIAL_ENTRY_TYPES)[number];
 export const STOCK_IN_TYPES: readonly MaterialEntryType[] = ['received', 'transfer_in'];
 export const MATERIAL_ENTRY_LABELS: Record<MaterialEntryType, string> = {
@@ -18,6 +18,7 @@ export const MATERIAL_ENTRY_LABELS: Record<MaterialEntryType, string> = {
   wastage: 'Wastage',
   transfer_out: 'Transfer out',
   returned: 'Returned to vendor',
+  sold: 'Sold',
 };
 
 // ---------- Requests ----------
@@ -180,6 +181,32 @@ export const materialBillSchema = z
     const ids = b.lines.map((l) => l.receivedLineId).filter(Boolean);
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'A received item is listed twice' });
   });
+
+/** Material sold from a project's stock: a sales invoice that also takes the goods out. */
+export const materialSaleSchema = z
+  .object({
+    /** Invoice number. Empty: the next one. */
+    number: docNumber,
+    date: requiredDate,
+    dueDate: optionalDate,
+    partyId: z.uuid('Pick who bought it'),
+    lines: z.array(pricedLine).min(1, 'Add at least one material').max(100),
+    interState,
+    discount: optionalAmount,
+    charges: optionalAmount,
+    roundOff: optionalMoney.refine((v) => Math.abs(v) <= 10, 'Round-off is at most ₹10'),
+    vehicleNo: optionalText(30),
+    eWayBillNo: optionalText(30),
+    notes: optionalText(1000),
+    attachmentIds,
+  })
+  .superRefine((s, ctx) => {
+    if (s.dueDate && s.dueDate < s.date) ctx.addIssue({ code: 'custom', path: ['dueDate'], message: 'Pick a due date on or after the invoice’s' });
+    if (computeMaterialBill({ ...s, interState: !!s.interState }).total <= 0) {
+      ctx.addIssue(s.discount ? { code: 'custom', path: ['discount'], message: 'That leaves nothing to bill' } : { code: 'custom', path: ['lines'], message: 'Enter the rate' });
+    }
+  });
+export type MaterialSaleInput = z.input<typeof materialSaleSchema>;
 
 export const materialReturnSchema = z.object({
   number: docNumber,

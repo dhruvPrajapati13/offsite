@@ -1,7 +1,7 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BoqDetail, BoqInvoiceDetail, BoqInvoiceRow, BoqListRow, ProformaRow, ProjectBudgetView } from "@offsite/shared";
+import { useQuery } from "@tanstack/react-query";
+import type { BoqDetail, BoqInvoiceDetail, BoqInvoiceRow, BoqListRow, ProformaKind, ProformaRow, ProjectBudgetView } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -60,10 +60,26 @@ export function useBudget(projectId: string) {
   return useQuery({ queryKey: ["boq", companyId, projectId, "budget"], queryFn: () => api<ProjectBudgetView>(`/companies/${companyId}/projects/${projectId}/budget`) });
 }
 
+/** A project's proforma invoices, from its BOQs or typed line by line. */
+export const proformasBase = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}/proformas`;
+
+export function useProformas(filters: { status?: string; projectId?: string }, projectId?: string) {
+  const companyId = useCompanyId();
+  const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v) as [string, string][]);
+  return useQuery({
+    queryKey: ["boq", companyId, "proformas", projectId ?? "company", filters],
+    queryFn: () => api<ProformaRow[]>(`${projectId ? proformasBase(companyId, projectId) : `/companies/${companyId}/finance/proformas`}?${q}`),
+  });
+}
+
+export type ProformaDetail = Omit<BoqInvoiceDetail, "kind"> & { kind: ProformaKind; number: string; status: ProformaRow["status"]; boqId: string | null; invoiceId: string | null; invoiceNumber: string | null; gstRate?: number };
+
+export function useProforma(projectId: string, id: string) {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["boq", companyId, "proformas", projectId, "detail", id], queryFn: () => api<ProformaDetail>(`${proformasBase(companyId, projectId)}/${id}`), retry: false });
+}
+
 /** A BOQ change moves its figures, and bills move the project's money. */
 export function useInvalidateBoq() {
-  const qc = useQueryClient();
-  const companyId = useCompanyId();
-  const money = useInvalidateMoney();
-  return () => Promise.all([qc.invalidateQueries({ queryKey: ["boq", companyId] }), money()]);
+  return useInvalidateMoney();
 }

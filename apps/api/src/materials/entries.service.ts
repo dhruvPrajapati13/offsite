@@ -415,7 +415,7 @@ export class MaterialEntriesService {
       if (!e) throw new NotFoundException('Entry not found');
       if (!opts.fromBill) await this.workflow.assertDate(member, e.date);
       if (e.billId && !opts.fromBill) throw new BadRequestException('This was received through a purchase bill; delete the bill instead');
-      if (e.type === 'returned' && !opts.fromBill) throw new BadRequestException('Delete this return from the Transactions tab');
+      if ((e.type === 'returned' || e.type === 'sold') && !opts.fromBill) throw new BadRequestException(`Delete this ${e.type === 'sold' ? 'sale' : 'return'} from the Transactions tab`);
       if (e.lines.some((l) => l.billedById)) throw new BadRequestException('This receipt is on a purchase bill; delete the bill first');
       if (e.type === 'transfer_out' && (await tx.materialEntry.count({ where: { sourceEntryId: e.id, deletedAt: null } }))) {
         throw new BadRequestException('The other project has already received this transfer');

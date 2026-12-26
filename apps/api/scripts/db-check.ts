@@ -1,7 +1,8 @@
 /**
  * Read-only check of the records in a database: pnpm db:check
- * Lists stock below zero, repeated document numbers, receipts billed twice, bills settled above their total, payment
- * requests marked paid without a payment, and rejected bills or returns that still hold goods. Changes nothing.
+ * Lists stock below zero, repeated document numbers, receipts billed twice, bills and payments settled above their total or
+ * for the wrong party, sales that don't match the stock, proformas and payment requests that lost their invoice or payment,
+ * and rejected bills or returns that still hold goods. Changes nothing.
  * Exits 1 when it finds something. Checks DATABASE_URL.
  */
 import 'dotenv/config';
@@ -10,7 +11,7 @@ import pg from 'pg';
 const CHECKS: { title: string; help: string; sql: string }[] = [
   {
     title: 'Stock below zero',
-    help: 'More was used, returned or transferred than was received. Correct the entries, or receive the missing material.',
+    help: 'More was used, returned, sold or transferred than was received. Correct the entries, or receive the missing material.',
     sql: `SELECT c."name" AS company, p."name" AS project, m."name" AS material,
             SUM(CASE WHEN e."type"::text IN ('received','transfer_in') THEN l."quantity" - l."defectQty" ELSE -l."quantity" END)::float8 AS stock
           FROM "MaterialEntryLine" l
@@ -53,6 +54,45 @@ const CHECKS: { title: string; help: string; sql: string }[] = [
           JOIN "Transaction" p ON p."id" = s."paymentId" AND p."deletedAt" IS NULL AND p."approvalStatus"::text <> 'rejected'
           JOIN "Company" c ON c."id" = b."companyId"
           GROUP BY 1, 2, 3, 4, b."id" HAVING SUM(s."amount") > b."total"`,
+  },
+  {
+    title: 'Payments settling more than their amount',
+    help: 'The bills set against a payment add up to more than it. Edit the payment, or the bill’s settled amount.',
+    sql: `SELECT c."name" AS company, p."number", p."type"::text AS type, b."type"::text AS bills, p."total"::float8 AS total, SUM(s."amount")::float8 AS settles
+          FROM "BillSettlement" s
+          JOIN "Transaction" p ON p."id" = s."paymentId" AND p."deletedAt" IS NULL
+          JOIN "Transaction" b ON b."id" = s."billId" AND b."deletedAt" IS NULL
+          JOIN "Company" c ON c."id" = p."companyId"
+          GROUP BY 1, 2, 3, 4, 5, p."id" HAVING SUM(s."amount") > p."total"`,
+  },
+  {
+    title: 'Bills settled for the wrong party',
+    help: 'A payment settles a bill of someone else. Edit the payment and pick its own bills.',
+    sql: `SELECT c."name" AS company, p."number", p."type"::text AS type, b."reference" AS bill, s."amount"::float8 AS amount
+          FROM "BillSettlement" s
+          JOIN "Transaction" p ON p."id" = s."paymentId" AND p."deletedAt" IS NULL
+          JOIN "Transaction" b ON b."id" = s."billId" AND b."deletedAt" IS NULL
+          JOIN "Company" c ON c."id" = p."companyId"
+          WHERE b."partyId" IS DISTINCT FROM CASE WHEN p."type"::text = 'party_payment' AND b."type"::text = 'sales_invoice' THEN p."chargedToPartyId" ELSE p."partyId" END`,
+  },
+  {
+    title: 'Material sales that don’t match the stock',
+    help: 'A sale took a different quantity out of stock than it billed, or none. Delete the sale and enter it again.',
+    sql: `SELECT c."name" AS company, t."reference" AS invoice, m."name" AS material, i.qty::float8 AS billed, COALESCE(l.qty, 0)::float8 AS out_of_stock
+          FROM (SELECT "transactionId", "materialId", SUM("quantity") AS qty FROM "TransactionItem" WHERE "materialId" IS NOT NULL GROUP BY 1, 2) i
+          JOIN "Transaction" t ON t."id" = i."transactionId" AND t."type"::text = 'sales_invoice' AND t."deletedAt" IS NULL AND t."approvalStatus"::text <> 'rejected'
+          JOIN "Material" m ON m."id" = i."materialId"
+          JOIN "Company" c ON c."id" = t."companyId"
+          LEFT JOIN (SELECT e."transactionId", x."materialId", SUM(x."quantity") AS qty FROM "MaterialEntryLine" x JOIN "MaterialEntry" e ON e."id" = x."entryId" AND e."deletedAt" IS NULL AND e."type"::text = 'sold' GROUP BY 1, 2) l
+            ON l."transactionId" = i."transactionId" AND l."materialId" = i."materialId"
+          WHERE i.qty IS DISTINCT FROM l.qty`,
+  },
+  {
+    title: 'Converted proformas without their invoice',
+    help: 'The invoice was deleted. The proforma should be open again.',
+    sql: `SELECT c."name" AS company, p."number" FROM "ProformaInvoice" p JOIN "Company" c ON c."id" = p."companyId"
+          LEFT JOIN "Transaction" t ON t."id" = p."invoiceId" AND t."deletedAt" IS NULL
+          WHERE p."deletedAt" IS NULL AND p."status" = 'converted' AND t."id" IS NULL`,
   },
   {
     title: 'Payment requests marked paid without a payment',

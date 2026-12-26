@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import {
   mileage,
   round2,
-  TRANSACTION_TYPE_LABELS,
+  transactionLabel,
   type EquipmentAlert,
   type EquipmentBody,
   type EquipmentDetail,
@@ -170,7 +170,7 @@ export class EquipmentService {
       services: services.map((s) => ({ id: s.id, date: isoDate(s.date)!, reading: num(s.reading), details: s.details, by: by(s.createdById) })),
       usage: { run: round2(ran), fuel: round2(burnt), mileage: mileage(ran, burnt) },
       cost: spent && round2(spent.reduce((s, t) => s + Number(t.subtotal), 0)),
-      expenses: (spent ?? []).slice(0, 100).map((t) => ({ id: t.id, date: isoDate(t.date)!, label: [t.party?.name, t.notes ?? t.reference].filter(Boolean).join(' · ') || TRANSACTION_TYPE_LABELS[t.type as TransactionKind], amount: Number(t.subtotal) })),
+      expenses: (spent ?? []).slice(0, 100).map((t) => ({ id: t.id, date: isoDate(t.date)!, label: [t.party?.name, t.notes ?? t.reference].filter(Boolean).join(' · ') || transactionLabel({ type: t.type as TransactionKind, equipment: id }), amount: Number(t.subtotal) })),
     };
     return detail;
   }

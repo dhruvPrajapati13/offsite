@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { BILL_PAYMENT_STATUS_LABELS, PARTY_STATUS_LABELS, partyTypeLabel, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type PartyStatus, type PartyType, type StaffPaymentType, type TransactionKind } from '@offsite/shared';
+import { BILL_PAYMENT_STATUS_LABELS, PARTY_STATUS_LABELS, partyTypeLabel, STAFF_PAYMENT_TYPE_LABELS, type BillPaymentStatus, type PartyStatus, type PartyType, type StaffPaymentType } from '@offsite/shared';
 
 const MONEY = '#,##,##0.00';
 const APPROVAL_LABELS: Record<string, string> = { approved: 'Approved', pending: 'Pending approval', rejected: 'Rejected' };
@@ -73,7 +73,7 @@ interface Ledger {
   staff: { pettyCash: number; salary: number } | null;
   entries: {
     date: string | null;
-    type: string;
+    label: string;
     title: string;
     project: { name: string } | null;
     reference: string | null;
@@ -101,7 +101,7 @@ export async function ledgerWorkbook(l: Ledger) {
     ws.addRow([
       e.date ? new Date(`${e.date}T00:00:00Z`) : null,
       e.title,
-      `${TRANSACTION_TYPE_LABELS[e.type as TransactionKind] ?? e.type}${e.staffPaymentType ? ` · ${STAFF_PAYMENT_TYPE_LABELS[e.staffPaymentType]}` : ''}`,
+      `${e.label}${e.staffPaymentType ? ` · ${STAFF_PAYMENT_TYPE_LABELS[e.staffPaymentType]}` : ''}`,
       e.project?.name ?? 'Office',
       e.reference,
       e.notes,

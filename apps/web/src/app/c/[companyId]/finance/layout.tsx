@@ -1,6 +1,6 @@
 "use client";
 
-import { Handshake, ArrowRightLeft, Receipt, Landmark, ChartPie, Wallet } from "lucide-react";
+import { Handshake, ArrowRightLeft, FileText, Receipt, Landmark, ChartPie, Wallet } from "lucide-react";
 import { SectionLinks } from "@/components/layout/section-links";
 import { useParams, usePathname } from "next/navigation";
 import { RequirePermission } from "@/components/common/guard";
@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/misc";
 const TABS = [
   { slug: "parties", label: "Party", icon: Handshake },
   { slug: "transactions", label: "Transaction", icon: ArrowRightLeft },
+  { slug: "proformas", label: "Proforma", icon: FileText },
   { slug: "payment-requests", label: "Payment requests", icon: Receipt },
   { slug: "accounts", label: "Accounts", icon: Landmark },
   { slug: "overview", label: "Overview", icon: ChartPie },

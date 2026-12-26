@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AccountType, BillPaymentStatus, PartyStatus, PartyType, PaymentRequestStatus, StaffPaymentType, TransactionKind } from "@offsite/shared";
+import type { AccountType, BillPaymentStatus, PartyStatus, PartyType, PaymentRequestKind, PaymentRequestStatus, requestApproval, requestSettlement, StaffPaymentType, TransactionKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -15,10 +15,18 @@ export interface AccountRow {
   bankName: string | null;
   accountNumber: string | null;
   ifsc: string | null;
+  holderName: string | null;
+  bankAddress: string | null;
+  iban: string | null;
+  upiId: string | null;
+  /** How far below zero the bank lets it go; null: none agreed. */
+  overdraftLimit: number | null;
   openingBalance: number;
   moneyIn: number;
   moneyOut: number;
   balance: number;
+  /** Past its overdraft limit by this much; 0 when it isn't. */
+  overLimit: number;
 }
 
 export interface StatementEntry {
@@ -56,7 +64,7 @@ export interface TransferRow {
 }
 
 export interface FinanceOverview {
-  accounts: { id: string; name: string; type: AccountType; balance: number }[];
+  accounts: { id: string; name: string; type: AccountType; balance: number; overLimit: number }[];
   cash: number;
   bank: number;
   cashAndBank: number;
@@ -100,6 +108,8 @@ export interface LedgerEntry {
   id: string;
   date: string;
   type: TransactionKind;
+  /** What the entry is called: "Equipment expense", "Material sale", ... */
+  label: string;
   category: LedgerCategory;
   /** "Who → whom" for payments, or what the entry is. */
   title: string;
@@ -160,6 +170,16 @@ export interface MyPettyCash {
 
 export interface PaymentRequestRow {
   id: string;
+  number: string;
+  kind: PaymentRequestKind;
+  /** The bill, order or BOQ it was raised against. */
+  source: { type: "bill" | "order" | "work_order" | "boq"; id: string; label: string } | null;
+  /** Agreed to, and paid: two separate questions. */
+  approval: ReturnType<typeof requestApproval>;
+  settlement: ReturnType<typeof requestSettlement>;
+  paymentMode: string | null;
+  account: { id: string; name: string } | null;
+  notes: string | null;
   amount: number;
   purpose: string;
   status: PaymentRequestStatus;
@@ -178,6 +198,8 @@ export interface PaymentRequestRow {
 }
 
 export interface PaymentRequestDetail extends PaymentRequestRow {
+  /** What its bill still has due, which may be less than was asked for. */
+  billDue: number | null;
   attachments: FileDto[];
 }
 
@@ -267,11 +289,18 @@ export function usePettyCashOptions(enabled: boolean) {
 export const paymentRequestsBase = (companyId: string, projectId?: string) =>
   projectId ? `/companies/${companyId}/projects/${projectId}/payment-requests` : `${base(companyId)}/payment-requests`;
 
-export function usePaymentRequests(filters: { status?: string; projectId?: string }, projectId?: string) {
+export interface PaymentRequestFilters {
+  status: string;
+  kind: string;
+  partyId: string;
+  /** Company Finance only. */
+  projectId: string;
+}
+export const requestQuery = (filters: PaymentRequestFilters) => new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+
+export function usePaymentRequests(filters: PaymentRequestFilters, projectId?: string) {
   const companyId = useCompanyId();
-  const q = new URLSearchParams();
-  if (filters.status) q.set("status", filters.status);
-  if (filters.projectId) q.set("projectId", filters.projectId);
+  const q = requestQuery(filters);
   return usePaged({
     queryKey: ["finance", companyId, "payment-requests", projectId ?? "company", filters],
     path: `${paymentRequestsBase(companyId, projectId)}?${q}`,

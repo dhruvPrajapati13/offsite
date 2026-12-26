@@ -116,6 +116,12 @@ function Accounts() {
                 Opening {formatINR(a.openingBalance)} · <span className="text-emerald-700">in {formatINR(a.moneyIn)}</span> ·{" "}
                 <span className="text-red-700">out {formatINR(a.moneyOut)}</span>
               </p>
+              {a.overLimit > 0 && (
+                <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+                  {formatINR(a.overLimit, true)} past its overdraft limit of {formatINR(a.overdraftLimit ?? 0)}
+                </p>
+              )}
+              {(a.holderName || a.upiId || a.iban) && <p className="mt-2 text-xs text-muted">{[a.holderName, a.upiId && `UPI ${a.upiId}`, a.iban && `IBAN ${a.iban}`].filter(Boolean).join(" · ")}</p>}
               <button onClick={() => setStatementOf(a)} className="mt-3 text-xs font-medium text-brand-700 hover:underline">
                 View statement
               </button>

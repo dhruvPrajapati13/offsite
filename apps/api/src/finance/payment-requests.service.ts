@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { markPaidSchema, paymentRequestQuerySchema, paymentRequestSchema, type PaymentRequestStatus } from '@offsite/shared';
+import { BANK_MODES, markPaidSchema, PAYMENT_REQUEST_PARTY_TYPES, paymentRequestQuerySchema, paymentRequestSchema, partyTypeLabel, requestApproval, requestSettlement, round2, type PaymentRequestKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../common/audit.service.js';
 import { isoDate, num } from '../common/assert.js';
@@ -11,16 +11,27 @@ import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { memberNames } from '../common/names.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { lockTransactions } from '../common/locks.js';
+import { claimDocNumber } from '../common/numbering.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { NotificationsService } from '../approvals/notifications.service.js';
 import { AttachmentsService } from '../files/attachments.service.js';
-import { TransactionsService, type TransactionBody } from '../transactions/transactions.service.js';
+import { transactionBody, TransactionsService } from '../transactions/transactions.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { paymentRequestsWorkbook } from './payment-request-export.js';
 
 export const paymentRequestListSchema = paymentRequestQuerySchema.extend(pageQuery.shape);
 export type PaymentRequestListQuery = z.output<typeof paymentRequestListSchema>;
-const INCLUDE = { project: { select: { id: true, name: true } }, party: { select: { id: true, name: true, type: true, role: { select: { name: true } } } } } as const;
+const INCLUDE = {
+  project: { select: { id: true, name: true } },
+  party: { select: { id: true, name: true, type: true, role: { select: { name: true } } } },
+  order: { select: { id: true, number: true } },
+  workOrder: { select: { id: true, number: true, title: true } },
+  boq: { select: { id: true, number: true, title: true } },
+  account: { select: { id: true, name: true } },
+} as const;
+type RequestBody = z.output<typeof paymentRequestSchema>;
+const bad = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
 type Row = Prisma.PaymentRequestGetPayload<{ include: typeof INCLUDE }>;
 
 /**
@@ -66,9 +77,21 @@ export class PaymentRequestsService implements OnModuleInit {
       this.approvals.latestFor('payment_request', rows.filter((r) => r.status === 'pending').map((r) => r.id)),
       this.prisma.costCode.findMany({ where: { id: { in: rows.map((r) => r.costCodeId).filter(Boolean) as string[] } }, select: { id: true, code: true, name: true } }),
     ]);
+    const bills = await this.prisma.transaction.findMany({ where: { id: { in: rows.flatMap((r) => r.billId ?? []) } }, select: { id: true, reference: true, date: true } });
+    const bill = new Map(bills.map((b) => [b.id, b]));
     const code = new Map(codes.map((c) => [c.id, c]));
     return rows.map((r) => ({
       id: r.id,
+      number: r.number,
+      kind: r.kind as PaymentRequestKind,
+      /** What it was raised against. */
+      source: sourceOf(r, bill),
+      /** Agreed to, and paid, are separate questions. */
+      approval: requestApproval(r.status),
+      settlement: requestSettlement(r.status),
+      paymentMode: r.paymentMode,
+      account: r.account,
+      notes: r.notes,
       amount: num(r.amount)!,
       purpose: r.purpose,
       status: r.status,
@@ -91,6 +114,8 @@ export class PaymentRequestsService implements OnModuleInit {
       AND: [
         this.scope(member),
         q.status ? { status: q.status } : {},
+        q.kind ? { kind: q.kind } : {},
+        q.partyId ? { partyId: q.partyId } : {},
         q.projectId === 'company' ? { projectId: null } : q.projectId ? { projectId: q.projectId } : {},
       ],
     };
@@ -109,9 +134,9 @@ export class PaymentRequestsService implements OnModuleInit {
   }
 
   /** Excel sheet of a project's requests the member may see. */
-  async workbook(member: MemberContext, projectId: string, status?: PaymentRequestStatus) {
+  async workbook(member: MemberContext, projectId: string, q: Pick<PaymentRequestListQuery, 'status' | 'kind' | 'partyId'>) {
     const rows = await this.prisma.paymentRequest.findMany({
-      where: { AND: [this.scope(member), { projectId }, status ? { status } : {}] },
+      where: { AND: [this.scope(member), { projectId }, q.status ? { status: q.status } : {}, q.kind ? { kind: q.kind } : {}, q.partyId ? { partyId: q.partyId } : {}] },
       include: INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
@@ -122,24 +147,23 @@ export class PaymentRequestsService implements OnModuleInit {
     const row = await this.find(member, requestId, projectId);
     const [dto] = await this.toDtos([row]);
     const files = await this.attachments.listFor('payment_request', [row.id]);
-    return { ...dto, attachments: files.get(row.id) ?? [] };
+    // For whoever pays: what the bill has left now, which may be less than when this was asked for.
+    const billDue = row.billId && row.status !== 'paid' ? await this.transactions.billDue(this.prisma, row.billId) : null;
+    return { ...dto, billDue, attachments: files.get(row.id) ?? [] };
   }
 
-  async create(member: MemberContext, body: z.output<typeof paymentRequestSchema>) {
+  async create(member: MemberContext, body: RequestBody) {
     // A request for the office needs company finance; for a project, that project.
     if (!(body.projectId ? hasPermission(member, 'project', 'view') : hasPermission(member, 'companyFinance', 'create'))) {
       throw new ForbiddenException('Payment requests must be raised from an accessible project');
     }
     if (body.projectId) await getAccessibleProject(this.prisma, member, body.projectId);
-    await this.assertRefs(member, body.partyId, body.costCodeId);
-    if (body.billId) {
-      const bill = await this.prisma.transaction.findFirst({ where: { id: body.billId, companyId: member.companyId, type: 'purchase', deletedAt: null }, select: { partyId: true, projectId: true } });
-      if (!bill || bill.partyId !== body.partyId || (body.projectId && bill.projectId !== body.projectId)) {
-        throw new BadRequestException({ message: 'Pick a purchase bill of this party', errors: [{ path: 'billId', message: 'Pick a purchase bill of this party' }] });
-      }
-    }
-    const { attachmentIds, ...data } = body;
+    await this.assertRefs(member, body);
+    await this.assertSource(member, body);
+    const { attachmentIds, ...rest } = body;
     const id = await this.prisma.$transaction(async (tx) => {
+      const data = { ...rest, number: await claimDocNumber(tx, member.companyId, 'PR', body.number) };
+      if (body.billId) await this.assertLeftOnBill(tx, body.billId, body.amount);
       const req = await tx.paymentRequest.create({ data: { ...data, companyId: member.companyId, requestedById: member.id } });
       await this.attachments.claim(attachmentIds, { companyId: member.companyId, projectId: body.projectId, userId: member.userId }, { type: 'payment_request', id: req.id }, tx);
       const status = await this.approvals.submit(
@@ -148,7 +172,7 @@ export class PaymentRequestsService implements OnModuleInit {
           docType: 'payment_request',
           docId: req.id,
           projectId: body.projectId,
-          title: `Payment request ${formatInr(body.amount)} · ${body.purpose.slice(0, 60)}`,
+          title: `Payment request ${data.number} ${formatInr(body.amount)} · ${body.purpose.slice(0, 60)}`,
           amount: body.amount,
           link: `/c/${member.companyId}/finance/payment-requests?open=${req.id}`,
           requestedBy: member,
@@ -158,7 +182,7 @@ export class PaymentRequestsService implements OnModuleInit {
       if (status === 'approved') await tx.paymentRequest.update({ where: { id: req.id }, data: { status: 'approved' } });
       return req.id;
     });
-    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'payment_request', entityId: id, action: 'create', changes: data });
+    await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'payment_request', entityId: id, action: 'create', changes: rest });
     return this.detail(member, id);
   }
 
@@ -168,9 +192,8 @@ export class PaymentRequestsService implements OnModuleInit {
     if (req.status !== 'approved') {
       throw new BadRequestException(req.status === 'paid' ? 'This request is already paid' : 'Only approved requests can be paid');
     }
-    const tx: TransactionBody = {
+    const tx = transactionBody({
       type: req.partyId ? 'payment_out' : 'expense',
-      number: null,
       date: body.date,
       partyId: req.partyId,
       otherParty: req.otherParty,
@@ -178,17 +201,12 @@ export class PaymentRequestsService implements OnModuleInit {
       accountId: body.accountId,
       paymentMode: body.paymentMode,
       reference: body.reference,
+      chequeDate: body.chequeDate,
       notes: req.purpose,
       amount: Number(req.amount),
-      gstRate: 0,
-      interState: null,
-      items: [],
-      staffPaymentType: null,
-      chargedToPartyId: null,
-      equipmentId: null,
-      settlements: [],
-      attachmentIds: [],
-    };
+      // An advance on wages is salary, not petty cash. Only staff and worker parties carry either.
+      staffPaymentType: req.kind === 'labour_advance' ? 'salary' : null,
+    });
     await this.prisma.$transaction(async (t) => {
       // Guard against paying twice when two people click at once.
       const claimed = await t.paymentRequest.updateMany({ where: { id: requestId, status: 'approved' }, data: { status: 'paid', paidAt: new Date() } });
@@ -230,11 +248,55 @@ export class PaymentRequestsService implements OnModuleInit {
     return row;
   }
 
-  private async assertRefs(member: MemberContext, partyId: string | null, costCodeId: string | null) {
-    const bad = (path: string, message: string) => new BadRequestException({ message, errors: [{ path, message }] });
-    if (partyId && !(await this.prisma.party.count({ where: { id: partyId, companyId: member.companyId, deletedAt: null } }))) throw bad('partyId', 'Pick a valid party');
+  /** Run with the request about to be saved: everything asked for on a bill, and paid on it, fits in what is due. */
+  private async assertLeftOnBill(tx: Prisma.TransactionClient, billId: string, amount: number) {
+    await lockTransactions(tx, [billId]);
+    const due = await this.transactions.billDue(tx, billId);
+    const requested = (await this.transactions.requested(tx, [billId])).get(billId) ?? 0;
+    const left = Math.max(0, round2(due - requested));
+    if (amount > left) throw bad('amount', requested ? `Only ${formatInr(left)} is left to ask for: ${formatInr(due)} is due and ${formatInr(requested)} is already requested` : `Only ${formatInr(left)} is due on this bill`);
+  }
+
+  /** The document the request is raised against is this party's, on this project, and still running. */
+  private async assertSource(member: MemberContext, body: RequestBody) {
+    const companyId = member.companyId;
+    const project = body.projectId ? { projectId: body.projectId } : {};
+    if (body.billId && !(await this.prisma.transaction.count({ where: { id: body.billId, companyId, type: 'purchase', deletedAt: null, approvalStatus: { not: 'rejected' }, partyId: body.partyId, ...project } }))) {
+      throw bad('billId', 'Pick a purchase bill of this party');
+    }
+    if (body.orderId && !(await this.prisma.purchaseOrder.count({ where: { id: body.orderId, companyId, status: 'open', approvalStatus: 'approved', vendorId: body.partyId!, ...project } }))) {
+      throw bad('orderId', 'Pick an open, approved purchase order of this party');
+    }
+    if (body.workOrderId && !(await this.prisma.workOrder.count({ where: { id: body.workOrderId, companyId, status: 'open', approvalStatus: 'approved', partyId: body.partyId!, ...project } }))) {
+      throw bad('workOrderId', 'Pick an open, approved work order of this party');
+    }
+    if (body.boqId && !(await this.prisma.boq.count({ where: { id: body.boqId, companyId, deletedAt: null, ...project } }))) throw bad('boqId', 'Pick a BOQ of this project');
+  }
+
+  private async assertRefs(member: MemberContext, body: RequestBody) {
+    const { partyId, costCodeId, accountId } = body;
+    if (partyId) {
+      const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId: member.companyId, deletedAt: null }, select: { type: true } });
+      if (!party) throw bad('partyId', 'Pick a valid party');
+      const types = PAYMENT_REQUEST_PARTY_TYPES[body.kind];
+      if (types && !types.includes(party.type)) throw bad('partyId', `Pick a ${types.map((type) => partyTypeLabel({ type }).toLowerCase()).join(' or ')}`);
+    }
+    if (accountId) {
+      const account = await this.prisma.account.findFirst({ where: { id: accountId, companyId: member.companyId, deletedAt: null }, select: { type: true } });
+      if (!account) throw bad('accountId', 'Pick a valid account');
+      if (BANK_MODES.includes(body.paymentMode ?? '') && account.type !== 'bank') throw bad('accountId', 'Pick a bank account for a bank transfer or cheque');
+    }
     if (costCodeId && !(await this.prisma.costCode.count({ where: { id: costCodeId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('costCodeId', 'Pick a valid cost code');
     }
   }
+}
+
+/** The document behind a request, with what to call it. */
+function sourceOf(r: Row, bills: Map<string, { id: string; reference: string | null; date: Date }>) {
+  if (r.billId) return { type: 'bill' as const, id: r.billId, label: bills.get(r.billId)?.reference ?? `Bill of ${isoDate(bills.get(r.billId)?.date ?? null) ?? 'this party'}` };
+  if (r.order) return { type: 'order' as const, id: r.order.id, label: r.order.number };
+  if (r.workOrder) return { type: 'work_order' as const, id: r.workOrder.id, label: `${r.workOrder.number} ${r.workOrder.title}` };
+  if (r.boq) return { type: 'boq' as const, id: r.boq.id, label: `${r.boq.number} ${r.boq.title}` };
+  return null;
 }

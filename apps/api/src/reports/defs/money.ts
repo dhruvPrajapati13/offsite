@@ -11,13 +11,17 @@ import {
   partyDisplayName,
   partyTypeLabel,
   PAYMENT_MODE_LABELS,
-  PAYMENT_REQUEST_STATUS_LABELS,
+  PAYMENT_REQUEST_KIND_LABELS,
+  REQUEST_APPROVAL_LABELS,
+  REQUEST_SETTLEMENT_LABELS,
+  requestApproval,
+  requestSettlement,
   round2,
-  TRANSACTION_TYPE_LABELS,
+  type PaymentRequestKind,
   type TransactionKind,
 } from '@offsite/shared';
 import { BadRequestException } from '@nestjs/common';
-import { COMPANY_MONEY, effectOnParty, touchesParty } from '../../common/money.js';
+import { COMPANY_MONEY, effectOnParty, entryLabel, LABEL_ITEMS, touchesParty } from '../../common/money.js';
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
 
 const FINANCE = [{ module: 'finance' as const, action: 'view' as const }];
@@ -30,7 +34,7 @@ const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleStri
 function txInRange(ctx: ReportContext, extra: object = {}) {
   return ctx.prisma.transaction.findMany({
     where: { ...ctx.txScope, date: ctx.dateWhere, ...extra },
-    include: { party: { select: { name: true, type: true, gstin: true } }, project: { select: { name: true } }, account: { select: { name: true } } },
+    include: { party: { select: { name: true, type: true, gstin: true } }, project: { select: { name: true } }, account: { select: { name: true } }, items: LABEL_ITEMS },
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     take: 10000,
   });
@@ -273,7 +277,7 @@ const payments: ReportDef = {
         const isIn = MONEY_IN_TYPES.includes(t.type as TransactionKind);
         return {
           date: iso(t.date),
-          type: TRANSACTION_TYPE_LABELS[t.type],
+          type: entryLabel(t),
           project: t.project?.name ?? OFFICE,
           party: partyDisplayName(t) ?? t.notes,
           account: t.account?.name ?? null,
@@ -307,7 +311,7 @@ const accountStatement: ReportDef = {
       ctx.prisma.transaction.groupBy({ by: ['type'], where: { ...txWhere, date: { lt: start } }, _sum: { total: true } }),
       ctx.prisma.transaction.findMany({
         where: { ...txWhere, date: ctx.dateWhere },
-        include: { party: { select: { name: true } }, project: { select: { name: true } } },
+        include: { party: { select: { name: true } }, project: { select: { name: true } }, items: LABEL_ITEMS },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       }),
       ctx.prisma.accountTransfer.findMany({ where: { companyId: ctx.member.companyId, deletedAt: null, date: { lt: start }, OR: [{ fromAccountId: account.id }, { toAccountId: account.id }] } }),
@@ -326,7 +330,7 @@ const accountStatement: ReportDef = {
       ...txs.map((t) => ({
         date: iso(t.date)!,
         at: t.createdAt.getTime(),
-        description: `${TRANSACTION_TYPE_LABELS[t.type]}${partyDisplayName(t) ? ` · ${partyDisplayName(t)}` : t.notes ? ` · ${t.notes}` : ''}`,
+        description: `${entryLabel(t)}${partyDisplayName(t) ? ` · ${partyDisplayName(t)}` : t.notes ? ` · ${t.notes}` : ''}`,
         project: t.project?.name ?? OFFICE,
         reference: t.reference,
         amount: sign(t.type) * money(t.total),
@@ -424,7 +428,7 @@ const paymentRequests: ReportDef = {
   key: 'payment-requests',
   group: 'payments',
   title: 'Payment request report',
-  description: 'Requests raised in the period with status, approval and payment.',
+  description: 'Requests raised in the period: what each is for, whether it is approved, and whether it is paid.',
   filters: ['dateRange', 'project', 'party'],
   defaultRange: 'month',
   needs: COMPANY_FINANCE,
@@ -447,24 +451,30 @@ const paymentRequests: ReportDef = {
     const name = new Map(members.map((m) => [m.id, m.user.name]));
     return {
       columns: [
+        { key: 'number', label: 'Request no.', type: 'text' },
         { key: 'raised', label: 'Raised', type: 'date' },
-        { key: 'purpose', label: 'For', type: 'text' },
+        { key: 'kind', label: 'For', type: 'text' },
+        { key: 'purpose', label: 'Details', type: 'text' },
         { key: 'project', label: 'Project', type: 'text' },
         { key: 'party', label: 'Pay to', type: 'text' },
         { key: 'requestedBy', label: 'Raised by', type: 'text' },
-        { key: 'neededBy', label: 'Needed by', type: 'date' },
-        { key: 'status', label: 'Status', type: 'text' },
+        { key: 'neededBy', label: 'Due date', type: 'date' },
+        { key: 'approval', label: 'Approval', type: 'text' },
+        { key: 'settlement', label: 'Payment', type: 'text' },
         { key: 'paidOn', label: 'Paid on', type: 'date' },
         { key: 'amount', label: 'Amount', type: 'money', total: true },
       ],
       rows: rows.map((r) => ({
+        number: r.number,
         raised: iso(r.createdAt),
+        kind: PAYMENT_REQUEST_KIND_LABELS[r.kind as PaymentRequestKind],
         purpose: r.purpose,
         project: r.project?.name ?? OFFICE,
         party: partyDisplayName(r),
         requestedBy: name.get(r.requestedById) ?? null,
         neededBy: iso(r.neededBy),
-        status: PAYMENT_REQUEST_STATUS_LABELS[r.status],
+        approval: REQUEST_APPROVAL_LABELS[requestApproval(r.status)],
+        settlement: REQUEST_SETTLEMENT_LABELS[requestSettlement(r.status)],
         paidOn: iso(r.paidAt),
         amount: money(r.amount),
       })),
@@ -646,7 +656,7 @@ const partyStatement: ReportDef = {
     const where = { ...ctx.txScope, AND: [touchesParty(party.id)] };
     const [before, txs] = await Promise.all([
       ctx.prisma.transaction.groupBy({ by: ['type', 'partyId', 'chargedToPartyId'], where: { ...where, date: { lt: ctx.dateWhere.gte } }, _sum: { total: true } }),
-      ctx.prisma.transaction.findMany({ where: { ...where, date: ctx.dateWhere }, include: { project: { select: { name: true } } }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }),
+      ctx.prisma.transaction.findMany({ where: { ...where, date: ctx.dateWhere }, include: { project: { select: { name: true } }, items: LABEL_ITEMS }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }),
     ]);
     let balance = round2(before.reduce((s, b) => s + effectOnParty(party.id, b, money(b._sum.total)), 0));
     let debit = 0;
@@ -662,7 +672,7 @@ const partyStatement: ReportDef = {
           else credit -= effect;
           return {
             date: iso(t.date),
-            type: TRANSACTION_TYPE_LABELS[t.type],
+            type: entryLabel(t),
             project: t.project?.name ?? OFFICE,
             reference: t.reference,
             debit: effect > 0 ? effect : null,
@@ -684,7 +694,7 @@ const partyStatement: ReportDef = {
       rows,
       totals: { date: null, type: 'Closing balance', project: null, reference: null, debit: round2(debit), credit: round2(credit), balance },
       notes: [
-        `${party.name} (${partyTypeLabel(party)}). A positive balance means they owe you; negative means you owe them. Expenses paid on the spot don’t change the balance; what staff spend from their petty cash lowers it.`,
+        `${party.name} (${partyTypeLabel(party)}). A positive balance means they owe you; negative means you owe them. Expenses paid on the spot don’t change the balance; what staff spend from their petty cash, or a party pays to another party, lowers it.`,
       ],
     };
   },

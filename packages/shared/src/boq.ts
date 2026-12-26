@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { optionalText, trimmed } from './schemas.js';
 import { gstRate, interState, maybe, nonNegative, optionalAmount, optionalMoney, percent, qty } from './fields.js';
-import { attachmentIds, daysBetween, optionalId, requiredDate, round2, taxSplit } from './site.js';
+import { attachmentIds, daysBetween, optionalId, requiredDate, round2, taxSplit, transactionItemSchema } from './site.js';
 
 export const BOQ_STATUSES = ['draft', 'agreed'] as const;
 export type BoqStatus = (typeof BOQ_STATUSES)[number];
@@ -362,16 +362,43 @@ export interface BoqInvoiceRow {
   approvalStatus: 'pending' | 'approved' | 'rejected';
 }
 
+export const PROFORMA_STATUSES = ['open', 'converted', 'cancelled'] as const;
+export type ProformaStatus = (typeof PROFORMA_STATUSES)[number];
+export const PROFORMA_STATUS_LABELS: Record<ProformaStatus, string> = { open: 'Not converted', converted: 'Converted', cancelled: 'Cancelled' };
+/** Made from a BOQ (its quantities or milestones), or typed line by line. */
+export type ProformaKind = InvoiceKind | 'custom';
+
 export interface ProformaRow {
   id: string;
+  version: number;
   number: string;
-  kind: InvoiceKind;
+  kind: ProformaKind;
   date: string;
-  status: 'open' | 'converted' | 'cancelled';
+  status: ProformaStatus;
   subtotal: number;
   total: number;
+  /** The invoice it became. */
   invoiceId: string | null;
+  invoiceNumber: string | null;
+  client: { id: string; name: string } | null;
+  project: { id: string; name: string };
+  boq: { id: string; number: string } | null;
 }
+
+/** A proforma with no BOQ behind it. Converting it makes an ordinary sales invoice with the same lines. */
+export const proformaSchema = z.object({
+  number: optionalText(30),
+  date: requiredDate,
+  clientId: z.uuid('Pick the client'),
+  items: z.array(transactionItemSchema).min(1, 'Add at least one item').max(200),
+  gstRate,
+  interState,
+  notes: optionalText(1000),
+});
+export type ProformaInput = z.input<typeof proformaSchema>;
+export type ProformaBody = z.output<typeof proformaSchema>;
+
+export const proformaListQuerySchema = z.object({ status: z.enum(PROFORMA_STATUSES).optional(), clientId: z.uuid().optional() });
 
 /** A saved bill with what the form needs to open it again. */
 export interface BoqInvoiceDetail {

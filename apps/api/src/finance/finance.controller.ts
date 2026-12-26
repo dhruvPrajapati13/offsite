@@ -1,7 +1,7 @@
 import { Controller, Get, NotFoundException, Param, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, TRANSACTION_TYPE_LABELS, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
+import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, transactionLabel, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { todayIso } from '../common/today.js';
@@ -44,7 +44,10 @@ export class FinanceController {
       this.prisma.transaction.count({ where: { companyId, deletedAt: null, approvalStatus: 'pending' } }),
     ]);
 
-    const accountRows = accounts.map((a) => ({ id: a.id, name: a.name, type: a.type, balance: FinanceService.balance(Number(a.openingBalance), moves.get(a.id)) }));
+    const accountRows = accounts.map((a) => {
+      const balance = FinanceService.balance(Number(a.openingBalance), moves.get(a.id));
+      return { id: a.id, name: a.name, type: a.type, balance, overLimit: FinanceService.overLimit(balance, a) };
+    });
     const sumOf = (type: string) => round2(accountRows.filter((a) => a.type === type).reduce((s, a) => s + a.balance, 0));
     const { receivables, payables } = parties;
 
@@ -204,7 +207,7 @@ export class FinanceController {
       const t = this.transactions.toDto(row, names);
       const approved = t.approvalStatus === 'approved';
       const spentByParty = row.chargedToPartyId === partyId;
-      // How the entry moves this party's balance: spending their petty cash lowers it.
+      // How the entry moves this party's balance: spending their petty cash, or paying another party, lowers it.
       const effect = spentByParty ? -t.total : partyBalanceEffect(t.type as TransactionKind, t.total);
       if (approved) {
         balance = round2(balance + effect);
@@ -212,7 +215,7 @@ export class FinanceController {
           staff.spent = round2(staff.spent + t.total);
           staff.pettyCash = round2(staff.pettyCash - t.total);
         } else if (t.staffPaymentType) {
-          const sign = t.type === 'payment_out' ? 1 : t.type === 'payment_in' ? -1 : 0;
+          const sign = t.type === 'payment_out' || t.type === 'party_payment' ? 1 : t.type === 'payment_in' ? -1 : 0;
           if (t.staffPaymentType === 'salary') staff.salary = round2(staff.salary + sign * t.total);
           else {
             staff.pettyCash = round2(staff.pettyCash + sign * t.total);
@@ -223,7 +226,9 @@ export class FinanceController {
       }
       const by = t.createdByName ?? 'Company';
       const category = ledgerCategory(t.type as TransactionKind, spentByParty);
-      const title = spentByParty
+      const title = t.type === 'party_payment'
+        ? `${t.chargedTo?.name ?? '—'} → ${t.party?.name ?? '—'}`
+        : spentByParty
         ? t.type === 'payment_out'
           ? `${party.name} → ${partyDisplayName(t) ?? '—'}`
           : partyDisplayName(t) ? `Site expense · ${partyDisplayName(t)}` : 'Site expense'
@@ -231,13 +236,12 @@ export class FinanceController {
           ? `${t.chargedTo ? t.chargedTo.name : by} → ${party.name}`
           : t.type === 'payment_in'
             ? `${party.name} → ${by}`
-            : t.isMaterial && t.type === 'purchase'
-              ? 'Material purchase'
-              : TRANSACTION_TYPE_LABELS[t.type as TransactionKind];
+            : transactionLabel(t);
       return {
         id: t.id,
         date: t.date,
         type: t.type,
+        label: transactionLabel(t),
         category,
         title,
         project: t.project,
@@ -300,9 +304,10 @@ type LedgerCategory = (typeof LEDGER_CATEGORIES)[number];
 
 /** Which ledger tab an entry belongs to, seen from the party. */
 function ledgerCategory(type: TransactionKind, spentByParty: boolean): LedgerCategory {
-  if (spentByParty) return type === 'payment_out' ? 'paid' : 'expense';
+  if (spentByParty) return type === 'expense' ? 'expense' : 'paid';
   switch (type) {
     case 'payment_out':
+    case 'party_payment':
       return 'received';
     case 'payment_in':
       return 'paid';

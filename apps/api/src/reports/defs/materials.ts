@@ -29,6 +29,7 @@ interface Totals {
   wastage: number;
   transferOut: number;
   returned: number;
+  sold: number;
   stock: number;
 }
 
@@ -47,6 +48,7 @@ function totalsByMaterial(lines: Awaited<ReturnType<typeof entryLines>>, names: 
       wastage: 0,
       transferOut: 0,
       returned: 0,
+      sold: 0,
       stock: 0,
     };
     const q = Number(l.quantity) - Number(l.defectQty);
@@ -56,7 +58,8 @@ function totalsByMaterial(lines: Awaited<ReturnType<typeof entryLines>>, names: 
     else if (type === 'wastage') t.wastage = r3(t.wastage + q);
     else if (type === 'transfer_out') t.transferOut = r3(t.transferOut + q);
     else if (type === 'returned') t.returned = r3(t.returned + q);
-    t.stock = r3(t.received - t.used - t.wastage - t.transferOut - t.returned);
+    else if (type === 'sold') t.sold = r3(t.sold + q);
+    t.stock = r3(t.received - t.used - t.wastage - t.transferOut - t.returned - t.sold);
     map.set(key, t);
   }
   return [...map.values()].sort((a, b) => a.project.localeCompare(b.project) || a.category.localeCompare(b.category) || a.material.localeCompare(b.material));
@@ -164,6 +167,7 @@ const stockReport: ReportDef = {
         { key: 'wastage', label: 'Wastage', type: 'number' },
         { key: 'transferOut', label: 'Transferred out', type: 'number' },
         { key: 'returned', label: 'Returned', type: 'number' },
+        { key: 'sold', label: 'Sold', type: 'number' },
         { key: 'stock', label: 'In stock', type: 'number' },
       ],
       rows: totalsByMaterial(lines, names).map((t) => ({ ...t })),

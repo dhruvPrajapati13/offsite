@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Check, FileUp, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { INVOICE_KIND_LABELS, type BoqDetail, type BoqItemView, type BoqMilestoneView, type InvoiceKind } from "@offsite/shared";
+import { INVOICE_KIND_LABELS, PROFORMA_STATUS_LABELS, type BoqDetail, type BoqItemView, type BoqMilestoneView, type InvoiceKind } from "@offsite/shared";
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
@@ -19,6 +19,7 @@ import { ApprovalBadge } from "@/features/approvals/components";
 import { useApiErrors } from "@/features/materials/form-bits";
 import { boqBase, useBoq, useBoqBills, useInvalidateBoq } from "@/features/boq/api";
 import { BillFormDrawer } from "@/features/boq/bill-form";
+import { PROFORMA_TONE, proformaSource } from "@/features/boq/proformas-view";
 import { BoqStatusBadge, Figure, fmtQty, GstSelect, str } from "@/features/boq/bits";
 import { BoqFormDrawer } from "@/features/boq/boq-form";
 import { ImportDrawer } from "@/features/boq/import-dialog";
@@ -319,8 +320,8 @@ function Bills({ projectId, boq, href }: { projectId: string; boq: BoqDetail; hr
               <li key={p.id}>
                 <Link href={`${href}/${p.id}?proforma=1`} className={row}>
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-2 font-medium">{p.number} <Badge tone={p.status === "converted" ? "green" : p.status === "open" ? "blue" : "neutral"}>{p.status === "converted" ? "Converted" : p.status === "open" ? "Open" : "Cancelled"}</Badge></p>
-                    <p className="text-xs text-muted">{formatDate(p.date)} · {INVOICE_KIND_LABELS[p.kind]}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-medium">{p.number} <Badge tone={PROFORMA_TONE[p.status]}>{PROFORMA_STATUS_LABELS[p.status]}</Badge></p>
+                    <p className="text-xs text-muted">{formatDate(p.date)} · {proformaSource({ kind: p.kind, boq: null })}</p>
                   </div>
                   <p className="num font-semibold">{formatINR(p.total)}</p>
                 </Link>

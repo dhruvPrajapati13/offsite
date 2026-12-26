@@ -319,9 +319,9 @@ describe('Material section (e2e)', () => {
     });
 
     it('raises a payment request against the bill', async () => {
-      await as(owner.token).post(`${c}/finance/payment-requests`).send({ amount: 100000, purpose: 'Part payment for SGH/1187', projectId: towerA, partyId: vendorId, billId }).expect(201);
+      await as(owner.token).post(`${c}/finance/payment-requests`).send({ kind: 'bill', amount: 100000, purpose: 'Part payment for SGH/1187', projectId: towerA, partyId: vendorId, billId, neededBy: today() }).expect(201);
       const other = (await as(owner.token).post(`${c}/parties`).send({ type: 'vendor', name: 'Balaji Steel' }).expect(201)).body.id;
-      await as(owner.token).post(`${c}/finance/payment-requests`).send({ amount: 10, purpose: 'Wrong party', projectId: towerA, partyId: other, billId }).expect(400);
+      await as(owner.token).post(`${c}/finance/payment-requests`).send({ kind: 'bill', amount: 10, purpose: 'Wrong party', projectId: towerA, partyId: other, billId, neededBy: today() }).expect(400);
     });
 
     it('payments out settle the bill: unpaid → partly paid → paid, with its hisab', async () => {

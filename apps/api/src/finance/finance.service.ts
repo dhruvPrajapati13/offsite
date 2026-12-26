@@ -78,6 +78,11 @@ export class FinanceService {
     return round2(opening + m.moneyIn - m.moneyOut + m.transfersIn - m.transfersOut);
   }
 
+  /** How far an account is past its overdraft limit; 0 when it isn't, or when no limit was agreed. */
+  static overLimit(balance: number, account: { overdraftLimit: Prisma.Decimal | null }) {
+    return account.overdraftLimit === null ? 0 : Math.max(0, round2(-balance - Number(account.overdraftLimit)));
+  }
+
   /** What parties owe the company (receivables) and what it owes them (payables). */
   static split(balances: Iterable<number>) {
     let receivables = 0;
@@ -98,7 +103,7 @@ export class FinanceService {
   async scopedBalances(where: Prisma.TransactionWhereInput) {
     const [sums, spent] = await Promise.all([
       this.prisma.transaction.groupBy({ by: ['partyId', 'type'], where: { AND: [where, { ...POSTED, partyId: { not: null } }] }, _sum: { total: true } }),
-      // What someone spent out of their petty cash lowers what they hold.
+      // What someone spent out of their petty cash, or paid another party, lowers their balance.
       this.prisma.transaction.groupBy({ by: ['chargedToPartyId'], where: { AND: [where, { ...POSTED, chargedToPartyId: { not: null } }] }, _sum: { total: true } }),
     ]);
     const balance = new Map<string, number>();
@@ -111,7 +116,7 @@ export class FinanceService {
   /**
    * Balance per party across all projects (and office entries), over approved entries, from its opening balance.
    * Positive: the party owes the company (or holds an advance); negative: the company owes the party.
-   * What a staff or worker party spent out of the petty cash they hold lowers their balance.
+   * What a party paid for the company (petty cash spent, or another party paid) lowers their balance.
    */
   async partyTotals(companyId: string, partyIds?: string[]) {
     const [sums, spent, openings] = await Promise.all([
@@ -121,7 +126,7 @@ export class FinanceService {
         _sum: { total: true },
       }),
       this.prisma.transaction.groupBy({
-        by: ['chargedToPartyId'],
+        by: ['chargedToPartyId', 'type'],
         where: { companyId, ...POSTED, chargedToPartyId: partyIds ? { in: partyIds } : { not: null } },
         _sum: { total: true },
       }),
@@ -146,12 +151,14 @@ export class FinanceService {
       const total = Number(s._sum.total ?? 0);
       b.balance = round2(b.balance + partyBalanceEffect(s.type as TransactionKind, total));
       if (s.type === 'purchase' || s.type === 'sales_invoice') b.billed = round2(b.billed + total);
-      if (s.type === 'payment_in' || s.type === 'payment_out') b.paid = round2(b.paid + total);
+      if (s.type === 'payment_in' || s.type === 'payment_out' || s.type === 'party_payment') b.paid = round2(b.paid + total);
     }
     for (const s of spent) {
       const b = get(s.chargedToPartyId!);
       const total = Number(s._sum.total ?? 0);
-      b.spent = round2(b.spent + total);
+      // Party to party is a payment they made, not petty cash.
+      if (s.type === 'party_payment') b.paid = round2(b.paid + total);
+      else b.spent = round2(b.spent + total);
       b.balance = round2(b.balance - total);
     }
     return map;

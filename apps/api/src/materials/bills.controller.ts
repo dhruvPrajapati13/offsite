@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { materialBillSchema, materialReturnSchema } from '@offsite/shared';
+import { materialBillSchema, materialReturnSchema, materialSaleSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
@@ -8,7 +8,7 @@ import { MaterialBillsService } from './bills.service.js';
 
 const uuid = { schema: z.uuid() };
 
-/** Material purchase bills (from received items or direct), material returns, and unbilled received items. */
+/** Material purchase bills (from received items or direct), material returns and sales, and unbilled received items. */
 @Controller('companies/:companyId/projects/:projectId/material-bills')
 export class MaterialBillsController {
   constructor(
@@ -42,6 +42,14 @@ export class MaterialBillsController {
   async createReturn(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: materialReturnSchema }) body: z.output<typeof materialReturnSchema>) {
     await getAccessibleProject(this.prisma, member, projectId);
     return this.bills.createReturn(member, projectId, body);
+  }
+
+  /** Material sold from the project's stock. */
+  @Post('sales')
+  @RequirePermission('finance', 'create')
+  async createSale(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: materialSaleSchema }) body: z.output<typeof materialSaleSchema>) {
+    await getAccessibleProject(this.prisma, member, projectId);
+    return this.bills.createSale(member, projectId, body);
   }
 
   @Delete(':transactionId')

@@ -152,7 +152,7 @@ describe('Record integrity (e2e)', () => {
     });
 
     it('sends a payment request back to Approved when its payment is deleted', async () => {
-      const req = await w.made(`${w.c}/finance/payment-requests`, { amount: 700, purpose: 'Sand delivery', projectId: w.projectId, partyId: w.vendorId });
+      const req = await w.made(`${w.c}/finance/payment-requests`, { amount: 700, purpose: 'Sand delivery', projectId: w.projectId, partyId: w.vendorId, neededBy: day() });
       const payReq = () => w.admin.post(`${w.c}/finance/payment-requests/${req.id}/pay`, { date: day(), accountId: w.accountId });
       const paid = (await payReq().expect(200)).body;
       expect(paid.status).toBe('paid');

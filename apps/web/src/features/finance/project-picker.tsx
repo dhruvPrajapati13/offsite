@@ -8,8 +8,11 @@ import { Avatar, ErrorState, Spinner } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/overlay";
 import { useProjectOptions } from "./api";
 
-/** First step of a new entry in company Finance: which project it belongs to. Skip keeps it with the company (office). */
-export function ProjectPickerDialog({ onPick, onClose }: { onPick: (projectId: string | null) => void; onClose: () => void }) {
+/**
+ * First step of a new entry in company Finance: which project it belongs to. Skip keeps it with the company (office), except
+ * for what only a project can have.
+ */
+export function ProjectPickerDialog({ onPick, onClose, projectOnly }: { onPick: (projectId: string | null) => void; onClose: () => void; projectOnly?: boolean }) {
   const projects = useProjectOptions();
   const [search, setSearch] = useState("");
   const s = search.trim().toLowerCase();
@@ -20,14 +23,14 @@ export function ProjectPickerDialog({ onPick, onClose }: { onPick: (projectId: s
       onClose={onClose}
       closeButton
       title="Select project"
-      footer={
+      footer={projectOnly ? undefined : (
         <>
           <p className="mr-auto self-center text-xs text-muted">Skip for office entries not tied to a site</p>
           <Button variant="ghost" className="text-brand-700" onClick={() => onPick(null)}>
             Skip
           </Button>
         </>
-      }
+      )}
     >
       <div className="text-text">
         <Field label="Project name" required>

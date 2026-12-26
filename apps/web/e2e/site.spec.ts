@@ -41,11 +41,11 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await tab("Transactions");
   // The list loads after the page; retry until the menu opens.
   await expect(async () => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: /Purchase bill/ })).toBeVisible({ timeout: 2000 });
+    await page.getByRole("button", { name: "Transaction", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: /Other expense/ })).toBeVisible({ timeout: 2000 });
   }).toPass();
-  await page.getByRole("menuitem", { name: /Purchase bill/ }).click();
-  await page.getByLabel("Party").click();
+  await page.getByRole("menuitem", { name: /Other expense/ }).click();
+  await page.getByRole("dialog").getByLabel("Party").click();
   await page.getByRole("option", { name: "Shree Cement Traders" }).click();
   await page.getByLabel("Item 1 description").fill("OPC cement 53 grade");
   await page.getByLabel("Item 1 quantity").fill("100");
@@ -54,7 +54,7 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await page.getByLabel("GST rate").selectOption("18");
   const totals = page.getByRole("dialog");
   await expect(totals.getByText("₹3,600.00").first()).toBeVisible(); // CGST and SGST
-  await expect(totals.getByText("₹47,200.00")).toBeVisible();
+  await expect(totals.getByText("₹47,200.00", { exact: true })).toBeVisible();
   await shot(page, "m2-01-purchase-bill");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("₹47,200.00").first()).toBeVisible();

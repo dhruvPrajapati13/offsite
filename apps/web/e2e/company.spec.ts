@@ -47,6 +47,7 @@ test("approval rule, payment request paid from an account, no self-service leave
   await requestForm.getByLabel("Project").selectOption({ label: "Hilltop Villas" });
   await requestForm.getByLabel("Amount (₹)").fill("25000");
   await requestForm.getByLabel("What is it for?").fill("Shuttering plywood advance");
+  await requestForm.getByLabel("Due date").fill(new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10));
   await requestForm.getByRole("button", { name: /Send|Raise|Submit|Save/ }).click();
   await expect(page.getByText("Awaiting Admin").first()).toBeVisible();
   await page.keyboard.press("Escape"); // saving opens the request's detail drawer

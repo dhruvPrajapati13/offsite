@@ -10,12 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { useApiErrors } from "@/features/materials/form-bits";
-import { txBase, useInvalidateMoney, type TransactionDetail, type TxScope } from "./api";
+import { txBase, useInvalidateMoney, type Transaction, type TxScope } from "./api";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 /** Writes off what is left on a bill or invoice. Mount it only while open. */
-export function WriteOffDialog({ scope, bill, onClose }: { scope: TxScope; bill: TransactionDetail; onClose: () => void }) {
+export function WriteOffDialog({ scope, bill, onClose }: { scope: TxScope; bill: Pick<Transaction, "id" | "type"> & { billPayment: { balanceDue: number } | null }; onClose: () => void }) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateMoney();
   const err = useApiErrors();
