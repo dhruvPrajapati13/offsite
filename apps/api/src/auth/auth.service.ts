@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
-import { createHash, randomBytes } from 'node:crypto';
-import type { MeResponse, PermissionMatrix } from '@offsite/shared';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import type { MeResponse, PermissionMatrix, SignupPending } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { config } from '../config.js';
@@ -20,8 +20,14 @@ export interface Session {
 
 const RESET_HOURS = 2;
 export const INVITE_DAYS = 7;
+const CODE_MINUTES = 15;
+/** How long an unfinished sign-up can still ask for a new code. */
+const SIGNUP_HOURS = 24;
 
-const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+/** Six digits are quick to guess from a plain hash, so this one needs the server's key too. */
+const hashCode = (signupId: string, code: string) => createHmac('sha256', config.jwtAccessSecret).update(`${signupId}:${code}`).digest('hex');
+const newCode = () => String(randomInt(1_000_000)).padStart(6, '0');
 
 @Injectable()
 export class AuthService {
@@ -37,28 +43,96 @@ export class AuthService {
     return argon2.hash(password);
   }
 
-  async register(input: { name: string; email: string; password: string; companyName: string }) {
-    const existing = await this.prisma.user.findUnique({ where: { email: input.email } });
-    if (existing) throw new ConflictException('An account with this email already exists. Sign in instead.');
-    const passwordHash = await this.hashPassword(input.password);
+  /** Mails a code to prove the address is theirs. Without mail the account is made at once. */
+  async register(input: { name: string; email: string; password: string; companyName: string }): Promise<Session | SignupPending> {
+    await this.assertNoAccount(input.email);
+    const { password, ...rest } = input;
+    if (!this.mail.enabled) return this.createOwner({ ...rest, passwordHash: await this.hashPassword(password) });
+    await this.limiter.attempt(`signup:${input.email}`, 'codes asked for');
+    await this.prisma.pendingSignup.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - SIGNUP_HOURS * 3_600_000) } } });
+    // Its code only works with this id, so nobody else's sign-up for the same address can be finished with it.
+    const { id, email } = await this.prisma.pendingSignup.create({
+      data: { ...rest, passwordHash: await this.hashPassword(password), codeHash: '', expiresAt: new Date() },
+    });
+    await this.sendCode(id, input);
+    return { verification: { id, email } };
+  }
+
+  async resendCode(id: string) {
+    const row = await this.pendingSignup(id);
+    await this.limiter.attempt(`signup:${row.email}`, 'codes asked for');
+    await this.sendCode(id, row);
+  }
+
+  /** The right code makes the account and its company, and signs in. */
+  async verifySignup(id: string, code: string) {
+    const row = await this.pendingSignup(id);
+    const key = `code:${row.email}`;
+    const refuse = (message: string) => new BadRequestException({ message, errors: [{ path: 'code', message }] });
+    await this.limiter.attempt(key, 'wrong codes');
+    if (row.expiresAt < new Date()) throw refuse('This code has expired. Ask for a new one.');
+    const expected = Buffer.from(row.codeHash);
+    const given = Buffer.from(hashCode(id, code));
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw refuse('That code isn’t right. Check the latest mail.');
+    await this.assertNoAccount(row.email);
+    const session = await this.createOwner(row);
+    await this.limiter.succeeded(key);
+    await this.limiter.succeeded(`signup:${row.email}`);
+    return session;
+  }
+
+  private async sendCode(id: string, to: { name: string; email: string }) {
+    const code = newCode();
+    await this.prisma.pendingSignup.update({ where: { id }, data: { codeHash: hashCode(id, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) } });
+    await this.mail.sendNow({
+      to: { name: to.name, address: to.email },
+      subject: 'Your Offsite sign-up code',
+      lines: [`Enter this code to create your workspace. It works for ${CODE_MINUTES} minutes.`, 'If you didn’t sign up, ignore this mail: nothing is created without the code.'],
+      code,
+    });
+  }
+
+  private async pendingSignup(id: string) {
+    const row = await this.prisma.pendingSignup.findUnique({ where: { id } });
+    if (!row || row.createdAt < new Date(Date.now() - SIGNUP_HOURS * 3_600_000)) {
+      throw new BadRequestException({ message: 'This sign-up has ended. Fill in the form again.', code: 'SIGNUP_ENDED' });
+    }
+    return row;
+  }
+
+  private async assertNoAccount(email: string) {
+    if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+      throw new ConflictException('An account with this email already exists. Sign in instead.');
+    }
+  }
+
+  private async createOwner(input: { name: string; email: string; passwordHash: string; companyName: string }) {
     const user = await this.prisma.$transaction(async (tx) => {
-      const u = await tx.user.create({ data: { name: input.name, email: input.email, passwordHash } });
+      const u = await tx.user.create({ data: { name: input.name, email: input.email, passwordHash: input.passwordHash } });
       await createCompanyWithOwner(tx, { name: input.companyName, ownerUserId: u.id });
+      await tx.pendingSignup.deleteMany({ where: { email: input.email } });
       return u;
     });
     return this.issueSession(user.id);
   }
 
   async login(email: string, password: string) {
+    const user = await this.withPassword(email, password);
+    if (!user) throw new UnauthorizedException('Email or password is incorrect');
+    return this.issueSession(user.id);
+  }
+
+  /** The account with this email and password, or null. Guesses are limited per email. */
+  async withPassword(email: string, password: string) {
     await this.limiter.attempt(email);
     const user = await this.prisma.user.findUnique({ where: { email } });
     // Verify against a dummy hash when the user is missing so timing doesn't reveal which emails exist.
     const ok = user
       ? await argon2.verify(user.passwordHash, password)
       : await argon2.verify(await this.dummyHash(), password).then(() => false);
-    if (!user || !ok) throw new UnauthorizedException('Email or password is incorrect');
+    if (!user || !ok) return null;
     await this.limiter.succeeded(email);
-    return this.issueSession(user.id);
+    return user;
   }
 
   private dummy?: string;
@@ -189,7 +263,7 @@ export class AuthService {
     await tx.passwordReset.deleteMany({ where: { userId } });
   }
 
-  private async issueSession(userId: string): Promise<Session> {
+  async issueSession(userId: string): Promise<Session> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const accessToken = await this.jwt.signAsync(
       { sub: user.id, email: user.email, sv: user.sessionVersion },

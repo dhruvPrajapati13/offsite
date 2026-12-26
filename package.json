@@ -4,7 +4,9 @@
   "packageManager": "pnpm@10.15.0",
   "scripts": {
     "predev": "pnpm --filter @offsite/shared run build && pnpm --filter api run db:generate",
-    "dev": "pnpm --parallel --filter @offsite/shared --filter api --filter web run dev",
+    "dev": "pnpm --parallel --filter @offsite/shared --filter api --filter web run \"/^dev(:warm)?$/\"",
+    "prepreview": "node scripts/check-ports.mjs",
+    "preview": "pnpm --filter @offsite/shared run build && pnpm --filter api run db:generate && pnpm --parallel --filter api --filter web run build && pnpm --parallel --filter api --filter web run preview",
     "build": "pnpm --filter @offsite/shared run build && pnpm --filter api run build && pnpm --filter web run build",
     "test": "pnpm --filter api run test && pnpm --filter api run test:e2e",
     "test:browser": "pnpm --filter web run test:e2e",

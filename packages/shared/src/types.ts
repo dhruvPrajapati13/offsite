@@ -19,6 +19,35 @@ export interface AuthResponse extends MeResponse {
   accessToken: string;
 }
 
+/** Sign-up's answer when a code was mailed: nothing exists until it is entered. */
+export interface SignupPending {
+  verification: { id: string; email: string };
+}
+
+/** What the person opening an invitation link sees. */
+export interface InvitationView {
+  companyName: string;
+  roleName: string;
+  invitedBy: string;
+  name: string;
+  email: string;
+  /** They already use Offsite: they join with the password they have. */
+  hasAccount: boolean;
+}
+
+/** Someone invited who hasn't joined yet. */
+export interface PendingInvitation {
+  id: string;
+  name: string;
+  email: string;
+  role: { id: string; name: string; isAdmin: boolean };
+  allProjects: boolean;
+  projectIds: string[];
+  invitedBy: string;
+  expiresAt: string;
+  expired: boolean;
+}
+
 export interface ProjectListItem {
   id: string;
   name: string;

@@ -14,6 +14,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "preview": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -30,7 +31,8 @@
     "db:backup": "tsx scripts/backup.ts",
     "db:migrate-check": "tsx scripts/migrate-check.ts",
     "db:restore-check": "tsx scripts/restore-check.ts",
-    "storage:copy": "tsx scripts/copy-uploads.ts"
+    "storage:copy": "tsx scripts/copy-uploads.ts",
+    "mail:check": "tsx scripts/mail-check.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

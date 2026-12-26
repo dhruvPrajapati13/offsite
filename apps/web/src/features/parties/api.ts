@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PartyType } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -99,13 +99,13 @@ export function useNextPartyCode(enabled = true) {
   return useQuery({ queryKey: ["parties", companyId, "next-code"], queryFn: () => api<{ code: string }>(`/companies/${companyId}/parties/next-code`), enabled });
 }
 
-export function useProjectParties(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({
+export const projectPartiesQuery = (companyId: string, projectId: string) =>
+  queryOptions({
     queryKey: ["parties", companyId, "project", projectId],
     queryFn: () => api<ProjectParty[]>(`/companies/${companyId}/projects/${projectId}/parties`),
   });
-}
+
+export const useProjectParties = (projectId: string) => useQuery(projectPartiesQuery(useCompanyId(), projectId));
 
 export function usePartyLedger(projectId: string, partyId: string | null) {
   const companyId = useCompanyId();

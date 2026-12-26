@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
@@ -52,13 +52,13 @@ export interface DrawingComment {
 
 export const drawingsPath = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}/drawings`;
 
-export function useDrawings(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({
+export const drawingsQuery = (companyId: string, projectId: string) =>
+  queryOptions({
     queryKey: ["drawings", companyId, projectId],
     queryFn: () => api<DrawingListItem[]>(drawingsPath(companyId, projectId)),
   });
-}
+
+export const useDrawings = (projectId: string) => useQuery(drawingsQuery(useCompanyId(), projectId));
 
 export function useDrawing(projectId: string, drawingId: string | null) {
   const companyId = useCompanyId();

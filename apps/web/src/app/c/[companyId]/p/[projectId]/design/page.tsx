@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { reviewLabel, reviewTone, useDrawings, type DrawingListItem } from "@/features/drawings/api";
 import { DrawingUploadDrawer } from "@/features/drawings/upload-drawer";
-import { DrawingViewer } from "@/features/drawings/viewer";
+import { DrawingViewer } from "@/features/drawings/lazy";
 
 const categoryLabel = (c: string) => DRAWING_CATEGORY_LABELS[c as keyof typeof DRAWING_CATEGORY_LABELS] ?? c;
 
@@ -92,7 +92,7 @@ export default function DesignPage() {
         defaultCategory={category}
         onSaved={(saved) => setOpenId(saved.id)}
       />
-      <DrawingViewer projectId={projectId} drawingId={openId} onClose={() => setOpenId(null)} />
+      {(!drawings.isLoading || openId) && <DrawingViewer projectId={projectId} drawingId={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

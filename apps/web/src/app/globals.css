@@ -270,7 +270,7 @@ body {
   animation: fade-in 200ms var(--ease-out);
 }
 .page-enter {
-  animation: page-in 320ms var(--ease-out);
+  animation: page-in 150ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

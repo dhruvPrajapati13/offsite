@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { PermissionMatrix, WorkflowControls } from "@offsite/shared";
+import type { PendingInvitation, PermissionMatrix, WorkflowControls } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 
@@ -50,6 +50,12 @@ export function useCompanyProfile() {
 export function useWorkflowControls() {
   const companyId = useCompanyId();
   return useQuery({ queryKey: ["workflow-controls", companyId], queryFn: () => api<WorkflowControls>(`/companies/${companyId}/workflow-controls`), staleTime: 60_000 });
+}
+
+/** People invited by mail who haven't joined yet. */
+export function useInvitations() {
+  const companyId = useCompanyId();
+  return useQuery({ queryKey: ["invitations", companyId], queryFn: () => api<PendingInvitation[]>(`/companies/${companyId}/members/invitations`) });
 }
 
 export interface RoleRow {

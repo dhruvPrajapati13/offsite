@@ -13,6 +13,8 @@ export function Providers({ children }: { children: ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 30_000,
+            // Going back to a page shows what it had at once, while anything older than staleTime loads again.
+            gcTime: 30 * 60_000,
             refetchOnWindowFocus: false,
             retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
           },

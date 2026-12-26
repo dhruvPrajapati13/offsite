@@ -5,11 +5,13 @@ import { Plus, Wallet } from "lucide-react";
 import { STAFF_PAYMENT_TYPE_LABELS, type TransactionType } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { formatINR } from "@/lib/format";
+import { usePreload } from "@/lib/load-part";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMyPettyCash, type LedgerEntry } from "@/features/finance/api";
-import { TransactionFormDrawer, type PaymentPrefill } from "@/features/transactions/transaction-form";
+import { loadMoneyForms, TransactionFormDrawer } from "@/features/transactions/lazy";
+import type { PaymentPrefill } from "@/features/transactions/transaction-form";
 
 const COMPANY_SCOPE = { company: true } as const;
 
@@ -21,6 +23,7 @@ export default function MyPettyCashPage() {
   const q = useMyPettyCash();
   const canCreate = usePermission("companyFinance", "create");
   const [adding, setAdding] = useState<{ type: TransactionType; prefill: PaymentPrefill } | null>(null);
+  usePreload(loadMoneyForms);
 
   if (q.isLoading) return <Spinner label="Loading your petty cash" />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;

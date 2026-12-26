@@ -10,13 +10,19 @@ export const optionalDate = z
   .transform((v) => (v ? new Date(v) : null));
 
 // ---------- Auth ----------
+export const newPasswordSchema = z.string().min(8, 'Use at least 8 characters').max(128);
+
 export const registerSchema = z.object({
   name: trimmed(100).min(2, 'Enter your name'),
   email: z.email('Enter a valid email').trim().toLowerCase(),
-  password: z.string().min(8, 'Use at least 8 characters').max(128),
+  password: newPasswordSchema,
   companyName: trimmed(150).min(2, 'Enter your company name'),
 });
 export type RegisterInput = z.input<typeof registerSchema>;
+
+/** `id` is the sign-up's, from the answer to the form: a code only works for the sign-up it was sent for. */
+export const verifySignupSchema = z.object({ id: z.uuid(), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6 digits from the mail') });
+export const resendSignupSchema = z.object({ id: z.uuid() });
 
 export const loginSchema = z.object({
   email: z.email('Enter a valid email').trim().toLowerCase(),
@@ -26,15 +32,20 @@ export type LoginInput = z.input<typeof loginSchema>;
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+  newPassword: newPasswordSchema,
 });
 
 export const forgotPasswordSchema = z.object({ email: z.email('Enter a valid email').trim().toLowerCase() });
 /** `token` is from the link in the mail; it works once. */
 export const resetPasswordSchema = z.object({
   token: z.string().min(20).max(200),
-  newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+  newPassword: newPasswordSchema,
 });
+
+/** `token` is from the link in the invitation mail. */
+export const invitationSchema = z.object({ token: z.string().min(20).max(200) });
+/** A new password, or the one they already have when the address has an account. */
+export const acceptInvitationSchema = invitationSchema.extend({ password: z.string().min(1, 'Enter your password').max(128) });
 
 export const createCompanySchema = z.object({ name: trimmed(150).min(2) });
 

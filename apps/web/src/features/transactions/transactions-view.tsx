@@ -15,6 +15,7 @@ import { ApprovalBadge } from "@/features/approvals/components";
 import {
   amountTone,
   BILL_STATUS_TONE,
+  EMPTY_FILTERS,
   entryLabel,
   shownType,
   transactionQuery,
@@ -29,16 +30,12 @@ import {
 } from "./api";
 import { AddTransactionMenu } from "./add-menu";
 import type { EntryKind } from "./entry-kinds";
-import { EMPTY_FILTERS, TransactionFilterBar } from "./filters";
-import { NewEntry } from "./new-entry";
-import { PartyPaymentDrawer } from "./party-payment-form";
+import { TransactionFilterBar } from "./filters";
 import { useUnbilledVendors } from "@/features/materials/api";
-import { MaterialBillDrawer } from "@/features/materials/bill-form";
-import { UnbilledItemsDrawer } from "@/features/materials/unbilled-drawer";
 import type { UnbilledItem } from "@/features/materials/api";
-import { TransactionDetailDrawer } from "./transaction-detail";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
-import { TransactionFormDrawer, type PaymentPrefill } from "./transaction-form";
+import { MaterialBillDrawer, NewEntry, PartyPaymentDrawer, TransactionDetailDrawer, TransactionFormDrawer, UnbilledItemsDrawer } from "./lazy";
+import type { PaymentPrefill } from "./transaction-form";
 
 /**
  * Transactions list with totals, filters, export, add, and a detail drawer (opened by `?open=<id>` too).
@@ -67,6 +64,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const list = useTransactions(scope, filters);
   const data = list.data;
   const filtered = Object.values(filters).some(Boolean);
+  // The forms wait for the list, so loading them doesn't slow it down; asking for one brings them at once.
+  const formsReady = !list.isLoading || !!openId || showUnbilled;
 
   async function exportXlsx() {
     setExporting(true);
@@ -240,54 +239,58 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         onClose={() => setToDelete(null)}
         onDeleted={() => toDelete?.id === openId && setOpenId(null)}
       />
-      <TransactionDetailDrawer
-        scope={scope}
-        transactionId={openId}
-        onClose={() => setOpenId(null)}
-        onEdit={(t) => {
-          setOpenId(null);
-          setEditing(t);
-        }}
-        onOpen={setOpenId}
-        onPayOut={(bill) => {
-          setOpenId(null);
-          setPayOut({
-            type: bill.type === "sales_invoice" ? "payment_in" : "payment_out",
-            billId: bill.id,
-            partyId: bill.party!.id,
-            projectId: bill.project?.id ?? null,
-            amount: bill.billPayment?.balanceDue ?? bill.total,
-            billIds: [bill.id],
-            notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${entryLabel(bill).toLowerCase()}`}${bill.reference ? ` ${bill.reference}` : ""}`,
-          });
-        }}
-      />
-      {projectId && (
+      {formsReady && (
         <>
-          <MaterialBillDrawer
-            open={!!billFrom}
-            onClose={() => setBillFrom(null)}
-            projectId={projectId}
-            partyId={billFrom?.partyId}
-            items={billFrom?.items}
-          />
-          <UnbilledItemsDrawer
-            open={showUnbilled}
-            onClose={() => setShowUnbilled(false)}
-            projectId={projectId}
-            onNext={(partyId, items) => {
-              setShowUnbilled(false);
-              setBillFrom({ partyId, items });
+          <TransactionDetailDrawer
+            scope={scope}
+            transactionId={openId}
+            onClose={() => setOpenId(null)}
+            onEdit={(t) => {
+              setOpenId(null);
+              setEditing(t);
+            }}
+            onOpen={setOpenId}
+            onPayOut={(bill) => {
+              setOpenId(null);
+              setPayOut({
+                type: bill.type === "sales_invoice" ? "payment_in" : "payment_out",
+                billId: bill.id,
+                partyId: bill.party!.id,
+                projectId: bill.project?.id ?? null,
+                amount: bill.billPayment?.balanceDue ?? bill.total,
+                billIds: [bill.id],
+                notes: `${bill.type === "sales_invoice" ? "Received against invoice" : `Payment for ${entryLabel(bill).toLowerCase()}`}${bill.reference ? ` ${bill.reference}` : ""}`,
+              });
             }}
           />
+          {projectId && (
+            <>
+              <MaterialBillDrawer
+                open={!!billFrom}
+                onClose={() => setBillFrom(null)}
+                projectId={projectId}
+                partyId={billFrom?.partyId}
+                items={billFrom?.items}
+              />
+              <UnbilledItemsDrawer
+                open={showUnbilled}
+                onClose={() => setShowUnbilled(false)}
+                projectId={projectId}
+                onNext={(partyId, items) => {
+                  setShowUnbilled(false);
+                  setBillFrom({ partyId, items });
+                }}
+              />
+            </>
+          )}
+          {editing?.type === "party_payment" ? (
+            <PartyPaymentDrawer scope={scope} transaction={editing} onClose={() => setEditing(null)} />
+          ) : (
+            <TransactionFormDrawer scope={scope} type={null} transaction={editing ?? undefined} onClose={() => setEditing(null)} />
+          )}
         </>
       )}
       {adding && <NewEntry key={adding} kind={adding} scope={scope} onClose={() => setAdding(null)} />}
-      {editing?.type === "party_payment" ? (
-        <PartyPaymentDrawer scope={scope} transaction={editing} onClose={() => setEditing(null)} />
-      ) : (
-        <TransactionFormDrawer scope={scope} type={null} transaction={editing ?? undefined} onClose={() => setEditing(null)} />
-      )}
       {payOut && (
         <TransactionFormDrawer
           scope={scope}

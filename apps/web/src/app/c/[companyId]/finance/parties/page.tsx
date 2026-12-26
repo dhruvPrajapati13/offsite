@@ -25,13 +25,12 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
-import { PartyFormDrawer } from "@/features/parties/party-form";
+import { PartyFormDrawer } from "@/features/parties/lazy";
 import { useInvalidateParties, type Party } from "@/features/parties/api";
 import { useCompanyLedger, useCompanyParties, type CompanyParty, type LedgerCategory, type LedgerEntry } from "@/features/finance/api";
-import { TransactionDetailDrawer } from "@/features/transactions/transaction-detail";
-import { TransactionFormDrawer, type PaymentPrefill } from "@/features/transactions/transaction-form";
+import { PartyPaymentDrawer, TransactionDetailDrawer, TransactionFormDrawer } from "@/features/transactions/lazy";
+import type { PaymentPrefill } from "@/features/transactions/transaction-form";
 import { entryLabel, type TransactionDetail } from "@/features/transactions/api";
-import { PartyPaymentDrawer } from "@/features/transactions/party-payment-form";
 
 const COMPANY_SCOPE = { company: true } as const;
 
@@ -349,7 +348,7 @@ function Parties() {
         </Card>
       )}
 
-      <PartyFormDrawer open={!!form} party={form?.party} onClose={() => setForm(null)} onSaved={(p) => !form?.party && setSelectedId(p.id)} />
+      {(!q.isLoading || form) && <PartyFormDrawer open={!!form} party={form?.party} onClose={() => setForm(null)} onSaved={(p) => !form?.party && setSelectedId(p.id)} />}
     </div>
   );
 }

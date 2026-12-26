@@ -9,6 +9,7 @@ import { round3, type OrderStatus, type WorkOrderItemView } from "@offsite/share
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { usePreload } from "@/lib/load-part";
 import { RequirePermission } from "@/components/common/guard";
 import { PrintSheet, SheetParty } from "@/components/common/print-sheet";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import { WorkBillFormDrawer } from "@/features/orders/work-bill-form";
 import { WorkOrderFormDrawer } from "@/features/orders/work-order-form";
 import { useProject } from "@/features/projects/api";
 import { AttachmentList } from "@/features/site/attachments";
-import { TransactionFormDrawer } from "@/features/transactions/transaction-form";
+import { loadMoneyForms, TransactionFormDrawer } from "@/features/transactions/lazy";
 
 export default function WorkOrderPage() {
   return <RequirePermission module="subcontracts"><OrderView /></RequirePermission>;
@@ -52,6 +53,7 @@ function OrderView() {
   const [tab, setTab] = useState<"work" | "bills" | "details">("work");
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
+  usePreload(loadMoneyForms);
   const [date, setDate] = useState(today());
 
   if (query.isLoading) return <Spinner label="Loading work order" />;

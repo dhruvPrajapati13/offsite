@@ -14,17 +14,21 @@ import { Dialog } from "@/components/ui/overlay";
 import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { useProject } from "@/features/projects/api";
 import { fmtQty, projectBase, useInvalidateMaterials, useMaterialCategories, useProjectMaterials, type MaterialView, type PendingReceive, type ProjectMaterialRow, type RequestRow } from "./api";
-import { MaterialPickerDrawer } from "./material-picker";
-import { MaterialDetailDrawer } from "./material-detail";
 import { EntryDetailDrawer, RecentEntries } from "./entries";
-import { RequestFormDrawer } from "./request-form";
-import { RequestsDrawer } from "./requests-drawer";
-import { ReceivedFormDrawer, type ReceiveLine } from "./received-form";
-import { UsageFormDrawer } from "./usage-form";
-import { TransferFormDrawer, TransferInDrawer } from "./transfer-form";
-import { PendingReceiveDrawer } from "./pending-receive-drawer";
-import { MaterialBillDrawer } from "./bill-form";
-import { PurchaseOrderFormDrawer } from "@/features/orders/purchase-order-form";
+import {
+  MaterialBillDrawer,
+  MaterialDetailDrawer,
+  MaterialPickerDrawer,
+  PendingReceiveDrawer,
+  PurchaseOrderFormDrawer,
+  ReceivedFormDrawer,
+  RequestFormDrawer,
+  RequestsDrawer,
+  TransferFormDrawer,
+  TransferInDrawer,
+  UsageFormDrawer,
+} from "./lazy";
+import type { ReceiveLine } from "./received-form";
 
 type Open =
   | { kind: "request"; materials?: MaterialView[] }
@@ -60,6 +64,8 @@ export function MaterialTab({ projectId }: { projectId: string }) {
   const [exporting, setExporting] = useState(false);
   const projectName = project.data?.name ?? "";
   const counts = list.data?.counts;
+  // The forms wait for the list, so loading them doesn't slow it down; asking for one brings them at once.
+  const formsReady = !list.isLoading || !!open || !!requestsTab || pendingOpen;
 
   const closeRequests = () => {
     setRequestsTab(null);
@@ -233,57 +239,61 @@ export function MaterialTab({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      <RequestFormDrawer open={open?.kind === "request"} onClose={() => setOpen(null)} projectId={projectId} initial={open?.kind === "request" ? open.materials : undefined} />
-      <ReceivedFormDrawer
-        open={open?.kind === "received"}
-        onClose={() => setOpen(null)}
-        projectId={projectId}
-        initial={open?.kind === "received" ? open.lines : undefined}
-        partyId={open?.kind === "received" ? open.partyId : undefined}
-      />
-      <UsageFormDrawer
-        open={open?.kind === "used" || open?.kind === "wastage"}
-        onClose={() => setOpen(null)}
-        projectId={projectId}
-        type={open?.kind === "wastage" ? "wastage" : "used"}
-        initial={open?.kind === "used" || open?.kind === "wastage" ? open.materials : undefined}
-      />
-      <TransferFormDrawer open={open?.kind === "transfer"} onClose={() => setOpen(null)} projectId={projectId} projectName={projectName} />
-      <MaterialBillDrawer open={open?.kind === "purchased"} onClose={() => setOpen(null)} projectId={projectId} />
-      <AddToProject open={open?.kind === "newItem"} onClose={() => setOpen(null)} projectId={projectId} />
-      <RequestsDrawer
-        open={!!requestsTab}
-        onClose={closeRequests}
-        projectId={projectId}
-        projectName={projectName}
-        initialTab={requestsTab ?? "pending"}
-        onReceive={(lines, partyId) => {
-          closeRequests();
-          setOpen({ kind: "received", lines, partyId });
-        }}
-        onOrder={(rows) => {
-          closeRequests();
-          setOpen({ kind: "order", rows });
-        }}
-      />
-      {open?.kind === "order" && (
-        <PurchaseOrderFormDrawer projectId={projectId} requests={open.rows} onClose={() => setOpen(null)} onSaved={(id) => router.push(`/c/${companyId}/p/${projectId}/purchase-orders/${id}`)} />
+      {formsReady && (
+        <>
+          <RequestFormDrawer open={open?.kind === "request"} onClose={() => setOpen(null)} projectId={projectId} initial={open?.kind === "request" ? open.materials : undefined} />
+          <ReceivedFormDrawer
+            open={open?.kind === "received"}
+            onClose={() => setOpen(null)}
+            projectId={projectId}
+            initial={open?.kind === "received" ? open.lines : undefined}
+            partyId={open?.kind === "received" ? open.partyId : undefined}
+          />
+          <UsageFormDrawer
+            open={open?.kind === "used" || open?.kind === "wastage"}
+            onClose={() => setOpen(null)}
+            projectId={projectId}
+            type={open?.kind === "wastage" ? "wastage" : "used"}
+            initial={open?.kind === "used" || open?.kind === "wastage" ? open.materials : undefined}
+          />
+          <TransferFormDrawer open={open?.kind === "transfer"} onClose={() => setOpen(null)} projectId={projectId} projectName={projectName} />
+          <MaterialBillDrawer open={open?.kind === "purchased"} onClose={() => setOpen(null)} projectId={projectId} />
+          <AddToProject open={open?.kind === "newItem"} onClose={() => setOpen(null)} projectId={projectId} />
+          <RequestsDrawer
+            open={!!requestsTab}
+            onClose={closeRequests}
+            projectId={projectId}
+            projectName={projectName}
+            initialTab={requestsTab ?? "pending"}
+            onReceive={(lines, partyId) => {
+              closeRequests();
+              setOpen({ kind: "received", lines, partyId });
+            }}
+            onOrder={(rows) => {
+              closeRequests();
+              setOpen({ kind: "order", rows });
+            }}
+          />
+          {open?.kind === "order" && (
+            <PurchaseOrderFormDrawer projectId={projectId} requests={open.rows} onClose={() => setOpen(null)} onSaved={(id) => router.push(`/c/${companyId}/p/${projectId}/purchase-orders/${id}`)} />
+          )}
+          <PendingReceiveDrawer
+            open={pendingOpen}
+            onClose={() => setPendingOpen(false)}
+            projectId={projectId}
+            onReceiveTransfer={(t) => {
+              setPendingOpen(false);
+              setTransferIn(t);
+            }}
+            onReceiveItems={(lines, partyId) => {
+              setPendingOpen(false);
+              setOpen({ kind: "received", lines, partyId });
+            }}
+          />
+          <TransferInDrawer open={!!transferIn} onClose={() => setTransferIn(null)} projectId={projectId} transfer={transferIn} />
+          <MaterialDetailDrawer projectId={projectId} materialId={detailId} onClose={() => setDetailId(null)} onOpenEntry={(id) => setEntryId(id)} />
+        </>
       )}
-      <PendingReceiveDrawer
-        open={pendingOpen}
-        onClose={() => setPendingOpen(false)}
-        projectId={projectId}
-        onReceiveTransfer={(t) => {
-          setPendingOpen(false);
-          setTransferIn(t);
-        }}
-        onReceiveItems={(lines, partyId) => {
-          setPendingOpen(false);
-          setOpen({ kind: "received", lines, partyId });
-        }}
-      />
-      <TransferInDrawer open={!!transferIn} onClose={() => setTransferIn(null)} projectId={projectId} transfer={transferIn} />
-      <MaterialDetailDrawer projectId={projectId} materialId={detailId} onClose={() => setDetailId(null)} onOpenEntry={(id) => setEntryId(id)} />
       <EntryDetailDrawer projectId={projectId} entryId={entryId} onClose={() => setEntryId(null)} />
       <EstimateDialog projectId={projectId} row={estimating} onClose={() => setEstimating(null)} />
     </div>

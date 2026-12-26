@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { registerSchema } from "@offsite/shared";
@@ -11,10 +12,13 @@ import { useAuth } from "@/lib/auth";
 import { handleFormError } from "@/lib/forms";
 import { ArrowRight, LockKeyhole, Mail, Building2, UserRound } from "lucide-react";
 import { AuthInput } from "../auth-input";
+import { VerifyEmail } from "./verify-email";
 
 export default function SignupPage() {
   const { register: signUp } = useAuth();
   const router = useRouter();
+  /** Set while a code is on its way to the address. */
+  const [verifying, setVerifying] = useState<{ id: string; email: string } | null>(null);
   const form = useForm({
     resolver: zodResolver(registerSchema),
     defaultValues: { name: "", email: "", password: "", companyName: "" },
@@ -23,13 +27,15 @@ export default function SignupPage() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const me = await signUp(values);
-      router.replace(`/c/${me.companies[0]!.id}/projects`);
+      const result = await signUp(values);
+      if ("verification" in result) setVerifying(result.verification);
+      else router.replace(`/c/${result.companies[0]!.id}/projects`);
     } catch (err) {
       handleFormError(err, form.setError);
     }
   });
 
+  if (verifying) return <VerifyEmail {...verifying} onBack={() => setVerifying(null)} />;
   return (
     <>
       <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Create your workspace</h1>

@@ -29,7 +29,7 @@ export const config = {
     },
   },
   mail: {
-    /** off: no mail, invitations show a temporary password · file: written to MAIL_DIRECTORY · smtp: sent through SMTP_URL. */
+    /** off: no mail, no code at sign-up, new members get a temporary password · file: written to MAIL_DIRECTORY · smtp: sent through SMTP_URL. */
     transport: process.env.MAIL_TRANSPORT ?? 'off',
     directory: process.env.MAIL_DIRECTORY ?? './var/mail',
     smtpUrl: process.env.SMTP_URL,

@@ -69,10 +69,17 @@ const dailyProgress: ReportDef = {
 async function taskViews(ctx: ReportContext) {
   const rows = await ctx.prisma.task.findMany({
     where: { projectId: { in: ctx.projectIds }, deletedAt: null },
-    include: { project: { select: { name: true } } },
+    select: {
+      id: true, projectId: true, parentId: true, name: true, unit: true, assigneeId: true, status: true,
+      startDate: true, endDate: true, actualStart: true, actualEnd: true, plannedQty: true, doneQty: true,
+    },
     orderBy: [{ project: { name: 'asc' } }, { projectId: 'asc' }, { sort: 'asc' }, { startDate: 'asc' }],
   });
-  const names = await memberNames(ctx, rows.map((r) => r.assigneeId));
+  const [names, projects] = await Promise.all([
+    memberNames(ctx, rows.map((r) => r.assigneeId)),
+    ctx.prisma.project.findMany({ where: { id: { in: ctx.projectIds } }, select: { id: true, name: true } }),
+  ]);
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const byId = new Map(rows.map((r) => [r.id, r]));
   const rolled = rollUpTasks(rows.map(treeTask), todayIso());
   return inTreeOrder(rows).map((t) => {
@@ -80,7 +87,7 @@ async function taskViews(ctx: ReportContext) {
     return {
       id: t.id,
       isGroup: r.isGroup,
-      project: t.project.name,
+      project: projectName.get(t.projectId)!,
       task: `${'  '.repeat(r.level - 1)}${t.name}`,
       group: t.parentId ? byId.get(t.parentId)?.name ?? null : null,
       assignee: t.assigneeId ? names.get(t.assigneeId) ?? null : null,

@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Paginated, ProjectListItem, ProjectStatus } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -51,13 +51,14 @@ export function useProjectSummary() {
   });
 }
 
-export function useProject(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({
+export const projectQuery = (companyId: string, projectId: string) =>
+  queryOptions({
     queryKey: ["projects", companyId, "detail", projectId],
     queryFn: () => api<ProjectDetail>(`/companies/${companyId}/projects/${projectId}`),
-    enabled: !!projectId,
   });
+
+export function useProject(projectId: string) {
+  return useQuery({ ...projectQuery(useCompanyId(), projectId), enabled: !!projectId });
 }
 
 /** People who can be assigned to-dos and tasks on the project. */

@@ -1,12 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { usePermission } from "@/lib/company";
+import { loadPart } from "@/lib/load-part";
 import { RequirePermission } from "@/components/common/guard";
-import { segItem, segTrack } from "@/components/ui/misc";
-import { ProformasView } from "@/features/boq/proformas-view";
-import { PaymentRequestsView } from "@/features/finance/payment-requests-view";
+import { segItem, segTrack, Spinner } from "@/components/ui/misc";
 import { TransactionsView } from "@/features/transactions/transactions-view";
+
+// Loaded when their tab is opened.
+const loading = () => <Spinner />;
+const ProformasView = dynamic(() => loadPart(() => import("@/features/boq/proformas-view")).then((m) => m.ProformasView), { ssr: false, loading });
+const PaymentRequestsView = dynamic(() => loadPart(() => import("@/features/finance/payment-requests-view")).then((m) => m.PaymentRequestsView), { ssr: false, loading });
 
 export default function TransactionsTab() {
   const canView = usePermission("finance", "view");

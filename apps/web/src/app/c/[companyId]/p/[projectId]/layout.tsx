@@ -11,9 +11,10 @@ import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from "@of
 import { usePermission } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
-import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
+import { Badge, ErrorState } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
+import { useProjectPrefetch } from "@/features/projects/prefetch";
 import { statusTone } from "@/features/projects/status";
 import { ProjectIllustration } from "@/features/projects/project-illustration";
 import { useProjectTabs } from "@/features/projects/tabs";
@@ -53,8 +54,10 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const setStatus = useProjectMutation(projectActions.setStatus);
   const pin = useProjectMutation(projectActions.pin);
 
-  if (project.isLoading) return <Spinner label="Loading project" />;
-  if (project.error || !project.data) return <ErrorState error={project.error} onRetry={() => project.refetch()} />;
+  const prefetch = useProjectPrefetch();
+
+  if (project.error || (!project.data && !project.isLoading)) return <ErrorState error={project.error} onRetry={() => project.refetch()} />;
+  // Until the project arrives its header shows grey shapes. The section below starts loading at the same time.
   const p = project.data;
   const base = `/c/${companyId}/p/${projectId}`;
 
@@ -68,50 +71,56 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <div className="rounded-2xl bg-brand-50 p-1">
-            <ProjectIllustration category={p.category} className="size-14 mix-blend-multiply brightness-110 sm:size-18" />
+            {p ? <ProjectIllustration category={p.category} className="size-14 mix-blend-multiply brightness-110 sm:size-18" /> : <div className="size-14 sm:size-18" />}
           </div>
-          <div className="min-w-0 flex-1 basis-44">
-            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere lg:text-[1.7rem]">{p.name}</h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
-              {p.code && <span className="code-stamp">{p.code}</span>}
-              {(p.city || p.address) && (
-                <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
-                  <MapPin className="h-3.5 w-3.5" aria-hidden /> {p.city || p.address}
-                </span>
-              )}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
-              className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
-              aria-label={p.pinned ? "Unpin project" : "Pin project"}
-              title={p.pinned ? "Unpin" : "Pin to top of the list"}
-            >
-              <Pin className={cn("h-4 w-4", p.pinned && "fill-current")} />
-            </button>
-            {canEdit ? (
-              <Select
-                aria-label="Project status"
-                className="w-36"
-                value={p.status}
-                onChange={(e) =>
-                  setStatus.mutate(
-                    { id: p.id, status: e.target.value as ProjectStatus },
-                    { onSuccess: () => toast.success("Status updated"), onError: (err) => toast.error(err.message) },
-                  )
-                }
-              >
-                {PROJECT_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {PROJECT_STATUS_LABELS[s]}
-                  </option>
-                ))}
-              </Select>
-            ) : (
-              <Badge tone={statusTone[p.status]}>{PROJECT_STATUS_LABELS[p.status]}</Badge>
-            )}
-          </div>
+          {p ? (
+            <>
+              <div className="min-w-0 flex-1 basis-44">
+                <h1 className="text-xl font-semibold tracking-tight wrap-anywhere lg:text-[1.7rem]">{p.name}</h1>
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+                  {p.code && <span className="code-stamp">{p.code}</span>}
+                  {(p.city || p.address) && (
+                    <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+                      <MapPin className="h-3.5 w-3.5" aria-hidden /> {p.city || p.address}
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
+                  className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
+                  aria-label={p.pinned ? "Unpin project" : "Pin project"}
+                  title={p.pinned ? "Unpin" : "Pin to top of the list"}
+                >
+                  <Pin className={cn("h-4 w-4", p.pinned && "fill-current")} />
+                </button>
+                {canEdit ? (
+                  <Select
+                    aria-label="Project status"
+                    className="w-36"
+                    value={p.status}
+                    onChange={(e) =>
+                      setStatus.mutate(
+                        { id: p.id, status: e.target.value as ProjectStatus },
+                        { onSuccess: () => toast.success("Status updated"), onError: (err) => toast.error(err.message) },
+                      )
+                    }
+                  >
+                    {PROJECT_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {PROJECT_STATUS_LABELS[s]}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Badge tone={statusTone[p.status]}>{PROJECT_STATUS_LABELS[p.status]}</Badge>
+                )}
+              </div>
+            </>
+          ) : (
+            <HeaderPlaceholder />
+          )}
         </div>
         <Select
           aria-label="Project section"
@@ -131,6 +140,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
                 key={t.slug}
                 href={href}
                 aria-current={active ? "page" : undefined}
+                {...(active ? undefined : prefetch(projectId, t.slug))}
                 className={cn(
                   "flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2 pt-1 pb-3 text-sm transition-colors @min-[76rem]:px-3",
                   active ? "border-brand-600 font-semibold text-brand-700" : "border-transparent text-muted hover:border-line-strong hover:text-text",
@@ -144,6 +154,17 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
         </nav>
       </div>
       <div className="px-4 py-6 lg:px-8 lg:py-8">{children}</div>
+    </div>
+  );
+}
+
+/** Holds the header's place, at the size the project's name and details will take. */
+function HeaderPlaceholder() {
+  return (
+    <div role="status" className="min-w-0 flex-1 basis-44 animate-pulse">
+      <span className="sr-only">Loading project…</span>
+      <div className="h-7 w-52 max-w-full rounded-md bg-ink-100 lg:h-9" />
+      <div className="mt-2 h-4 w-32 rounded-md bg-ink-100" />
     </div>
   );
 }

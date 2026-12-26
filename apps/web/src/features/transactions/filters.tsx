@@ -9,9 +9,8 @@ import { SearchSelect } from "@/components/ui/search-select";
 import { useAccountOptions, useProjectOptions } from "@/features/finance/api";
 import { useParties } from "@/features/parties/api";
 import { useMasters } from "@/features/settings/api";
-import { useEnteredBy, type TransactionFilters, type TxScope } from "./api";
+import { EMPTY_FILTERS, useEnteredBy, type TransactionFilters, type TxScope } from "./api";
 
-export const EMPTY_FILTERS: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "", partyId: "", partyType: "", costCodeId: "", createdById: "", paymentMode: "", accountId: "" };
 const MORE = ["partyId", "partyType", "costCodeId", "createdById", "paymentMode", "accountId"] as const;
 const STATUS = { approved: "Approved", pending: "Pending approval", rejected: "Rejected" } as const;
 /** The bills go by what they cover here, not by what one of them is for. */

@@ -22,7 +22,7 @@ export default function ProjectOverview() {
   const { data: p } = useProject(projectId);
   const dash = useProjectDashboard(projectId);
   const [tab, setTab] = useState<"financial" | "operational" | null>(null);
-  if (!p) return null;
+  if (!p) return <Spinner label="Loading dashboard" />;
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);

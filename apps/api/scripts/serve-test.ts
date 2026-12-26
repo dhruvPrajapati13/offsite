@@ -10,7 +10,7 @@ await setup();
 const out = join(import.meta.dirname, '..', 'dist-e2e');
 // A plain Node process, as in production: under tsx, CommonJS packages would load a second copy of Nest.
 const api = spawn(process.execPath, [join(out, 'main.js')], {
-  env: { ...process.env, NODE_OPTIONS: '', DATABASE_URL: testDatabaseUrl(), PORT: '4100', UPLOAD_DIR: join(out, 'uploads'), OBSERVE_APP_KEY: '' },
+  env: { ...process.env, NODE_OPTIONS: '', DATABASE_URL: testDatabaseUrl(), PORT: '4100', UPLOAD_DIR: join(out, 'uploads'), MAIL_TRANSPORT: 'off', OBSERVE_APP_KEY: '' },
   stdio: 'inherit',
 });
 api.on('exit', (code) => process.exit(code ?? 0));

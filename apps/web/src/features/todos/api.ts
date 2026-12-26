@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Priority, RepeatRule } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -45,17 +45,21 @@ export interface TodoFilters {
 
 export const todosBase = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}/todos`;
 
-export function useTodos(projectId: string, filters: TodoFilters) {
-  const companyId = useCompanyId();
+/** What the To do tab starts with. */
+export const OPEN_TODOS: TodoFilters = { status: "open", mine: false };
+
+export function todosQuery(companyId: string, projectId: string, filters: TodoFilters) {
   const params = new URLSearchParams();
   if (filters.status) params.set("status", filters.status);
   if (filters.mine) params.set("mine", "1");
   if (filters.taskId) params.set("taskId", filters.taskId);
-  return useQuery({
+  return queryOptions({
     queryKey: ["todos", companyId, projectId, "list", filters],
     queryFn: () => api<Todo[]>(`${todosBase(companyId, projectId)}?${params}`),
   });
 }
+
+export const useTodos = (projectId: string, filters: TodoFilters) => useQuery(todosQuery(useCompanyId(), projectId, filters));
 
 export function useTodo(projectId: string, todoId: string | null) {
   const companyId = useCompanyId();

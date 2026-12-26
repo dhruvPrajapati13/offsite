@@ -6,3 +6,5 @@ import { testDatabaseUrl } from './db-url.js';
 
 process.env.DATABASE_URL = testDatabaseUrl();
 process.env.UPLOAD_DIR = join(tmpdir(), 'offsite-e2e-uploads');
+// Whatever .env says: tests must never send real mail. The mail tests turn on an in-memory mailbox.
+process.env.MAIL_TRANSPORT = 'off';

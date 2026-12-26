@@ -19,6 +19,7 @@ import {
 import { treeTask } from '../tasks/tasks.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, entryLabel, formatInr, isCompanyMoney, LABEL_ITEMS, POSTED } from '../common/money.js';
+import { groupRows } from '../common/group-rows.js';
 import { canOpenLink } from '../common/links.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { todayIso } from '../common/today.js';
@@ -114,10 +115,12 @@ export class DashboardService {
       ? { companyId: member.companyId, projectId: { in: filteredIds } }
       : { companyId: member.companyId, OR: [...(canCompany ? [{ projectId: null }] : []), { projectId: { in: accessible.map((p) => p.id) } }] };
 
+    // Worked out once: the headline numbers and the money block both show it.
+    const companyBalances = canCompany ? this.finance.companyBalances(member.companyId) : null;
     const [kpis, projects, money, salaryByStaffType, attendanceTrend, activity] = await Promise.all([
-      this.kpis(member, { canCompany, canPayroll, canTeam }, today),
+      this.kpis(member, { companyBalances, canPayroll, canTeam }, today),
       this.projectRows(filteredIds, canFinance, today),
-      canFinance ? this.moneyBlock(moneyScope, from, to, months, !narrowed && canCompany ? this.finance.companyBalances(member.companyId) : this.finance.scopedBalances(moneyScope), !narrowed && canCompany) : null,
+      canFinance ? this.moneyBlock(moneyScope, from, to, months, (!narrowed && companyBalances) || this.finance.scopedBalances(moneyScope), !narrowed && canCompany) : null,
       canPayroll ? this.salaryBlock(member, from, to, narrowed ? filteredIds : accessible.map((p) => p.id)) : null,
       canTeam ? this.attendanceTrend(member, today, narrowed ? filteredIds : accessible.map((p) => p.id), narrowed) : null,
       this.activity(member, accessible.map((p) => p.id), { canFinance, canCompany, canPayroll, canTeam }),
@@ -126,68 +129,50 @@ export class DashboardService {
   }
 
   /** Headline numbers for today, across the company (not narrowed by the filters). */
-  private async kpis(member: MemberContext, can: { canCompany: boolean; canPayroll: boolean; canTeam: boolean }, today: string) {
+  private async kpis(member: MemberContext, can: { companyBalances: Promise<{ receivables: number; payables: number }> | null; canPayroll: boolean; canTeam: boolean }, today: string) {
     const projectWhere = { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) };
-    const [approvals, drawings, activeProjects] = await Promise.all([
+    const [approvals, drawings, activeProjects, money, staff, payrollDue] = await Promise.all([
       this.approvals.pendingCount(member),
       hasPermission(member, 'project', 'approve')
         ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: projectWhere } } })
         : 0,
       this.prisma.project.count({ where: { ...projectWhere, status: 'ongoing' } }),
+      can.companyBalances ? this.cashPosition(member.companyId, can.companyBalances) : { cashAndBank: null, receivables: null, payables: null, netCash: null },
+      can.canTeam ? this.staffToday(member.companyId, today) : { staffPresentToday: null, staffTotal: null },
+      can.canPayroll ? this.payrollDue(member.companyId, today) : null,
     ]);
+    return { pendingApprovals: approvals + drawings, activeProjects, ...money, ...staff, payrollDue };
+  }
 
-    let cashAndBank: number | null = null;
-    let receivables: number | null = null;
-    let payables: number | null = null;
-    let netCash: number | null = null;
-    if (can.canCompany) {
-      const accounts = await this.prisma.account.findMany({ where: { companyId: member.companyId, deletedAt: null } });
-      const moves = await this.finance.movements(member.companyId, { accountIds: accounts.map((a) => a.id) });
-      cashAndBank = round2(accounts.reduce((s, a) => s + FinanceService.balance(Number(a.openingBalance), moves.get(a.id)), 0));
-      const parties = await this.finance.companyBalances(member.companyId);
-      receivables = parties.receivables;
-      payables = parties.payables;
-      netCash = round2(cashAndBank + receivables - payables);
-    }
-
-    let staffPresentToday: number | null = null;
-    let staffTotal: number | null = null;
-    if (can.canTeam) {
-      const [marks, total] = await Promise.all([
-        this.prisma.staffAttendance.findMany({
-          where: { companyId: member.companyId, date: dayDate(today), status: { in: ['present', 'half_day'] }, member: { status: 'active' } },
-          select: { status: true },
-        }),
-        this.prisma.companyMember.count({ where: { companyId: member.companyId, status: 'active' } }),
-      ]);
-      staffPresentToday = marks.reduce((s, m) => s + (m.status === 'half_day' ? 0.5 : 1), 0);
-      staffTotal = total;
-    }
-
-    let payrollDue: CompanyDashboard['kpis']['payrollDue'] = null;
-    if (can.canPayroll) {
-      const run = await this.prisma.payrollRun.findFirst({ where: { companyId: member.companyId, status: { not: 'paid' } }, orderBy: { month: 'desc' } });
-      if (run) payrollDue = { amount: Number(run.totalNet), basis: 'run', month: run.month };
-      else {
-        const sum = await this.prisma.companyMember.aggregate({
-          where: { companyId: member.companyId, status: 'active', wageType: 'monthly', monthlySalary: { not: null } },
-          _sum: { monthlySalary: true },
-        });
-        payrollDue = { amount: Number(sum._sum.monthlySalary ?? 0), basis: 'estimate', month: today.slice(0, 7) };
-      }
-    }
-
-    return {
-      pendingApprovals: approvals + drawings,
-      activeProjects,
-      cashAndBank,
-      receivables,
-      payables,
-      netCash,
-      staffPresentToday,
-      staffTotal,
-      payrollDue,
+  private async cashPosition(companyId: string, balances: Promise<{ receivables: number; payables: number }>) {
+    const cash = async () => {
+      const accounts = await this.prisma.account.findMany({ where: { companyId, deletedAt: null } });
+      const moves = await this.finance.movements(companyId, { accountIds: accounts.map((a) => a.id) });
+      return round2(accounts.reduce((s, a) => s + FinanceService.balance(Number(a.openingBalance), moves.get(a.id)), 0));
     };
+    const [cashAndBank, { receivables, payables }] = await Promise.all([cash(), balances]);
+    return { cashAndBank, receivables, payables, netCash: round2(cashAndBank + receivables - payables) };
+  }
+
+  private async staffToday(companyId: string, today: string) {
+    const [marks, staffTotal] = await Promise.all([
+      this.prisma.staffAttendance.findMany({
+        where: { companyId, date: dayDate(today), status: { in: ['present', 'half_day'] }, member: { status: 'active' } },
+        select: { status: true },
+      }),
+      this.prisma.companyMember.count({ where: { companyId, status: 'active' } }),
+    ]);
+    return { staffPresentToday: marks.reduce((s, m) => s + (m.status === 'half_day' ? 0.5 : 1), 0), staffTotal };
+  }
+
+  private async payrollDue(companyId: string, today: string): Promise<CompanyDashboard['kpis']['payrollDue']> {
+    const run = await this.prisma.payrollRun.findFirst({ where: { companyId, status: { not: 'paid' } }, orderBy: { month: 'desc' } });
+    if (run) return { amount: Number(run.totalNet), basis: 'run', month: run.month };
+    const sum = await this.prisma.companyMember.aggregate({
+      where: { companyId, status: 'active', wageType: 'monthly', monthlySalary: { not: null } },
+      _sum: { monthlySalary: true },
+    });
+    return { amount: Number(sum._sum.monthlySalary ?? 0), basis: 'estimate', month: today.slice(0, 7) };
   }
 
   /** Active (ongoing) projects with progress, cost against budget, money and open problems. */
@@ -202,14 +187,16 @@ export class DashboardService {
       canFinance
         ? this.prisma.transaction.groupBy({ by: ['projectId', 'type', 'otherParty', 'chargedToPartyId'], where: { projectId: { in: ids }, ...POSTED }, _sum: { total: true } })
         : [],
+      // Only what can be late: open tasks past their end date that hold work themselves (groups aren't counted).
       this.prisma.task.findMany({
-        where: { projectId: { in: ids }, deletedAt: null },
+        where: { projectId: { in: ids }, deletedAt: null, status: { notIn: ['completed', 'cancelled'] }, endDate: { lt: dayDate(today) }, children: { none: { deletedAt: null } } },
         select: { id: true, projectId: true, parentId: true, startDate: true, endDate: true, doneQty: true, plannedQty: true, status: true, actualStart: true, actualEnd: true },
       }),
     ]);
-    const delayed = new Map(projects.map((p) => [p.id, countTasks(rollUpTasks(tasks.filter((t) => t.projectId === p.id).map(treeTask), today).values()).delayed]));
+    const tasksOf = groupRows(tasks, (t) => t.projectId);
+    const moneyOf = groupRows(money, (m) => m.projectId);
     return projects.map((p) => {
-      const rows = money.filter((m) => m.projectId === p.id);
+      const rows = moneyOf.get(p.id) ?? [];
       const sum = (types: readonly string[], from = rows) => round2(from.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
       const cost = (types: readonly string[]) => round2(rows.filter((r) => types.includes(costKind(r))).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
       const budget = p.estimatedBudget === null ? null : Number(p.estimatedBudget);
@@ -225,16 +212,18 @@ export class DashboardService {
         expensePct: expense !== null && budget ? round2((expense / budget) * 100) : null,
         moneyIn: canFinance ? sum(MONEY_IN_TYPES) : null,
         moneyOut: canFinance ? sum(MONEY_OUT_TYPES, rows.filter(isCompanyMoney)) : null,
-        delayedTasks: delayed.get(p.id) ?? 0,
+        delayedTasks: countTasks(rollUpTasks((tasksOf.get(p.id) ?? []).map(treeTask), today).values()).delayed,
       };
     });
   }
 
   /** Cash in vs out (cumulative over the range), expense mix per month, and receivables vs payables. */
   private async moneyBlock(scope: Prisma.TransactionWhereInput, from: string, to: string, months: string[], balances: Promise<{ receivables: number; payables: number }>, openingBalances: boolean) {
-    const rows = await this.prisma.transaction.findMany({
+    // Added up by day in the database, rather than loading every entry of the period.
+    const rows = await this.prisma.transaction.groupBy({
+      by: ['date', 'type', 'otherParty', 'chargedToPartyId'],
       where: { ...scope, ...POSTED, date: { gte: dayDate(from), lte: dayDate(to) } },
-      select: { type: true, otherParty: true, chargedToPartyId: true, total: true, date: true },
+      _sum: { total: true },
     });
     const idx = new Map(months.map((m, i) => [m, i]));
     const zero = () => months.map(() => 0);
@@ -246,7 +235,7 @@ export class DashboardService {
     for (const r of rows) {
       const i = idx.get(monthOf(r.date));
       if (i === undefined) continue;
-      const total = Number(r.total);
+      const total = Number(r._sum.total ?? 0);
       const type = r.type as TransactionKind;
       if (MONEY_IN_TYPES.includes(type)) inn[i] += total;
       if (MONEY_OUT_TYPES.includes(type) && isCompanyMoney(r)) out[i] += total;
@@ -304,23 +293,25 @@ export class DashboardService {
     const days = daysInRange(start, today);
     const range = { gte: dayDate(start), lte: dayDate(today) };
     const [staff, labour] = await Promise.all([
-      this.prisma.staffAttendance.findMany({
+      this.prisma.staffAttendance.groupBy({
+        by: ['date', 'status'],
         where: { companyId: member.companyId, date: range, status: { in: ['present', 'half_day'] }, ...(narrowed ? { projectId: { in: projectIds } } : {}) },
-        select: { date: true, status: true },
+        _count: { _all: true },
       }),
-      this.prisma.attendance.findMany({
+      this.prisma.attendance.groupBy({
+        by: ['date', 'status'],
         where: {
           companyId: member.companyId,
           date: range,
           status: { in: ['present', 'half_day'] },
           projectId: { in: projectIds },
         },
-        select: { date: true, status: true },
+        _count: { _all: true },
       }),
     ]);
-    const tally = (rows: { date: Date; status: string }[]) => {
+    const tally = (rows: { date: Date; status: string; _count: { _all: number } }[]) => {
       const map = new Map<string, number>();
-      for (const r of rows) map.set(isoDay(r.date), (map.get(isoDay(r.date)) ?? 0) + (r.status === 'half_day' ? 0.5 : 1));
+      for (const r of rows) map.set(isoDay(r.date), (map.get(isoDay(r.date)) ?? 0) + (r.status === 'half_day' ? 0.5 : 1) * r._count._all);
       return days.map((d) => map.get(d) ?? 0);
     };
     return { days, staff: tally(staff), labour: tally(labour) };

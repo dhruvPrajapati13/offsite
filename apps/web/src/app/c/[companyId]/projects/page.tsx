@@ -28,6 +28,7 @@ import { Avatar, Badge, Card, EmptyState, ErrorState, PageHeader, ProgressBar, R
 import { RequirePermission } from "@/components/common/guard";
 import { ProjectIllustration } from "@/features/projects/project-illustration";
 import { ProjectFormDrawer } from "@/features/projects/project-form";
+import { useProjectPrefetch } from "@/features/projects/prefetch";
 import { statusTone } from "@/features/projects/status";
 import { projectActions, toQuery, useProjectMutation, useProjects, useProjectSummary, type ProjectFilters } from "@/features/projects/api";
 import { ProjectTile } from "./project-tile";
@@ -68,6 +69,7 @@ function Projects() {
   }, [searchInput]);
 
   const projects = useProjects(filters);
+  const prefetch = useProjectPrefetch();
   const summary = useProjectSummary();
   const pin = useProjectMutation(projectActions.pin);
   const setStatus = useProjectMutation(projectActions.setStatus);
@@ -285,7 +287,7 @@ function Projects() {
         ) : view === "grid" ? (
           <div className={styles.tiles}>
             {projects.data.items.map((p) => (
-              <ProjectTile key={p.id} project={p} href={`/c/${companyId}/p/${p.id}/dashboard`} actions={actionsFor(p)} />
+              <ProjectTile key={p.id} project={p} href={`/c/${companyId}/p/${p.id}/dashboard`} actions={actionsFor(p)} prefetch={prefetch(p.id, "dashboard")} />
             ))}
           </div>
         ) : (
@@ -306,6 +308,7 @@ function Projects() {
                   <tr
                     key={p.id}
                     onClick={() => open(p)}
+                    {...prefetch(p.id, "dashboard")}
                     className="group cursor-pointer border-b border-line transition-colors last:border-0 hover:bg-surface"
                   >
                     <td>

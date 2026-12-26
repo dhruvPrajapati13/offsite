@@ -1,12 +1,23 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { minutes, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
-import { changePasswordSchema, forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from '@offsite/shared';
+import {
+  acceptInvitationSchema,
+  changePasswordSchema,
+  forgotPasswordSchema,
+  invitationSchema,
+  loginSchema,
+  registerSchema,
+  resendSignupSchema,
+  resetPasswordSchema,
+  verifySignupSchema,
+} from '@offsite/shared';
 import type { z } from 'zod';
 import { AuthService, type Session } from './auth.service.js';
 import { AllowTemporaryPassword, CurrentUser, Public, type AppRequest, type AuthUser } from '../common/request-context.js';
 import { OwnTransactions } from '../common/unit-of-work.interceptor.js';
 import { MailService } from '../mail/mail.service.js';
+import { InvitationsService } from '../members/invitations.service.js';
 import { config } from '../config.js';
 
 export const REFRESH_COOKIE = 'offsite_rt';
@@ -17,6 +28,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly mail: MailService,
+    private readonly invitations: InvitationsService,
   ) {}
 
   private setRefreshCookie(res: Response, token: string, expires: Date) {
@@ -42,7 +54,47 @@ export class AuthController {
     @Body({ schema: registerSchema }) body: z.output<typeof registerSchema>,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.respond(res, await this.auth.register(body));
+    const result = await this.auth.register(body);
+    return 'verification' in result ? result : this.respond(res, result);
+  }
+
+  /** The code mailed at sign-up. */
+  @Public()
+  @Post('register/verify')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
+  @HttpCode(200)
+  async verifySignup(@Body({ schema: verifySignupSchema }) body: z.output<typeof verifySignupSchema>, @Res({ passthrough: true }) res: Response) {
+    return this.respond(res, await this.auth.verifySignup(body.id, body.code));
+  }
+
+  @Public()
+  @Post('register/resend')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
+  @HttpCode(204)
+  async resendCode(@Body({ schema: resendSignupSchema }) body: z.output<typeof resendSignupSchema>) {
+    await this.auth.resendCode(body.id);
+  }
+
+  /** What an invitation link is for. A POST, so the token isn't in the address and its logs. */
+  @Public()
+  @Post('invitation')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 60, ttl: minutes(1) } })
+  @HttpCode(200)
+  invitation(@Body({ schema: invitationSchema }) body: z.output<typeof invitationSchema>) {
+    return this.invitations.view(body.token);
+  }
+
+  @Public()
+  @Post('invitation/accept')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
+  @HttpCode(200)
+  async acceptInvitation(@Body({ schema: acceptInvitationSchema }) body: z.output<typeof acceptInvitationSchema>, @Res({ passthrough: true }) res: Response) {
+    const { companyId, session } = await this.invitations.accept(body.token, body.password);
+    return { ...this.respond(res, session), companyId };
   }
 
   @Public()

@@ -11,7 +11,7 @@ import { formatDate, formatINR } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/form";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
-import { Avatar, Badge, Card } from "@/components/ui/misc";
+import { Avatar, Badge, Card, Spinner } from "@/components/ui/misc";
 import { useInvalidateProjects, useProject, useProjectMutation, projectActions } from "@/features/projects/api";
 import { ProjectFormDrawer } from "@/features/projects/project-form";
 import { useDirectory } from "@/features/settings/api";
@@ -26,7 +26,7 @@ export default function ProjectSettings() {
   const [teamOpen, setTeamOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const remove = useProjectMutation(projectActions.remove);
-  if (!p) return null;
+  if (!p) return <Spinner label="Loading settings" />;
 
   return (
     <div className="grid max-w-5xl gap-5 lg:grid-cols-2">

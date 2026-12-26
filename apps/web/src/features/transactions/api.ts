@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SYSTEM_TRANSACTION_TYPES, transactionLabel, WRITE_OFF_TYPES, type BillPaymentStatus, type BillType, type ModuleKey, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { usePaged } from "@/lib/use-paged";
+import { pagedQuery, usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
 import type { ReceiptDoc } from "@/features/materials/api";
@@ -183,6 +183,8 @@ export interface TransactionFilters {
   accountId?: string;
 }
 
+export const EMPTY_FILTERS: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "", partyId: "", partyType: "", costCodeId: "", createdById: "", paymentMode: "", accountId: "" };
+
 export function transactionQuery(filters: TransactionFilters) {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
@@ -190,12 +192,27 @@ export function transactionQuery(filters: TransactionFilters) {
   return s ? `?${s}` : "";
 }
 
+interface TransactionPage {
+  items: TransactionRow[];
+  summary: TransactionSummary | null;
+  ownOnly: boolean;
+}
+
+const transactionList = (companyId: string, scope: TxScope, filters: TransactionFilters) => ({
+  queryKey: ["transactions", companyId, scopeKey(scope), filters],
+  path: `${txBase(companyId, scope)}${transactionQuery(filters)}`,
+});
+
+/** The list's first page, for loading it ahead of time. */
+export function transactionsQuery(companyId: string, scope: TxScope, filters: TransactionFilters) {
+  const { queryKey, path } = transactionList(companyId, scope, filters);
+  return pagedQuery<TransactionPage>(queryKey, path);
+}
+
 export function useTransactions(scope: TxScope, filters: TransactionFilters) {
-  const companyId = useCompanyId();
   return usePaged({
-    queryKey: ["transactions", companyId, scopeKey(scope), filters],
-    path: `${txBase(companyId, scope)}${transactionQuery(filters)}`,
-    rows: (page: { items: TransactionRow[]; summary: TransactionSummary | null; ownOnly: boolean }) => page.items,
+    ...transactionList(useCompanyId(), scope, filters),
+    rows: (page: TransactionPage) => page.items,
     keep: true,
   });
 }

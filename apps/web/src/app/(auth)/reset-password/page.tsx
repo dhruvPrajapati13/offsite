@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LockKeyhole } from "lucide-react";
@@ -13,22 +12,12 @@ import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form";
 import { AuthInput } from "../auth-input";
+import { useToken } from "../use-token";
 
 const schema = resetPasswordSchema
   .pick({ newPassword: true })
   .extend({ confirm: z.string() })
   .refine((v) => v.newPassword === v.confirm, { message: "Passwords don't match", path: ["confirm"] });
-
-/** The token is after the # in the mailed link, so it never reaches a server log. */
-const useToken = () =>
-  useSyncExternalStore(
-    (changed) => {
-      window.addEventListener("hashchange", changed);
-      return () => window.removeEventListener("hashchange", changed);
-    },
-    () => window.location.hash.slice(1),
-    () => null,
-  );
 
 export default function ResetPasswordPage() {
   const token = useToken();

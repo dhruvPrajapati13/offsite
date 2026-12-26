@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Copy, Search, UserPlus } from "lucide-react";
-import type { Paginated, ProjectListItem } from "@offsite/shared";
+import type { Paginated, PendingInvitation, ProjectListItem } from "@offsite/shared";
 import { api, ApiError } from "@/lib/api";
 import { useAuthOptions } from "@/lib/auth";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Avatar, Badge, Card, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
-import { useCompanyProfile, useMembers, useRoles, type MemberRow } from "@/features/settings/api";
+import { useCompanyProfile, useInvitations, useMembers, useRoles, type MemberRow } from "@/features/settings/api";
 
 function useAllProjects() {
   const companyId = useCompanyId();
@@ -30,10 +30,14 @@ function useAllProjects() {
   });
 }
 
+const accessLabel = (a: { allProjects: boolean; projectIds: string[] }) =>
+  a.allProjects ? "All projects" : a.projectIds.length === 1 ? "1 project" : `${a.projectIds.length} projects`;
+
 export default function TeamPage() {
   const companyId = useCompanyId();
   const qc = useQueryClient();
   const members = useMembers();
+  const invitations = useInvitations();
   const profile = useCompanyProfile();
   const canEdit = usePermission("settings", "edit");
   const [query, setQuery] = useState("");
@@ -50,6 +54,7 @@ export default function TeamPage() {
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["members", companyId] });
+    qc.invalidateQueries({ queryKey: ["invitations", companyId] });
     qc.invalidateQueries({ queryKey: ["company", companyId] });
     qc.invalidateQueries({ queryKey: ["roles", companyId] });
     qc.invalidateQueries({ queryKey: ["projects", companyId] });
@@ -61,13 +66,13 @@ export default function TeamPage() {
         <div>
           <h2 className="text-sm font-semibold">Team & access</h2>
           <p className="mt-0.5 text-xs text-muted">
-            {profile.data ? `${profile.data.seatsUsed} of ${profile.data.seatLimit} seats used` : "People in your company and what they can open"}
+            {profile.data ? `${profile.data.seatsUsed} of ${profile.data.seatLimit} seats used${invitations.data?.length ? ` · ${invitations.data.length} invited` : ""}` : "People in your company and what they can open"}
           </p>
         </div>
-        <div className="flex gap-2">
-          <div className="relative">
+        <div className="flex w-full gap-2 sm:w-auto">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <Input aria-label="Search members" placeholder="Search" className="w-52 pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Input aria-label="Search members" placeholder="Search" className="w-full pl-9 sm:w-52" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {canEdit && (
             <Button onClick={() => setDrawer("new")}>
@@ -76,6 +81,7 @@ export default function TeamPage() {
           )}
         </div>
       </div>
+      <PendingInvites invitations={invitations.data ?? []} canEdit={canEdit} onChanged={refresh} />
       {members.isLoading ? (
         <Spinner />
       ) : members.error ? (
@@ -110,7 +116,7 @@ export default function TeamPage() {
                     <Badge tone={m.role.isAdmin ? "brand" : "neutral"}>{m.role.name}</Badge>
                   </td>
                   <td className="px-4 py-3 text-[13px] text-muted">
-                    {m.allProjects ? "All projects" : m.projectIds.length === 1 ? "1 project" : `${m.projectIds.length} projects`}
+                    {accessLabel(m)}
                   </td>
                   <td className="hidden px-4 py-3 text-[13px] text-muted md:table-cell">{formatDate(m.joinedAt)}</td>
                   <td className="px-2">
@@ -143,7 +149,8 @@ export default function TeamPage() {
         onClose={() => setDrawer(null)}
         onSaved={(result) => {
           refresh();
-          if (result) setInvited(result);
+          // Someone invited by mail shows up under Pending invites; there is nothing to pass on.
+          if (result && !result.emailed) setInvited(result);
         }}
       />
       <ConfirmDialog
@@ -195,6 +202,71 @@ export default function TeamPage() {
       />
       <InvitedDialog invited={invited} onClose={() => setInvited(null)} />
     </Card>
+  );
+}
+
+function PendingInvites({ invitations, canEdit, onChanged }: { invitations: PendingInvitation[]; canEdit: boolean; onChanged: () => void }) {
+  const companyId = useCompanyId();
+  const [toCancel, setToCancel] = useState<PendingInvitation | null>(null);
+
+  async function change(i: PendingInvitation, method: "POST" | "DELETE", done: string) {
+    try {
+      await api(`/companies/${companyId}/members/invitations/${i.id}${method === "POST" ? "/resend" : ""}`, { method });
+      toast.success(done);
+      setToCancel(null);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    // After an error too: they may have joined, or another Admin cancelled it.
+    onChanged();
+  }
+
+  if (!invitations.length) return null;
+  return (
+    <section aria-label="Pending invites" className="border-b border-line bg-surface/60">
+      <h3 className="px-5 pt-4 pb-1 text-xs font-medium text-muted">Pending invites</h3>
+      <ul>
+        {invitations.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 border-b border-line py-3 pr-2 pl-5 last:border-0">
+            <Avatar name={i.name} size="sm" color="#94a3b8" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{i.name}</p>
+              <p className="truncate text-xs text-muted">{i.email}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {accessLabel(i)} · {i.expired ? `Link expired ${formatDate(i.expiresAt)}` : `Link works until ${formatDate(i.expiresAt)}`}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+              <Badge tone={i.role.isAdmin ? "brand" : "neutral"}>{i.role.name}</Badge>
+              <Badge tone={i.expired ? "red" : "amber"}>{i.expired ? "Expired" : "Pending"}</Badge>
+            </div>
+            {canEdit && (
+              <RowMenu
+                label={`Actions for ${i.name}`}
+                items={[
+                  { label: "Send again", onClick: () => void change(i, "POST", `Sent a new link to ${i.email}. The old one no longer works.`) },
+                  { label: "Cancel invite", danger: true, onClick: () => setToCancel(i) },
+                ]}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={!!toCancel}
+        onClose={() => setToCancel(null)}
+        danger
+        title="Cancel invite?"
+        confirmLabel="Cancel invite"
+        cancelLabel="Keep invite"
+        message={
+          <>
+            The link sent to <strong className="text-text">{toCancel?.email}</strong> will stop working. You can invite them again later.
+          </>
+        }
+        onConfirm={() => change(toCancel!, "DELETE", `Invite to ${toCancel!.name} cancelled`)}
+      />
+    </section>
   );
 }
 
@@ -255,7 +327,7 @@ function MemberDrawer({
           body: { ...form, roleId, phone: form.phone || null },
         });
         onSaved(res);
-        toast.success(`${res.name} added`);
+        toast.success(res.emailed ? `Invite sent to ${res.email}` : `${res.name} added`);
       } else {
         await api(`/companies/${companyId}/members/${(target as MemberRow).id}`, {
           method: "PATCH",
@@ -278,14 +350,14 @@ function MemberDrawer({
       open={!!target}
       onClose={onClose}
       title={isNew ? "Add member" : "Edit member"}
-      description={isNew ? (byMail ? "They'll get a mail with a link to choose a password." : "They'll get a temporary password to sign in.") : (target as MemberRow | null)?.email}
+      description={isNew ? (byMail ? "They'll get a mail with a link, and join when they accept it." : "They'll get a temporary password to sign in.") : (target as MemberRow | null)?.email}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button onClick={save} loading={saving} disabled={!roleId}>
-            {isNew ? "Add member" : "Save"}
+            {!isNew ? "Save" : byMail ? "Send invite" : "Add member"}
           </Button>
         </>
       }

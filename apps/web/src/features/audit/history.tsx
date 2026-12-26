@@ -16,7 +16,7 @@ const words = (s: string) => {
 export const entityLabel = words;
 
 const PAST: Record<string, string> = {
-  create: "Added", update: "Changed", delete: "Deleted", remove: "Removed", invite: "Added", approve: "Approved", reject: "Rejected", submit: "Submitted", reset_password: "Password reset",
+  create: "Added", update: "Changed", delete: "Deleted", remove: "Removed", invite: "Added", approve: "Approved", reject: "Rejected", submit: "Submitted", reset_password: "Password reset", resend: "Sent again", cancel: "Cancelled", join: "Joined",
 };
 export const actionLabel = (a: string) => PAST[a] ?? words(a);
 

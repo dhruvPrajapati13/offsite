@@ -86,6 +86,25 @@ The seed script needs the compiled shared package and generated Prisma client. I
 | [Sign in](http://localhost:3000/login) | [Check API and database](http://localhost:4000/health) | [Browse endpoints](http://localhost:4000/docs) |
 
 <details>
+<summary><strong>Sending mail (sign-up codes, invitations, password links)</strong></summary>
+
+Mail is off until you set it up. While it is off, sign-up doesn't check the address, and new members get a temporary password that the administrator passes on. **Turn it on before real people use the app.**
+
+To send from a Gmail account, turn on 2-Step Verification, create an [app password](https://myaccount.google.com/apppasswords) and add these to `apps/api/.env`. Write the `@` in the user name as `%40` and leave the spaces out of the app password.
+
+```bash
+MAIL_TRANSPORT="smtp"
+SMTP_URL="smtp://you%40gmail.com:APP_PASSWORD@smtp.gmail.com:587"
+MAIL_FROM="Offsite <you@gmail.com>"
+```
+
+Check it with `pnpm --filter api run mail:check you@gmail.com`, then restart the API. Links in mails point to `WEB_ORIGIN`, so other people can open them only when that is an address they can reach. Mail to addresses that can't receive any, such as the demo accounts, isn't sent.
+
+To try the mails without an account, set `MAIL_TRANSPORT="file"`. Each mail is written to `apps/api/var/mail`.
+
+</details>
+
+<details>
 <summary><strong>Troubleshooting startup and sign-in</strong></summary>
 
 - **Sign-in shows “Something went wrong”.** Check [API health](http://localhost:4000/health). A healthy API returns `{"status":"ok"}`. If it fails, check the API terminal, PostgreSQL connection and migrations. If it passes, check the web app's `API_URL` and confirm you seeded the same database the API uses.
@@ -154,7 +173,8 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm dev` | Prepare shared code and Prisma, then watch the shared package, API and web app |
+| `pnpm dev` | Prepare shared code and Prisma, then watch the shared package, API and web app. Also opens the main pages once in the background, so they are built before you click |
+| `pnpm preview` | Build the finished version and run it on the same ports: no page has to be built when opened. Stop `pnpm dev` first |
 | `pnpm --filter web run dev` | Start only the frontend against an existing API after building the shared package |
 | `pnpm build` | Build the shared package, API and web app in order |
 | `pnpm lint` | Run oxlint for the API and ESLint for the web app |
@@ -170,7 +190,8 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 <summary><strong>Sessions, permissions and company boundaries</strong></summary>
 
 - The browser keeps the access token in memory. A rotating refresh token lives in an HTTP-only cookie and the server stores its hash. Reuse of a revoked refresh token ends the user's sessions.
-- With mail set up (`MAIL_TRANSPORT`), new members and people who forget their password get a link that works once. Without it, new members get a temporary password that the administrator sees once and must change it on first sign-in.
+- With mail set up (`MAIL_TRANSPORT`), a new company is created only after the 6-digit code mailed to its owner is entered. New members are invited by mail and join when they open the link and give a password: a new one, or their own if they already have an account. People who forget their password get a link that works once.
+- Without mail, sign-up doesn't check the address. New members join at once with a temporary password that the administrator sees once, and must change it on first sign-in.
 - Each write request runs in one database transaction, so a save, its postings and its audit entry are kept or undone together. An `Idempotency-Key` header makes a repeated save return the first result, and `If-Match` refuses an edit made on an old version (409).
 - For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.
 - The company Dashboard, Approvals inbox and Finance section open only for admins until an admin ticks them for a role in Settings › Roles & permissions (`dashboard`, `approvalInbox`, `companyFinance`). Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ unless it is ticked for them.
@@ -266,6 +287,7 @@ E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config
 | `reports` | catalogue by role, sales/GST, cost codes, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
 | `materials` | material library, requests and approvals, receipts, balances, stock movements and billing |
 | `integrity`, `auth-security`, `audit` | saves at the same time, rejected documents, privilege limits, sign-in limits, old and new values in the audit log, stale and repeated saves |
+| `invitations` | sign-up codes, their expiry and limits, invitations accepted by new and existing accounts, links used once, seats, and who may manage them |
 | `boq`, `billing` | BOQ versions and import, work done, RA and milestone bills, IGST, retention, and dashboard figures against the ledger |
 | `purchasing`, `subcontracts`, `controls`, `equipment` | orders to payment, limits and their approval, corrections, readings, fuel and machine cost |
 | `planning`, `todo` | statuses, links and loops, baselines, replanning, delays, private and repeating to-dos |

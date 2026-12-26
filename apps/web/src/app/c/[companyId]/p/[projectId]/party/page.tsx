@@ -15,7 +15,7 @@ import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { pickable, useInvalidateParties, useParties, usePartyLedger, useProjectParties, type Party, type ProjectParty } from "@/features/parties/api";
-import { PartyFormDrawer } from "@/features/parties/party-form";
+import { PartyFormDrawer } from "@/features/parties/lazy";
 
 const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral" | "green"> = {
   client: "blue",
@@ -170,19 +170,23 @@ export default function PartyTab() {
           toast.success("Party added to this project");
         }}
       />
-      <PartyFormDrawer
-        open={creating}
-        onClose={() => setCreating(false)}
-        defaultType={type || undefined}
-        onSaved={async (p) => {
-          try {
-            await link(p.id);
-          } catch (e) {
-            toast.error((e as Error).message);
-          }
-        }}
-      />
-      <PartyFormDrawer open={!!editing} party={editing ?? undefined} onClose={() => setEditing(null)} />
+      {(!parties.isLoading || creating) && (
+        <>
+          <PartyFormDrawer
+            open={creating}
+            onClose={() => setCreating(false)}
+            defaultType={type || undefined}
+            onSaved={async (p) => {
+              try {
+                await link(p.id);
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
+            }}
+          />
+          <PartyFormDrawer open={!!editing} party={editing ?? undefined} onClose={() => setEditing(null)} />
+        </>
+      )}
       <LedgerDrawer projectId={projectId} party={ledgerFor} onClose={() => setLedgerFor(null)} />
       <ConfirmDialog
         open={!!removing}

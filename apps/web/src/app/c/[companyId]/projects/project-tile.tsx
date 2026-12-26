@@ -7,17 +7,19 @@ import { ProjectIllustration } from "@/features/projects/project-illustration";
 import { statusTone } from "@/features/projects/status";
 import styles from "./projects.module.css";
 
-export function ProjectTile({ project: p, href, actions }: {
+export function ProjectTile({ project: p, href, actions, prefetch }: {
   project: ProjectListItem;
   href: string;
   actions: React.ReactNode;
+  /** Handlers that start loading the project before the click. */
+  prefetch: React.HTMLAttributes<HTMLElement>;
 }) {
   const stage = PROJECT_STAGE_LABELS[p.stage as keyof typeof PROJECT_STAGE_LABELS] ?? p.stage;
   const category = PROJECT_CATEGORY_LABELS[p.category as keyof typeof PROJECT_CATEGORY_LABELS] ?? p.category;
   const percent = Math.min(100, Math.max(0, p.progress));
   const location = p.city || p.address;
   return (
-    <article className={styles.tile}>
+    <article className={styles.tile} {...prefetch}>
       <div className={styles.scene}>
         <ProjectIllustration category={p.category} className={styles.model} />
         <Badge tone={statusTone[p.status]} className="absolute top-3 left-3 px-2.5 py-1">

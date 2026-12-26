@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TASK_STATUS_LABELS, todayIso as todayIn, type DayStatusCalendar, type DelayCategory, type DependencyType, type TaskCounts, type TaskResourceKind, type TaskStatus } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -117,10 +117,10 @@ export interface ProgressEntry {
 
 export const tasksBase = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}/tasks`;
 
-export function useTasks(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({ queryKey: ["tasks", companyId, projectId, "list"], queryFn: () => api<TaskList>(tasksBase(companyId, projectId)) });
-}
+export const tasksQuery = (companyId: string, projectId: string) =>
+  queryOptions({ queryKey: ["tasks", companyId, projectId, "list"], queryFn: () => api<TaskList>(tasksBase(companyId, projectId)) });
+
+export const useTasks = (projectId: string) => useQuery(tasksQuery(useCompanyId(), projectId));
 
 export function useTaskProgress(projectId: string, taskId: string | null) {
   const companyId = useCompanyId();

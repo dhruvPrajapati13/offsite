@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { FileMailTransport, html, LogMailTransport, Mailer, SmtpTransport, type MailTransport } from '@nestjs/mail';
 import { config } from '../config.js';
 import { afterCommit } from '../common/unit-of-work.js';
@@ -23,11 +23,21 @@ export interface Mail {
   subject: string;
   /** Plain paragraphs. */
   lines: string[];
+  /** Shown large, to be typed in. */
+  code?: string;
   /** Path in the web app (or a full URL) and the text of its button. */
   action?: { url: string; label: string };
 }
 
 const MAX_ATTEMPTS = 6;
+
+/**
+ * False for addresses that can never receive mail (RFC 2606), like the demo accounts at offsite.test. A real mail server
+ * would only send each one back.
+ */
+export function deliverable(address: string) {
+  return config.mail.transport !== 'smtp' || !/(@|\.)(test|example|invalid|localhost|example\.(com|net|org))$/i.test(address);
+}
 
 /**
  * Mail. Notifications are queued with the change they are about and sent once it is saved, with retries, so a slow mail
@@ -61,16 +71,36 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
 
   /** Queues a notification for several people. */
   async queue(to: { name: string; address: string }[], mail: { subject: string; body?: string | null; link?: string | null }, tx: Pick<PrismaService, 'mailQueue'> = this.prisma) {
-    if (!this.enabled || !to.length) return;
-    await tx.mailQueue.createMany({ data: to.map((t) => ({ to: t.address, name: t.name, subject: mail.subject.slice(0, 200), body: mail.body ?? null, link: mail.link ?? null })) });
+    const people = to.filter((t) => deliverable(t.address));
+    if (!this.enabled || !people.length) return;
+    await tx.mailQueue.createMany({ data: people.map((t) => ({ to: t.address, name: t.name, subject: mail.subject.slice(0, 200), body: mail.body ?? null, link: mail.link ?? null })) });
     afterCommit(() => void this.flush());
   }
 
   /** Sends once the current save is done. A failure is logged; the person who asked can send it again. */
   sendAfterCommit(mail: Mail) {
+    if (!deliverable(mail.to.address)) return;
     afterCommit(() => {
       this.send(mail).catch((e: Error) => this.logger.warn(`Mail "${mail.subject}" was not sent: ${e.message}`));
     });
+  }
+
+  /** Sends now and waits, for mail the person needs before they can go on. Says so when it can't be sent. */
+  async sendNow(mail: Mail) {
+    this.assertDeliverable(mail.to.address);
+    try {
+      await this.send(mail);
+    } catch (e) {
+      this.logger.warn(`Mail "${mail.subject}" was not sent: ${(e as Error).message}`);
+      throw new ServiceUnavailableException('We couldn’t send the mail. Check the address and try again in a minute.');
+    }
+  }
+
+  /** For an address someone typed in: refuses one that could never get the mail. */
+  assertDeliverable(address: string) {
+    if (deliverable(address)) return;
+    const message = 'This address can’t receive mail. Use a real one.';
+    throw new BadRequestException({ message, errors: [{ path: 'email', message }] });
   }
 
   /** Sends what is due. One run at a time here; other servers skip the rows this one holds. */
@@ -118,6 +148,7 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
             <p style="margin:0 0 16px;font-weight:bold;font-size:18px">Offsite</p>
             <p style="margin:0 0 12px">Hi ${mail.to.name},</p>
             ${mail.lines.map((l) => html`<p style="margin:0 0 12px;line-height:1.5">${l}</p>`)}
+            ${mail.code ? html`<p style="margin:20px 0;font-size:32px;font-weight:bold;letter-spacing:8px">${mail.code}</p>` : ''}
             ${url ? html`<p style="margin:20px 0"><a href="${url}" style="background:#1d4ed8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;display:inline-block">${mail.action!.label}</a></p>` : ''}
           </div>
         </body></html>`,

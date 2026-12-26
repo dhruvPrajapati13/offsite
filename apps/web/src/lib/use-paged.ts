@@ -1,5 +1,14 @@
-import { keepPreviousData, useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import { apiPage } from "./api";
+
+/** The query behind usePaged, for loading its first page ahead of time too. */
+export const pagedQuery = <Page>(queryKey: QueryKey, path: string) =>
+  infiniteQueryOptions({
+    queryKey: [...queryKey, "paged"],
+    queryFn: ({ pageParam }) => apiPage<Page>(pageParam ? `${path}${path.includes("?") ? "&" : "?"}cursor=${pageParam}` : path),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
+  });
 
 /**
  * A long list, loaded a page at a time. `data` is the first page (totals there cover the whole list) and `rows` everything
@@ -14,10 +23,7 @@ export function usePaged<Page, Row>({ queryKey, path, rows, enabled, keep }: {
   keep?: boolean;
 }) {
   const q = useInfiniteQuery({
-    queryKey: [...queryKey, "paged"],
-    queryFn: ({ pageParam }) => apiPage<Page>(pageParam ? `${path}${path.includes("?") ? "&" : "?"}cursor=${pageParam}` : path),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next,
+    ...pagedQuery<Page>(queryKey, path),
     placeholderData: keep ? keepPreviousData : undefined,
     enabled,
   });

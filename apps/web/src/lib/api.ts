@@ -4,6 +4,8 @@
  * On a 401 the client refreshes once and retries.
  */
 
+import type { AuthResponse } from "@offsite/shared";
+
 export interface FieldError {
   path: string;
   message: string;
@@ -21,8 +23,11 @@ export class ApiError extends Error {
   }
 }
 
+/** What signing in and every refresh answer with. */
+export type Session = AuthResponse & { mustChangePassword?: boolean };
+
 let accessToken: string | null = null;
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<Session | null> | null = null;
 let onSessionLost: (() => void) | null = null;
 
 export function setAccessToken(token: string | null) {
@@ -32,19 +37,19 @@ export function setSessionLostHandler(fn: () => void) {
   onSessionLost = fn;
 }
 
-/** Exchanges the refresh cookie for a new access token. Concurrent callers share one request. */
-export function refreshSession(): Promise<boolean> {
+/** Exchanges the refresh cookie for a new access token, or null when nobody is signed in. Concurrent callers share one request. */
+export function refreshSession(): Promise<Session | null> {
   refreshing ??= fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin" })
     .then(async (res) => {
       if (!res.ok) {
         accessToken = null;
-        return false;
+        return null;
       }
-      const body = await res.json();
-      accessToken = body.accessToken;
-      return true;
+      const session = (await res.json()) as Session;
+      accessToken = session.accessToken;
+      return session;
     })
-    .catch(() => false)
+    .catch(() => null)
     .finally(() => {
       refreshing = null;
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MaterialEntryType, MaterialRequestStatus, MaterialView, RequestTab } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
@@ -213,17 +213,19 @@ export function useMaterialLibrary(filters: { search?: string; categoryId?: stri
   });
 }
 
-export function useProjectMaterials(projectId: string, filters: { search?: string; categoryId?: string } = {}) {
-  const companyId = useCompanyId();
+export function projectMaterialsQuery(companyId: string, projectId: string, filters: { search?: string; categoryId?: string } = {}) {
   const params = new URLSearchParams();
   if (filters.search) params.set("search", filters.search);
   if (filters.categoryId) params.set("categoryId", filters.categoryId);
   const qs = params.toString();
-  return useQuery({
+  return queryOptions({
     queryKey: ["materials", companyId, "project", projectId, "list", filters],
     queryFn: () => api<ProjectMaterials>(`${projectBase(companyId, projectId)}/materials${qs ? `?${qs}` : ""}`),
   });
 }
+
+export const useProjectMaterials = (projectId: string, filters?: { search?: string; categoryId?: string }) =>
+  useQuery(projectMaterialsQuery(useCompanyId(), projectId, filters));
 
 export function useMaterialDetail(projectId: string, materialId: string | null) {
   const companyId = useCompanyId();

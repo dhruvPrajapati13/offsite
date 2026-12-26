@@ -9,6 +9,7 @@ import {
   STAFF_STATUS_CODES,
   type StaffStatus,
 } from '@offsite/shared';
+import { groupRows } from '../../common/group-rows.js';
 import { todayIso } from '../../common/today.js';
 import { loadCalendar } from '../../team/calendar.js';
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
@@ -21,6 +22,15 @@ const STATUS_ORDER: StaffStatus[] = ['present', 'half_day', 'paid_leave', 'unpai
 /** The month to report: the month filter, else the month the period ends in. */
 const reportMonth = (ctx: ReportContext) => ctx.q.month ?? ctx.q.to.slice(0, 7);
 const dayCols = (days: string[]) => days.map((d) => ({ key: `d${d.slice(8)}`, label: String(Number(d.slice(8))), type: 'text' as const }));
+
+/** The projects and workers behind attendance rows, each loaded once however many days they have. */
+async function labourNames(ctx: ReportContext, rows: { projectId: string; workerId: string }[]) {
+  const [projects, workers] = await Promise.all([
+    ctx.prisma.project.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.projectId))] } }, select: { id: true, name: true } }),
+    ctx.prisma.worker.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.workerId))] } }, select: { id: true, partyId: true, name: true, trade: true, contractor: { select: { name: true } } } }),
+  ]);
+  return { projects: new Map(projects.map((p) => [p.id, p.name])), workers: new Map(workers.map((w) => [w.id, w])) };
+}
 
 const attendanceRegister: ReportDef = {
   key: 'attendance-register',
@@ -98,17 +108,13 @@ const musterRoll: ReportDef = {
     const days = daysInRange(from, to);
     const entries = await ctx.prisma.attendance.findMany({
       where: { projectId: { in: ctx.projectIds }, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
-      include: { project: { select: { name: true } }, worker: { select: { id: true, name: true, trade: true, contractor: { select: { name: true } } } } },
+      select: { projectId: true, workerId: true, date: true, status: true, overtimeHours: true, wage: true },
     });
-    const groups = new Map<string, { project: string; worker: (typeof entries)[number]['worker']; list: typeof entries }>();
-    for (const e of entries) {
-      const k = `${e.projectId}:${e.workerId}`;
-      const g = groups.get(k) ?? { project: e.project.name, worker: e.worker, list: [] };
-      g.list.push(e);
-      groups.set(k, g);
-    }
+    const names = await labourNames(ctx, entries);
+    const groups = groupRows(entries, (e) => `${e.projectId}:${e.workerId}`);
     const codes = { present: 'P', half_day: 'H', absent: 'A' } as const;
     const rows = [...groups.values()]
+      .map((list) => ({ project: names.projects.get(list[0].projectId)!, worker: names.workers.get(list[0].workerId)!, list }))
       .sort((a, b) => a.project.localeCompare(b.project) || a.worker.name.localeCompare(b.worker.name))
       .map((g) => {
         const byDay = new Map(g.list.map((e) => [iso(e.date)!, e]));
@@ -300,23 +306,28 @@ const contractorPayable: ReportDef = {
   defaultRange: 'month',
   needs: PAYROLL,
   async run(ctx) {
-    const entries = await ctx.prisma.attendance.findMany({
+    // Added up per worker in the database: a long period holds tens of thousands of days.
+    const sums = await ctx.prisma.attendance.groupBy({
+      by: ['projectId', 'workerId', 'status', 'settlementId'],
       where: {
         projectId: { in: ctx.projectIds },
         date: ctx.dateWhere,
         status: { not: 'absent' },
         ...(ctx.q.partyId ? { worker: { partyId: ctx.q.partyId } } : {}),
       },
-      include: { project: { select: { name: true } }, worker: { select: { id: true, partyId: true, contractor: { select: { name: true } } } } },
+      _sum: { wage: true },
+      _count: { _all: true },
     });
+    const names = await labourNames(ctx, sums);
     const groups = new Map<string, { contractor: string; project: string; workers: Set<string>; manDays: number; billed: number; unbilled: number }>();
-    for (const e of entries) {
-      const k = `${e.worker.partyId ?? 'direct'}:${e.projectId}`;
-      const g = groups.get(k) ?? { contractor: e.worker.contractor?.name ?? 'Direct (no contractor)', project: e.project.name, workers: new Set(), manDays: 0, billed: 0, unbilled: 0 };
-      g.workers.add(e.worker.id);
-      g.manDays += e.status === 'half_day' ? 0.5 : 1;
-      if (e.settlementId) g.billed += money(e.wage);
-      else g.unbilled += money(e.wage);
+    for (const s of sums) {
+      const worker = names.workers.get(s.workerId)!;
+      const k = `${worker.partyId ?? 'direct'}:${s.projectId}`;
+      const g = groups.get(k) ?? { contractor: worker.contractor?.name ?? 'Direct (no contractor)', project: names.projects.get(s.projectId)!, workers: new Set(), manDays: 0, billed: 0, unbilled: 0 };
+      g.workers.add(s.workerId);
+      g.manDays += (s.status === 'half_day' ? 0.5 : 1) * s._count._all;
+      if (s.settlementId) g.billed += money(s._sum.wage);
+      else g.unbilled += money(s._sum.wage);
       groups.set(k, g);
     }
     return {

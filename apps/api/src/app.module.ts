@@ -14,6 +14,7 @@ import { CompaniesController } from './companies/companies.controller.js';
 import { MastersController } from './masters/masters.controller.js';
 import { RolesController } from './roles/roles.controller.js';
 import { MembersController } from './members/members.controller.js';
+import { InvitationsService } from './members/invitations.service.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { FilesController } from './files/files.controller.js';
 import { HealthController } from './health.controller.js';
@@ -84,6 +85,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   providers: [
     AuthService,
     LoginLimiter,
+    InvitationsService,
     TasksService,
     TodosService,
     { provide: APP_GUARD, useClass: AuthGuard },

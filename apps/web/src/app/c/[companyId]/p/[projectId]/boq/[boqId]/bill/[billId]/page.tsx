@@ -9,6 +9,7 @@ import { amountInWords, INVOICE_KIND_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { usePreload } from "@/lib/load-part";
 import { RequirePermission } from "@/components/common/guard";
 import { PrintSheet, SheetParty } from "@/components/common/print-sheet";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { HistoryPanel } from "@/features/audit/history";
 import { useProject } from "@/features/projects/api";
 import { AttachmentList } from "@/features/site/attachments";
-import { TransactionFormDrawer } from "@/features/transactions/transaction-form";
+import { loadMoneyForms, TransactionFormDrawer } from "@/features/transactions/lazy";
 import { boqBase, useBill, useBoq, useInvalidateBoq } from "@/features/boq/api";
 import { BillFormDrawer, BillTotals } from "@/features/boq/bill-form";
 import { fmtQty, today } from "@/features/boq/bits";
@@ -49,6 +50,7 @@ function BillView() {
   const [open, setOpen] = useState<null | "edit" | "receive" | "convert" | "release" | "delete" | "cancel">(null);
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
+  usePreload(loadMoneyForms);
 
   if (query.isLoading || boq.isLoading) return <Spinner label="Loading bill" />;
   if (query.error || !query.data || !boq.data) return <ErrorState error={query.error ?? boq.error} onRetry={() => query.refetch()} />;

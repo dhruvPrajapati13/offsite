@@ -140,10 +140,10 @@ describe('Hosting safety (e2e)', () => {
     const tokenIn = (email: string) => mailbox.mails.filter((m) => JSON.stringify(m.to).includes(email)).at(-1)!.links.find((l) => l.includes('#'))!.split('#')[1];
     const post = (url: string, body: object) => request(w.http).post(url).send(body);
 
-    it('invites with a link that sets a password once', async () => {
+    it('sends a link that sets a password once when an Admin resets it', async () => {
+      const { email, memberId } = await w.invite(w.roles.project_manager);
       on();
-      const email = uniqueEmail('mailed');
-      const res = await w.admin.post(`${w.c}/members`, { name: 'Mailed Person', email, roleId: w.roles.project_manager, projectIds: [w.projectId] }).expect(201);
+      const res = await w.admin.post(`${w.c}/members/${memberId}/reset-password`).expect(200);
       expect(res.body).toMatchObject({ temporaryPassword: null, emailed: true });
       await vi.waitFor(() => expect(mailbox.mails.length).toBe(1));
       const token = tokenIn(email);

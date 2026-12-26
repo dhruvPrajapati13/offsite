@@ -21,8 +21,8 @@ import { CurrentMember, RequirePermission, type MemberContext } from '../common/
 import { assertWithinOwnAccess } from '../common/role-access.js';
 import { MailService } from '../mail/mail.service.js';
 import { AuthService, INVITE_DAYS } from '../auth/auth.service.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import { linkPartiesToMember } from '../common/staff-link.js';
+import { InvitationsService } from './invitations.service.js';
 
 const uuid = { schema: z.uuid() };
 
@@ -40,6 +40,7 @@ export class MembersController {
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly mail: MailService,
+    private readonly invitations: InvitationsService,
   ) {}
 
   /** Lightweight list for pickers (project team etc.). Any member can read names. */
@@ -88,9 +89,16 @@ export class MembersController {
     }));
   }
 
+  /** People invited by mail who haven't joined yet. */
+  @Get('invitations')
+  @RequirePermission('settings', 'view')
+  pending(@CurrentMember() member: MemberContext) {
+    return this.invitations.list(member.companyId);
+  }
+
   /**
-   * Adds someone to the company. A new person is mailed a link to choose a password; when mail isn't set up they
-   * get a temporary password instead, returned once so the admin can share it.
+   * Adds someone to the company. They are mailed an invitation and join when they accept it. When mail isn't set up they
+   * join at once, and a new person gets a temporary password, returned once so the admin can share it.
    */
   @Post()
   @RequirePermission('settings', 'edit')
@@ -99,55 +107,41 @@ export class MembersController {
     assertWithinOwnAccess(member, await this.assertRole(companyId, body.roleId));
     await this.assertProjects(companyId, body.projectIds);
     await this.assertProjectAccess(member, body.allProjects, body.projectIds);
-    const [company, seatsUsed] = await Promise.all([
-      this.prisma.company.findUniqueOrThrow({ where: { id: companyId } }),
-      this.prisma.companyMember.count({ where: { companyId, status: 'active' } }),
-    ]);
-    if (seatsUsed >= company.seatLimit) {
-      throw new BadRequestException(`All ${company.seatLimit} seats are in use. Remove someone or raise the seat limit.`);
+    if (this.mail.enabled) {
+      await this.invitations.assertSeat(companyId);
+      await this.invitations.invite(member, body);
+      return { memberId: null, name: body.name, email: body.email, temporaryPassword: null, emailed: true };
     }
-    let tempPassword: string | null = null;
-    let isNew = false;
-    const result = await this.prisma.$transaction(async (tx) => {
+    let password: string | null = null;
+    const added = await this.prisma.$transaction(async (tx) => {
+      // An invitation from when mail was on is replaced by this.
+      await tx.invitation.deleteMany({ where: { companyId, email: body.email } });
+      await this.invitations.assertSeat(companyId);
       let user = await tx.user.findUnique({ where: { email: body.email } });
       if (!user) {
-        isNew = true;
-        const password = temporaryPassword();
-        if (!this.mail.enabled) tempPassword = password;
+        password = temporaryPassword();
         user = await tx.user.create({
-          data: {
-            name: body.name,
-            email: body.email,
-            phone: body.phone,
-            passwordHash: await this.auth.hashPassword(password),
-            mustChangePassword: true,
-          },
+          data: { name: body.name, email: body.email, phone: body.phone, passwordHash: await this.auth.hashPassword(password), mustChangePassword: true },
         });
       }
-      const existing = await tx.companyMember.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
-      if (existing?.status === 'active') throw new ConflictException(`${user.name} is already a member of this company`);
-      const data = { roleId: body.roleId, allProjects: body.allProjects, status: 'active' as const };
-      const m = existing
-        ? await tx.companyMember.update({ where: { id: existing.id }, data })
-        : await tx.companyMember.create({ data: { ...data, companyId, userId: user.id } });
-      await this.setProjects(tx, m.id, body.projectIds);
-      // Staff and worker parties with this mobile number become this person's petty cash.
-      await linkPartiesToMember(tx, companyId, m.id, user.phone ?? body.phone);
-      return { memberId: m.id, name: user.name, email: user.email, userId: user.id };
+      return { memberId: await this.invitations.addMember(tx, companyId, user, body, body.phone), name: user.name, email: user.email };
     });
-    await this.audit.log({ companyId, userId: member.userId, entity: 'member', entityId: result.memberId, action: 'invite', changes: { email: body.email, roleId: body.roleId } });
-    const { userId, ...added } = result;
-    if (this.mail.enabled) {
-      this.mail.sendAfterCommit({
-        to: { name: added.name, address: added.email },
-        subject: `You’ve been added to ${company.name} on Offsite`,
-        lines: isNew
-          ? [`${company.name} added you to its projects on Offsite. Choose a password to start.`, `The link works once, for ${INVITE_DAYS} days.`]
-          : [`${company.name} added you to its projects on Offsite. Sign in with your usual password.`],
-        action: isNew ? { url: await this.auth.passwordLink(userId, INVITE_DAYS * 24), label: 'Choose a password' } : { url: '/login', label: 'Sign in' },
-      });
-    }
-    return { ...added, temporaryPassword: tempPassword, emailed: this.mail.enabled };
+    await this.audit.log({ companyId, userId: member.userId, entity: 'member', entityId: added.memberId, action: 'invite', changes: { email: body.email, roleId: body.roleId } });
+    return { ...added, temporaryPassword: password, emailed: false };
+  }
+
+  @Post('invitations/:invitationId/resend')
+  @RequirePermission('settings', 'edit')
+  @HttpCode(204)
+  resendInvitation(@CurrentMember() member: MemberContext, @Param('invitationId', uuid) invitationId: string) {
+    return this.invitations.resend(member, invitationId);
+  }
+
+  @Delete('invitations/:invitationId')
+  @RequirePermission('settings', 'edit')
+  @HttpCode(204)
+  cancelInvitation(@CurrentMember() member: MemberContext, @Param('invitationId', uuid) invitationId: string) {
+    return this.invitations.cancel(member, invitationId);
   }
 
   @Patch(':memberId')
@@ -186,7 +180,7 @@ export class MembersController {
         where: { id: memberId },
         data: { roleId: body.roleId, allProjects: body.allProjects },
       });
-      if (body.projectIds) await this.setProjects(tx, memberId, body.projectIds);
+      if (body.projectIds) await this.invitations.setProjects(tx, memberId, body.projectIds);
       if (body.phone !== undefined) {
         const phone = body.phone || null;
         await tx.user.update({ where: { id: target.userId }, data: { phone } });
@@ -295,15 +289,5 @@ export class MembersController {
       where: { companyId, status: 'active', role: { isAdmin: true }, id: { not: exceptMemberId } },
     });
     if (!admins) throw new BadRequestException('The company needs at least one Admin');
-  }
-
-  private async setProjects(tx: Prisma.TransactionClient, memberId: string, projectIds: string[]) {
-    await tx.projectMember.deleteMany({ where: { memberId, projectId: { notIn: projectIds } } });
-    if (projectIds.length) {
-      await tx.projectMember.createMany({
-        data: projectIds.map((projectId) => ({ projectId, memberId })),
-        skipDuplicates: true,
-      });
-    }
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { CompanyDashboard, ProjectDashboard } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -24,13 +24,13 @@ export function useCompanyDashboard(f: DashboardFilters) {
   });
 }
 
-export function useProjectDashboard(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({
+export const projectDashboardQuery = (companyId: string, projectId: string) =>
+  queryOptions({
     queryKey: ["projects", companyId, "project-dashboard", projectId],
     queryFn: () => api<ProjectDashboard>(`/companies/${companyId}/projects/${projectId}/dashboard`),
   });
-}
+
+export const useProjectDashboard = (projectId: string) => useQuery(projectDashboardQuery(useCompanyId(), projectId));
 
 /** Local-calendar "YYYY-MM-DD". */
 export function isoLocal(d: Date) {

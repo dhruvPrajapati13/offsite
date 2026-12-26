@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type { BoqDetail, BoqInvoiceDetail, BoqInvoiceRow, BoqListRow, ProformaKind, ProformaRow, ProjectBudgetView } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
@@ -9,10 +9,10 @@ import { useInvalidateMoney } from "@/features/transactions/api";
 
 export const boqBase = (companyId: string, projectId: string) => `/companies/${companyId}/projects/${projectId}/boqs`;
 
-export function useBoqs(projectId: string) {
-  const companyId = useCompanyId();
-  return useQuery({ queryKey: ["boq", companyId, projectId, "list"], queryFn: () => api<BoqListRow[]>(boqBase(companyId, projectId)) });
-}
+export const boqsQuery = (companyId: string, projectId: string) =>
+  queryOptions({ queryKey: ["boq", companyId, projectId, "list"], queryFn: () => api<BoqListRow[]>(boqBase(companyId, projectId)) });
+
+export const useBoqs = (projectId: string) => useQuery(boqsQuery(useCompanyId(), projectId));
 
 export function useBoq(projectId: string, boqId: string) {
   const companyId = useCompanyId();

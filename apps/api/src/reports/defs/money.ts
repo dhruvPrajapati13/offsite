@@ -21,6 +21,7 @@ import {
   type TransactionKind,
 } from '@offsite/shared';
 import { BadRequestException } from '@nestjs/common';
+import { groupRows } from '../../common/group-rows.js';
 import { COMPANY_MONEY, effectOnParty, entryLabel, LABEL_ITEMS, touchesParty } from '../../common/money.js';
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
 
@@ -34,7 +35,11 @@ const monthLabel = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleStri
 function txInRange(ctx: ReportContext, extra: object = {}) {
   return ctx.prisma.transaction.findMany({
     where: { ...ctx.txScope, date: ctx.dateWhere, ...extra },
-    include: { party: { select: { name: true, type: true, gstin: true } }, project: { select: { name: true } }, account: { select: { name: true } }, items: LABEL_ITEMS },
+    select: {
+      type: true, date: true, reference: true, notes: true, paymentMode: true, otherParty: true, workOrderId: true, equipmentId: true,
+      subtotal: true, gstRate: true, cgst: true, sgst: true, igst: true, total: true,
+      party: { select: { name: true, type: true, gstin: true } }, project: { select: { name: true } }, account: { select: { name: true } }, items: LABEL_ITEMS,
+    },
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     take: 10000,
   });
@@ -728,9 +733,12 @@ function ageingReport(kind: 'receivables' | 'payables'): ReportDef {
         select: { id: true, name: true, type: true, role: { select: { name: true } } },
         orderBy: { name: 'asc' },
       });
+      const received = groupRows(txs, (t) => t.partyId);
+      // What a party paid from petty cash, or straight to another party.
+      const spent = groupRows(txs.filter((t) => t.chargedToPartyId !== t.partyId), (t) => t.chargedToPartyId);
       const rows = parties
         .map((p) => {
-          const mine = txs.filter((t) => t.partyId === p.id || t.chargedToPartyId === p.id);
+          const mine = [...(received.get(p.id) ?? []), ...(spent.get(p.id) ?? [])];
           const charges: { date: string; amount: number }[] = [];
           let paid = 0;
           for (const t of mine) {

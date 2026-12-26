@@ -104,11 +104,11 @@ const profitability: ReportDef = {
   needs: WITH_FINANCE,
   async run(ctx) {
     const projects = await ctx.prisma.project.findMany({ where: { id: { in: ctx.projectIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    const rows = [];
-    for (const p of projects) {
-      const { boqCount: _n, ...f } = await ctx.commercial.project(ctx.member, p.id);
-      rows.push({ project: p.name, ...f });
-    }
+    const figures = await ctx.commercial.projects(ctx.member, projects.map((p) => p.id));
+    const rows = projects.map((p) => {
+      const { boqCount: _n, ...f } = figures.get(p.id)!;
+      return { project: p.name, ...f };
+    });
     return {
       columns: [
         { key: 'project', label: 'Project', type: 'text' },

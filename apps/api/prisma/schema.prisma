@@ -28,6 +28,7 @@ model User {
   memberships    CompanyMember[]
   refreshTokens  RefreshToken[]
   passwordResets PasswordReset[]
+  invitations    Invitation[]
 }
 
 model RefreshToken {
@@ -61,7 +62,21 @@ model IdempotencyKey {
   @@id([userId, key])
 }
 
-/// Links to set a password: the invitation, and "Forgot password". Used once, then deleted.
+/// A sign-up waiting for the code mailed to its address. The user and company are made once the code is right.
+model PendingSignup {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String
+  companyName  String
+  passwordHash String
+  codeHash     String
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Links to set a password: "Forgot password", and the one an Admin sends. Used once, then deleted.
 model PasswordReset {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
@@ -111,6 +126,7 @@ model Company {
   updatedAt       DateTime @updatedAt
 
   members         CompanyMember[]
+  invitations     Invitation[]
   roles           Role[]
   branches        Branch[]
   todoTypes       TodoType[]
@@ -187,6 +203,31 @@ model CompanyMember {
   @@index([companyId, status])
 }
 
+/// Someone asked by mail to join a company, with the access they will get. They become a member, and this is deleted,
+/// when they accept.
+model Invitation {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  email       String
+  name        String
+  phone       String?
+  roleId      String   @db.Uuid
+  allProjects Boolean  @default(false)
+  projectIds  String[] @db.Uuid
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  invitedById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role      Role    @relation(fields: [roleId], references: [id])
+  invitedBy User    @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, email])
+  @@index([roleId])
+  @@index([invitedById])
+}
+
 model Role {
   id          String   @id @default(uuid()) @db.Uuid
   /// Goes up with every edit; an edit sent with an older number is refused.
@@ -200,10 +241,11 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  members CompanyMember[]
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  members     CompanyMember[]
+  invitations Invitation[]
   /// Staff parties with this role.
-  parties Party[]
+  parties     Party[]
 
   @@unique([companyId, name])
 }

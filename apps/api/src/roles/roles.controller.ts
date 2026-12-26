@@ -100,8 +100,12 @@ export class RolesController {
     assertWithinOwnAccess(member, role);
     const inUse = await this.prisma.companyMember.count({ where: { roleId, status: 'active' } });
     if (inUse) throw new BadRequestException('Move the members in this role to another role first');
+    if (await this.prisma.invitation.count({ where: { roleId, expiresAt: { gte: new Date() } } })) {
+      throw new BadRequestException('Someone is invited with this role. Cancel that invite first');
+    }
     await this.prisma.$transaction([
       this.prisma.companyMember.deleteMany({ where: { roleId, status: 'removed' } }),
+      this.prisma.invitation.deleteMany({ where: { roleId } }),
       this.prisma.role.delete({ where: { id: roleId } }),
     ]);
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'role', entityId: roleId, action: 'delete', changes: { name: role.name } });

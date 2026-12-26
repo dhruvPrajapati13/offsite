@@ -1,13 +1,37 @@
 import { Injectable } from '@nestjs/common';
-import { COST_SIGNS, COST_TYPES, costKind, INCOME_SIGNS, INCOME_TYPES, round2, type ProjectBudgetView, type ProjectCommercial } from '@offsite/shared';
+import { COST_SIGNS, COST_TYPES, costKind, INCOME_SIGNS, INCOME_TYPES, round2, type ProjectBudgetView, type ProjectCommercial, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { groupRows } from '../common/group-rows.js';
 import { POSTED } from '../common/money.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { fieldError } from '../materials/common.js';
 import { BoqService, type LoadedBoq } from './boq.service.js';
 
-const net = (s: { total: unknown; cgst: unknown; sgst: unknown; igst: unknown }) => Number(s.total ?? 0) - Number(s.cgst ?? 0) - Number(s.sgst ?? 0) - Number(s.igst ?? 0);
+type Sums = Record<'total' | 'cgst' | 'sgst' | 'igst', unknown>;
+const net = (s: Sums) => Number(s.total ?? 0) - Number(s.cgst ?? 0) - Number(s.sgst ?? 0) - Number(s.igst ?? 0);
 const SUM = { total: true, cgst: true, sgst: true, igst: true } as const;
+
+/** One project's figures, from its BOQs, its income and its cost by code. */
+function commercial(boqs: LoadedBoq[], money: { type: TransactionKind; _sum: Sums }[], costs: Map<string, number>): ProjectCommercial {
+  const of = (type: string) => money.find((m) => m.type === type)?._sum;
+  const add = (f: (b: LoadedBoq) => number) => round2(boqs.reduce((s, b) => s + f(b), 0));
+  // Invoices less credit notes and what the client will not pay.
+  const invoiced = round2(money.reduce((s, m) => s + (INCOME_SIGNS[m.type] ?? 0) * net(m._sum), 0));
+  const cost = round2([...costs.values()].reduce((s, v) => s + v, 0));
+  const workDone = add((b) => b.totals.workDone);
+  const margin = round2(invoiced - cost);
+  return {
+    boqCount: boqs.length,
+    boqValue: add((b) => Number(b.row.agreedValue ?? 0)),
+    workDone,
+    invoiced,
+    unbilled: round2(workDone - add((b) => b.totals.billed)),
+    received: round2(Number(of('payment_in')?.total ?? 0)),
+    cost,
+    margin,
+    marginPct: invoiced > 0 ? round2((margin / invoiced) * 100) : null,
+  };
+}
 
 /** What a project earns and costs. Income and cost are before GST (GST is passed on, not earned); money received includes it. */
 @Injectable()
@@ -19,47 +43,42 @@ export class CommercialService {
 
   /** Cost booked on a project before GST, by cost code ("" when not coded): bills, expenses and salaries, less returns and debit notes. */
   async costByCode(projectId: string) {
+    return (await this.costsByCode([projectId])).get(projectId) ?? new Map<string, number>();
+  }
+
+  private async costsByCode(projectIds: string[]) {
     const rows = await this.prisma.transaction.groupBy({
-      by: ['costCodeId', 'type', 'otherParty'],
-      where: { projectId, ...POSTED, type: { in: [...COST_TYPES, 'payment_out'] } },
+      by: ['projectId', 'costCodeId', 'type', 'otherParty'],
+      where: { projectId: { in: projectIds }, ...POSTED, type: { in: [...COST_TYPES, 'payment_out'] } },
       _sum: SUM,
     });
-    const byCode = new Map<string, number>();
+    const byProject = new Map(projectIds.map((id) => [id, new Map<string, number>()]));
     for (const r of rows) {
+      const byCode = byProject.get(r.projectId!)!;
       const kind = costKind(r);
       // Payments to a party settle bills already counted.
       if (kind === 'payment_out') continue;
       const key = r.costCodeId ?? '';
       byCode.set(key, round2((byCode.get(key) ?? 0) + COST_SIGNS[kind]! * net(r._sum)));
     }
-    return byCode;
+    return byProject;
   }
 
   /** The project's agreed BOQs (at their agreed value) against what is billed, received and spent. */
   async project(member: MemberContext, projectId: string): Promise<ProjectCommercial> {
+    return (await this.projects(member, [projectId])).get(projectId)!;
+  }
+
+  /** The same for several projects, asking the database once for all of them. */
+  async projects(member: MemberContext, projectIds: string[]): Promise<Map<string, ProjectCommercial>> {
     const [boqs, money, costs] = await Promise.all([
-      this.boqs.load({ companyId: member.companyId, projectId, revision: { gt: 0 } }, { approvedOnly: true }),
-      this.prisma.transaction.groupBy({ by: ['type'], where: { projectId, ...POSTED, type: { in: [...INCOME_TYPES, 'payment_in'] } }, _sum: SUM }),
-      this.costByCode(projectId),
+      this.boqs.load({ companyId: member.companyId, projectId: { in: projectIds }, revision: { gt: 0 } }, { approvedOnly: true }),
+      this.prisma.transaction.groupBy({ by: ['projectId', 'type'], where: { projectId: { in: projectIds }, ...POSTED, type: { in: [...INCOME_TYPES, 'payment_in'] } }, _sum: SUM }),
+      this.costsByCode(projectIds),
     ]);
-    const of = (type: string) => money.find((m) => m.type === type)?._sum;
-    const add = (f: (b: LoadedBoq) => number) => round2(boqs.reduce((s, b) => s + f(b), 0));
-    // Invoices less credit notes and what the client will not pay.
-    const invoiced = round2(money.reduce((s, m) => s + (INCOME_SIGNS[m.type] ?? 0) * net(m._sum), 0));
-    const cost = round2([...costs.values()].reduce((s, v) => s + v, 0));
-    const workDone = add((b) => b.totals.workDone);
-    const margin = round2(invoiced - cost);
-    return {
-      boqCount: boqs.length,
-      boqValue: add((b) => Number(b.row.agreedValue ?? 0)),
-      workDone,
-      invoiced,
-      unbilled: round2(workDone - add((b) => b.totals.billed)),
-      received: round2(Number(of('payment_in')?.total ?? 0)),
-      cost,
-      margin,
-      marginPct: invoiced > 0 ? round2((margin / invoiced) * 100) : null,
-    };
+    const boqsOf = groupRows(boqs, (b) => b.row.projectId);
+    const moneyOf = groupRows(money, (m) => m.projectId);
+    return new Map(projectIds.map((id) => [id, commercial(boqsOf.get(id) ?? [], moneyOf.get(id) ?? [], costs.get(id)!)]));
   }
 
   // ---------- Budget ----------

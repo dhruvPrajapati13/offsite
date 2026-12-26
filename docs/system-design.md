@@ -257,6 +257,7 @@ A role gives `view`, `create`, `edit`, `delete` and `approve` per module. The de
 - **Admin only:** workflow controls and the activity log.
 - **Projects:** a member sees all projects or only those assigned to them. This applies to every list, dashboard and report.
 - **Nobody can raise their own access.** Only Admins can make someone an Admin or change one. Nobody can change their own role or project access. A role can't be given a permission that the person editing it lacks.
+- **Joining:** with mail on, a person added in Settings stays a pending invite, which holds a seat, until they open the mailed link and give a password. If their address already has an account, only that account's password works, so nobody gets in by registering someone else's address first. A link works once, for 7 days, and sending it again stops the old one.
 - **Private to-dos** are seen only by their creator and assignee, not by Admins either. Their text stays out of the activity log.
 - **Aadhaar, PAN, bank and password fields** are masked in the audit log.
 
@@ -328,7 +329,7 @@ Each setting is explained in [`.env.example`](../apps/api/.env.example).
 | Backups | `pnpm db:backup`, and `db:restore-check` to prove the newest one restores |
 | Changes to the database | `db:migrate-check` tries new migrations on a copy first, then `db:deploy` |
 | Data checks | `pnpm db:check` lists records that don't add up. It changes nothing. |
-| Mail | `MAIL_TRANSPORT=smtp`. Without it, new members get a temporary password. |
+| Mail | `MAIL_TRANSPORT=smtp`, checked with `mail:check`. Needed on a live site: without it, sign-up doesn't check addresses and new members get a temporary password. |
 | Sign-in attempts | Limited per account in the database, and per address |
 
 ## Not covered
