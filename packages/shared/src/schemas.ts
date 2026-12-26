@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS, MODULES } from './permissions.js';
+import { ACTIONS, MODULES, normalisePermissions } from './permissions.js';
 
 export const trimmed = (max = 200) => z.string().trim().max(max);
 export const optionalText = (max = 500) =>
@@ -60,11 +60,7 @@ export const permissionMatrixSchema = z.partialRecord(z.enum(MODULES), z.array(z
 
 export const roleSchema = z.object({
   name: trimmed(60).min(2, 'Enter a role name'),
-  permissions: permissionMatrixSchema.transform((permissions) => {
-    // Company Dashboard access is fixed by Admin membership.
-    delete permissions.dashboard;
-    return permissions;
-  }),
+  permissions: permissionMatrixSchema.transform(normalisePermissions),
 });
 
 export const inviteMemberSchema = z.object({

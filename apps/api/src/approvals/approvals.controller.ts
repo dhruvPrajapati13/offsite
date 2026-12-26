@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { approvalDecisionSchema, approvalListQuerySchema, approvalRuleSchema } from '@offsite/shared';
@@ -7,7 +7,8 @@ import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { num } from '../common/assert.js';
-import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { canOpenLink } from '../common/links.js';
+import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ApprovalsService } from './approvals.service.js';
 
@@ -25,10 +26,11 @@ export class ApprovalsController {
 
   // ---------- Inbox ----------
 
-  /** inbox: waiting for me · mine: raised by me · all: every request. */
+  /** inbox: waiting for me · mine: raised by me · all: every request, for Admins. */
   @Get('approvals')
-  @RequireAdmin()
+  @RequirePermission('approvalInbox', 'view')
   async list(@CurrentMember() member: MemberContext, @Query({ schema: listQuerySchema }) q: z.output<typeof listQuerySchema>, @Res({ passthrough: true }) res: Response) {
+    if (q.view === 'all' && !member.isAdmin) throw new ForbiddenException('Only Admins can see every request');
     const where: Prisma.ApprovalRequestWhereInput = {
       companyId: member.companyId,
       ...(q.docType ? { docType: q.docType } : {}),
@@ -40,7 +42,7 @@ export class ApprovalsController {
     if (q.view === 'inbox') {
       // Whose turn it is comes from the levels, so it is worked out over everything pending and paged after.
       const pending = await this.prisma.approvalRequest.findMany({ where, include, orderBy: [...orderBy] });
-      const mine = (await this.approvals.toViews(pending, member)).filter((v) => v.canAct);
+      const mine = await this.approvals.toViews(await this.approvals.actionable(pending, member), member);
       const start = q.cursor ? mine.findIndex((v) => v.id === q.cursor) + 1 : 0;
       return nextCursor(res, mine.slice(start, start + q.limit + 1), q);
     }
@@ -49,7 +51,7 @@ export class ApprovalsController {
   }
 
   @Get('approvals/count')
-  @RequireAdmin()
+  @RequirePermission('approvalInbox', 'view')
   async count(@CurrentMember() member: MemberContext) {
     return { pending: await this.approvals.pendingCount(member) };
   }
@@ -158,11 +160,9 @@ export class ApprovalsController {
   async notificationsList(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.notification.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 50 });
     const unread = await this.prisma.notification.count({ where: { memberId: member.id, readAt: null } });
-    const restricted = (link: string | null) =>
-      !member.isAdmin && link && /^\/c\/[^/]+\/(approvals|finance|dashboard)(?:[/?]|$)/.test(link);
     return {
       unread,
-      items: rows.map((n) => ({ id: n.id, type: n.type, title: n.title, body: n.body, link: restricted(n.link) ? null : n.link, read: !!n.readAt, createdAt: n.createdAt.toISOString() })),
+      items: rows.map((n) => ({ id: n.id, type: n.type, title: n.title, body: n.body, link: n.link && canOpenLink(member, n.link) ? n.link : null, read: !!n.readAt, createdAt: n.createdAt.toISOString() })),
     };
   }
 

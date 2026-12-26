@@ -5,7 +5,7 @@ import { useState } from "react";
 
 /**
  * Which record's drawer is open, kept in step with `?open=<id>` so links from notifications and the
- * approvals inbox open it directly. Closing removes the parameter.
+ * approvals inbox open it directly. Closing removes the parameter and keeps the others.
  */
 export function useOpenParam(): [string | null, (id: string | null) => void] {
   const search = useSearchParams();
@@ -21,7 +21,10 @@ export function useOpenParam(): [string | null, (id: string | null) => void] {
   }
   const set = (id: string | null) => {
     setOpenId(id);
-    if (!id && linked) router.replace(pathname, { scroll: false });
+    if (id || !linked) return;
+    const rest = new URLSearchParams(search);
+    rest.delete("open");
+    router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
   };
   return [openId, set];
 }

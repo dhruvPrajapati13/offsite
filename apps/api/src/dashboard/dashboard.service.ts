@@ -20,6 +20,7 @@ import {
 import { treeTask } from '../tasks/tasks.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, isCompanyMoney, POSTED, formatInr } from '../common/money.js';
+import { canOpenLink } from '../common/links.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { todayIso } from '../common/today.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -96,6 +97,8 @@ export class DashboardService {
     const from = q.from ?? `${shiftMonth(to.slice(0, 7), -5)}-01`;
     const months = monthsBetween(from, to);
     const canFinance = hasPermission(member, 'finance', 'view');
+    // Balances and office entries belong to the whole company, so they need more than project finance.
+    const canCompany = hasPermission(member, 'companyFinance', 'view');
     const canPayroll = hasPermission(member, 'payroll', 'view');
     const canTeam = hasPermission(member, 'teamSchedule', 'view');
 
@@ -107,30 +110,24 @@ export class DashboardService {
     const filtered = accessible.filter((p) => (!q.projectId || p.id === q.projectId) && (!q.branchId || p.branchId === q.branchId));
     const filteredIds = filtered.map((p) => p.id);
     const narrowed = !!(q.projectId || q.branchId);
-    const seesAll = member.isAdmin || member.allProjects;
-    // Money scope: the chosen projects, or (unfiltered) every project the member can open plus office entries.
+    // Money scope: the chosen projects, or (unfiltered) every project the member can open, plus office entries for company finance.
     const moneyScope: Prisma.TransactionWhereInput = narrowed
       ? { companyId: member.companyId, projectId: { in: filteredIds } }
-      : { companyId: member.companyId, OR: [{ projectId: null }, { projectId: { in: accessible.map((p) => p.id) } }] };
+      : { companyId: member.companyId, OR: [...(canCompany ? [{ projectId: null }] : []), { projectId: { in: accessible.map((p) => p.id) } }] };
 
     const [kpis, projects, money, salaryByStaffType, attendanceTrend, activity] = await Promise.all([
-      this.kpis(member, accessible.map((p) => p.id), { canFinance, canPayroll, canTeam }, today),
+      this.kpis(member, { canCompany, canPayroll, canTeam }, today),
       this.projectRows(filteredIds, canFinance, today),
-      canFinance ? this.moneyBlock(moneyScope, from, to, months, narrowed ? this.finance.scopedBalances(moneyScope) : this.companyParties(member, moneyScope), !narrowed && seesAll) : null,
+      canFinance ? this.moneyBlock(moneyScope, from, to, months, !narrowed && canCompany ? this.finance.companyBalances(member.companyId) : this.finance.scopedBalances(moneyScope), !narrowed && canCompany) : null,
       canPayroll ? this.salaryBlock(member, from, to, narrowed ? filteredIds : accessible.map((p) => p.id)) : null,
       canTeam ? this.attendanceTrend(member, today, narrowed ? filteredIds : accessible.map((p) => p.id), narrowed) : null,
-      this.activity(member, accessible.map((p) => p.id), { canFinance, canPayroll, canTeam }),
+      this.activity(member, accessible.map((p) => p.id), { canFinance, canCompany, canPayroll, canTeam }),
     ]);
     return { range: { from, to }, kpis, projects, money, salaryByStaffType, attendanceTrend, activity };
   }
 
-  /** The same company-wide figure Finance shows, or just their projects for someone who can't open them all. */
-  private companyParties(member: MemberContext, scope: Prisma.TransactionWhereInput) {
-    return member.isAdmin || member.allProjects ? this.finance.companyBalances(member.companyId) : this.finance.scopedBalances(scope);
-  }
-
   /** Headline numbers for today, across the company (not narrowed by the filters). */
-  private async kpis(member: MemberContext, projectIds: string[], can: { canFinance: boolean; canPayroll: boolean; canTeam: boolean }, today: string) {
+  private async kpis(member: MemberContext, can: { canCompany: boolean; canPayroll: boolean; canTeam: boolean }, today: string) {
     const projectWhere = { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) };
     const [approvals, drawings, activeProjects] = await Promise.all([
       this.approvals.pendingCount(member),
@@ -144,11 +141,11 @@ export class DashboardService {
     let receivables: number | null = null;
     let payables: number | null = null;
     let netCash: number | null = null;
-    if (can.canFinance) {
+    if (can.canCompany) {
       const accounts = await this.prisma.account.findMany({ where: { companyId: member.companyId, deletedAt: null } });
       const moves = await this.finance.movements(member.companyId, { accountIds: accounts.map((a) => a.id) });
       cashAndBank = round2(accounts.reduce((s, a) => s + FinanceService.balance(Number(a.openingBalance), moves.get(a.id)), 0));
-      const parties = await this.companyParties(member, { companyId: member.companyId, OR: [{ projectId: null }, { projectId: { in: projectIds } }] });
+      const parties = await this.finance.companyBalances(member.companyId);
       receivables = parties.receivables;
       payables = parties.payables;
       netCash = round2(cashAndBank + receivables - payables);
@@ -335,18 +332,18 @@ export class DashboardService {
    * own), decided approvals of document types they can see (or raised), task progress, finished to-dos and new
    * drawing versions on projects they can open.
    */
-  private async activity(member: MemberContext, projectIds: string[], can: { canFinance: boolean; canPayroll: boolean; canTeam: boolean }): Promise<ActivityItem[]> {
+  private async activity(member: MemberContext, projectIds: string[], can: { canFinance: boolean; canCompany: boolean; canPayroll: boolean; canTeam: boolean }): Promise<ActivityItem[]> {
     const c = member.companyId;
     const onProjects = { in: projectIds };
     const take = 20;
     const canCreateMoney = hasPermission(member, 'finance', 'create');
     const txWhere: Prisma.TransactionWhereInput | null = can.canFinance
-      ? { companyId: c, deletedAt: null, OR: [{ projectId: null }, { projectId: onProjects }] }
+      ? { companyId: c, deletedAt: null, OR: [...(can.canCompany ? [{ projectId: null }] : []), { projectId: onProjects }] }
       : canCreateMoney
         ? { companyId: c, deletedAt: null, AND: [ownEntries(member), { OR: [{ projectId: null }, { projectId: onProjects }] }] }
         : null;
     const visibleDocs = [
-      ...(can.canFinance ? (['transaction', 'payment_request'] as const) : []),
+      ...(can.canCompany ? (['payment_request'] as const) : []),
       ...(can.canTeam ? (['leave_request'] as const) : []),
       ...(can.canPayroll ? (['payroll_run'] as const) : []),
     ];
@@ -364,7 +361,11 @@ export class DashboardService {
         where: {
           companyId: c,
           decidedAt: { not: null },
-          OR: [{ requestedById: member.id }, { docType: { in: [...visibleDocs] } }],
+          OR: [
+            { requestedById: member.id },
+            { docType: { in: [...visibleDocs] } },
+            ...(can.canFinance ? [{ docType: 'transaction' as const, ...(can.canCompany ? {} : { projectId: { not: null } }) }] : []),
+          ],
           AND: [{ OR: [{ projectId: null }, { projectId: onProjects }] }],
         },
         orderBy: { decidedAt: 'desc' },
@@ -442,7 +443,10 @@ export class DashboardService {
         link: `${base}/p/${d.drawing.projectId}/design`,
       })),
     ];
-    return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, take);
+    return items
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, take)
+      .map((i) => (i.link && canOpenLink(member, i.link) ? i : { ...i, link: null }));
   }
 
   // ===================== Project dashboard =====================

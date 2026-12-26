@@ -13,7 +13,7 @@ import { monthLabel, useFinanceOverview, type FinanceOverview } from "@/features
 export default function FinanceOverviewPage() {
   const { companyId } = useParams<{ companyId: string }>();
   const router = useRouter();
-  const canView = usePermission("finance", "view");
+  const canView = usePermission("companyFinance", "view");
   // Members who can only enter money land on their payment requests instead.
   useEffect(() => {
     if (!canView) router.replace(`/c/${companyId}/finance/payment-requests`);

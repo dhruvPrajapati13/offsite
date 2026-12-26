@@ -1,5 +1,7 @@
 export const MODULES = [
   'dashboard',
+  'approvalInbox',
+  'companyFinance',
   'project',
   'teamSchedule',
   'finance',
@@ -21,6 +23,8 @@ export type PermissionMatrix = Partial<Record<ModuleKey, ActionKey[]>>;
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   dashboard: 'Dashboard',
+  approvalInbox: 'Approvals',
+  companyFinance: 'Finance (whole company)',
   project: 'Project',
   teamSchedule: 'Team Schedule',
   finance: 'Project finance',
@@ -92,6 +96,34 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
     },
   },
 ];
+
+/** What a tick opens, where the name alone could be misread. */
+export const MODULE_HINTS: Partial<Record<ModuleKey, string>> = {
+  dashboard: 'Company figures for the projects they can open',
+  approvalInbox: 'The list of requests waiting for them',
+  companyFinance: 'The Finance section: accounts, party balances, payment requests and office entries',
+  finance: 'Money entries inside each project only',
+};
+
+/** Actions a section offers. Dashboard and Approvals can only be opened. */
+export const moduleActions = (module: ModuleKey): readonly ActionKey[] =>
+  module === 'dashboard' || module === 'approvalInbox' ? ['view'] : ACTIONS;
+
+/**
+ * A role's permissions as they are saved: known actions in a fixed order. Any company finance action includes opening
+ * the section, and the same action on project money, because company Finance lists those entries too.
+ */
+export function normalisePermissions(matrix: PermissionMatrix): PermissionMatrix {
+  const company = new Set(matrix.companyFinance);
+  if (company.size) company.add('view');
+  const wanted: PermissionMatrix = { ...matrix, companyFinance: [...company], finance: [...(matrix.finance ?? []), ...company] };
+  const out: PermissionMatrix = {};
+  for (const module of MODULES) {
+    const actions = moduleActions(module).filter((a) => wanted[module]?.includes(a));
+    if (actions.length) out[module] = actions;
+  }
+  return out;
+}
 
 export function can(matrix: PermissionMatrix | null | undefined, module: ModuleKey, action: ActionKey): boolean {
   return !!matrix?.[module]?.includes(action);

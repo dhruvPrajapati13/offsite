@@ -163,7 +163,12 @@ A role gives `view`, `create`, `edit`, `delete` and `approve` per module. The de
 | Payroll | none | none | view, create, edit | view, create, edit |
 | Reports | view | none | view | view |
 
-- **Admin only:** the company dashboard, the Approvals inbox, company Finance (including payment requests) and the activity log. An approver who isn't an Admin opens the document from the notification bell and decides there.
+- **Closed until an Admin ticks them:** the company Dashboard, the Approvals inbox and Finance (whole company). No built-in role except Admin has them at first. Each is a module of its own in Settings › Roles & permissions, and Project finance alone opens none of them.
+  - **Finance (whole company)** shows account balances, statements and party ledgers for the whole company. Its lists of transactions and payment requests cover office entries and the projects the person can open. Any tick here includes `view`, and the same action on Project finance. `approve` decides payment requests and office entries raised by others, and `edit` pays approved requests.
+  - **Payment requests on a project** need only Project finance. The Payment Requests tab on its Transactions page lists all of them for `view`, or the person's own for `create`, with the approval steps. Someone can withdraw their own request until it is paid. Approving and paying still need Finance (whole company).
+  - **Dashboard** shows company balances and office entries only to people who also have Finance (whole company).
+  - **Approvals** lists what is waiting for the person and what they raised. Only an Admin sees every request. An approver without it opens the document from the notification bell and decides there.
+- **Admin only:** workflow controls and the activity log.
 - **Projects:** a member sees all projects or only those assigned to them. This applies to every list, dashboard and report.
 - **Nobody can raise their own access.** Only Admins can make someone an Admin or change one. Nobody can change their own role or project access. A role can't be given a permission that the person editing it lacks.
 - **Private to-dos** are seen only by their creator and assignee, not by Admins either. Their text stays out of the activity log.
@@ -184,7 +189,7 @@ An **approval rule** names a document type, an amount range and the levels that 
 | Days an entry may be backdated (Admins are exempt) | Number of days | No limit |
 | Cost code required, vehicle and challan required on receipts | On, Off | Off |
 
-If "Needs approval" applies and no rule matches, the request goes to an Admin with the reason shown.
+If "Needs approval" applies and no rule matches, the request goes to an Admin with the reason shown. Payment requests and office entries always go to Admins and to roles that may approve in Finance (whole company).
 
 ## Money rules
 

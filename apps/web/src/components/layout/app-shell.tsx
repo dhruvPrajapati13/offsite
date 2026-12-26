@@ -22,7 +22,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const mobileOpen = openedOn === pathname;
-  const approvals = useApprovalCount(company.role.isAdmin);
+  const approvals = useApprovalCount(allowed(company, "approvalInbox"));
   const setMobileOpen = (open: boolean) => setOpenedOn(open ? pathname : null);
 
   const base = `/c/${company.id}`;

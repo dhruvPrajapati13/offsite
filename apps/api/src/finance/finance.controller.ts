@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { todayIso } from '../common/today.js';
 import { isoDate } from '../common/assert.js';
-import { CurrentMember, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { FinanceService } from './finance.service.js';
 import { TransactionsService, TRANSACTION_INCLUDE } from '../transactions/transactions.service.js';
 import { userNames } from '../common/names.js';
@@ -16,7 +16,7 @@ const uuid = { schema: z.uuid() };
 
 /** Company money at a glance, and party balances across all projects. */
 @Controller('companies/:companyId/finance')
-@RequireAdmin()
+@RequirePermission('companyFinance', 'view')
 export class FinanceController {
   constructor(
     private readonly prisma: PrismaService,

@@ -134,7 +134,7 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 - **Material** follows an estimate through requests, approvals, goods receipts, usage, wastage, site transfers and returns. Usage can be tied to tasks, machines or subcontractors.
 - **Purchase orders** turn approved requests into orders, and compare each bill with what was ordered and received.
 - **Subcontracts** hold work orders, measured work, bills and retention.
-- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. Material bills can use unbilled receipts or direct entries. Debit notes, credit notes and write-offs correct a bill.
+- **Party and Transactions** cover payments, expenses, invoices, purchase bills and payment requests. A project's requests have their own tab on its Transactions page: people with project finance `view` see them all, others the ones they raised. Material bills can use unbilled receipts or direct entries. Debit notes, credit notes and write-offs correct a bill.
 - **Overview and Settings** show project progress, costs, team assignments and site information.
 
 </details>
@@ -172,7 +172,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 - With mail set up (`MAIL_TRANSPORT`), new members and people who forget their password get a link that works once. Without it, new members get a temporary password that the administrator sees once and must change it on first sign-in.
 - Each write request runs in one database transaction, so a save, its postings and its audit entry are kept or undone together. An `Idempotency-Key` header makes a repeated save return the first result, and `If-Match` refuses an edit made on an old version (409).
 - For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.
-- Only admins can open the company Dashboard, Approvals inbox and Finance section. Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ.
+- The company Dashboard, Approvals inbox and Finance section open only for admins until an admin ticks them for a role in Settings › Roles & permissions (`dashboard`, `approvalInbox`, `companyFinance`). Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ unless it is ticked for them.
 - Roles grant `view`, `create`, `edit`, `delete` and `approve` per module. Admins have full access. A member may see all projects or only assigned ones. `projectAccessWhere` scopes project data, dashboards and reports.
 - The frontend uses `usePermission` to show available actions. The API enforces access and records changes, with old and new values, in `AuditLog`. Admins read them in Settings › Activity log and in the History panel of a document.
 
@@ -182,7 +182,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 <summary><strong>Approvals, files and reporting</strong></summary>
 
 - The [approval engine](apps/api/src/approvals) handles transactions, payment requests, leave, payroll runs, material requests, purchase orders and work orders. It matches an active rule by document type and amount, preferring the highest applicable minimum.
-- A role or named person approves each level in sequence. Payment requests and office entries that require approval go to admins. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
+- A role or named person approves each level in sequence. Payment requests and office entries that require approval go to admins and to roles with `companyFinance` approve. A rule can allow a later level to skip ahead. An admin can complete the request at any level. Only admins can approve their own requests.
 - Without a matching rule, most documents receive automatic approval. Material requests stay pending for someone with project approval permission. The notification bell polls for decisions, assignments and payments.
 - `StorageService` stores uploads under `UPLOAD_DIR` or in an S3-compatible bucket (`STORAGE_DRIVER`; `pnpm --filter api run storage:copy` moves existing files) and serves them through short-lived signed links. Forms upload attachments first, then submit their IDs with the record.
 - The [chart components](apps/web/src/components/charts) include keyboard tooltips and a table view. ExcelJS generates spreadsheets on the server. Reports and payslips use browser print layouts for PDFs.
@@ -254,6 +254,7 @@ E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config
 | `foundation` | sign-up and sign-in, refresh-token rotation and reuse, company isolation (another company's data is a 404), roles and permissions, project access, the last-admin rule, validation errors, Excel export, signed file links |
 | `site` | GST maths, party balances and ledgers, who sees which transactions, task roll-up, delays and dependency loops, labour wages and the one-project-per-day rule, drawing review and pins |
 | `approvals` | rule matching, level-by-level approval, rejection, admin override, "allow skip", notifications |
+| `access` | Dashboard, Approvals and Finance stay closed until ticked for a role, each action on its own, project limits, and who can hand them out |
 | `finance` | account balances and transfers, office entries, pending entries excluded from totals, payment request → approval → payment |
 | `team` | holidays and week-offs, roster, bulk marking and crew punch, leave types and balances, no self-service routes |
 | `payroll` | pay from attendance (monthly and daily staff), PF/ESI rules, TDS and adjustments, approval and payment split by project, advance recovery, payslip access, labour contractor bills |
@@ -270,7 +271,9 @@ Each browser scenario signs up a fresh company.
 | Browser suite | Workflow |
 | --- | --- |
 | `smoke` | sign up, create projects, upload a file, invite a Supervisor who must change their password and sees only their project |
+| `access` | tick sections for Supervisors in Settings, then open each one as a Supervisor |
 | `site` | add a vendor, a purchase bill with 18% GST, a task with progress, a worker's attendance with overtime, then upload and approve a drawing |
+| `payment-requests` | a Supervisor raises and withdraws requests on the project, the admin approves and pays there, and the bell opens the paid one |
 | `company` | set an approval rule, approve a payment request and pay it from a bank account, check self-service leave is gone, run and pay payroll and open a payslip |
 | `insights` | add an expense, check both dashboards, open a report and download it as Excel |
 | `finance` | party ledgers, payments in and out, and transfers to project members |

@@ -26,7 +26,7 @@ test("approval rule, payment request paid from an account, no self-service leave
   await go("Settings");
   await page.getByRole("link", { name: "Multi-level approval" }).click();
   await page.getByRole("button", { name: "Add rule" }).nth(1).click();
-  await expect(page.getByText("Only Admins can approve payment requests.")).toBeVisible();
+  await expect(page.getByText("Admins approve payment requests, and roles with Approve ticked for Finance (whole company).")).toBeVisible();
   await page.getByRole("button", { name: "Add rule", exact: true }).last().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 

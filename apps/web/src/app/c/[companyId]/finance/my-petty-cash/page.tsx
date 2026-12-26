@@ -19,7 +19,7 @@ const COMPANY_SCOPE = { company: true } as const;
  */
 export default function MyPettyCashPage() {
   const q = useMyPettyCash();
-  const canCreate = usePermission("finance", "create");
+  const canCreate = usePermission("companyFinance", "create");
   const [adding, setAdding] = useState<{ type: TransactionType; prefill: PaymentPrefill } | null>(null);
 
   if (q.isLoading) return <Spinner label="Loading your petty cash" />;

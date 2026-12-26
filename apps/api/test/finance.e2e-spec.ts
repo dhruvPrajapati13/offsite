@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { auth, createTestApp, login, registerCompany, uniqueEmail, type Session } from './helpers.js';
 
@@ -166,10 +167,53 @@ describe('Company Finance (e2e)', () => {
       await as(owner.token).post(`${c}/payment-requests/${requestId}/pay`).send({ date: today(), accountId: bankId }).expect(400);
       const approvals = `/companies/${owner.companyId}/approvals`;
       const [req] = (await as(owner.token).get(approvals).expect(200)).body;
-      await as(people.project_manager.token).get(`${approvals}/for/payment_request/${requestId}`).expect(403);
+      // Project finance shows how far it got; deciding still needs company Finance.
+      expect((await as(people.project_manager.token).get(`${approvals}/for/payment_request/${requestId}`).expect(200)).body).toMatchObject({ status: 'pending', canAct: false });
       await as(people.project_manager.token).post(`${approvals}/${req.id}/decision`).send({ decision: 'approve' }).expect(403);
       await as(owner.token).post(`${approvals}/${req.id}/decision`).send({ decision: 'approve' }).expect(200);
       expect((await as(owner.token).get(`${c}/payment-requests/${requestId}`).expect(200)).body.status).toBe('approved');
+    });
+
+    it('lists a project’s requests on the project: all with finance view, else only their own', async () => {
+      const at = (id: string) => `/companies/${owner.companyId}/projects/${id}/payment-requests`;
+      const site = as(people.site_engineer.token);
+      const pm = as(people.project_manager.token);
+      const other = (await pm.post(`${c}/payment-requests`).send({ projectId, amount: 700, purpose: 'Crane hire' }).expect(201)).body.id;
+      const office = (await as(owner.token).post(`${c}/payment-requests`).send({ amount: 50, purpose: 'Office tea' }).expect(201)).body.id;
+      const ids = (b: { items: { id: string }[] }) => b.items.map((r) => r.id);
+
+      const mine = (await site.get(at(projectId)).expect(200)).body;
+      expect(ids(mine)).toEqual([requestId]);
+      expect(mine).toMatchObject({ ownOnly: true, totals: { toPay: 15000, pending: 0 } });
+      const all = (await pm.get(at(projectId)).expect(200)).body;
+      expect(ids(all)).toEqual([other, requestId]);
+      expect(all.ownOnly).toBe(false);
+      expect(ids((await pm.get(`${at(projectId)}?status=pending`).expect(200)).body)).toEqual([other]);
+      const sheet = async (who: typeof pm) => {
+        const wb = new ExcelJS.Workbook();
+        const file = await who.get(`${at(projectId)}/export`).responseType('blob').expect(200);
+        await wb.xlsx.load(file.body);
+        return (wb.worksheets[0].getColumn(5).values as string[]).slice(2);
+      };
+      expect(await sheet(pm)).toEqual(['Crane hire', 'Advance for shuttering material']);
+      expect(await sheet(site)).toEqual(['Advance for shuttering material']);
+
+      // Their own opens, with its approval; someone else's, another project's and office ones don't.
+      expect((await site.get(`${at(projectId)}/${requestId}`).expect(200)).body.status).toBe('approved');
+      expect((await site.get(`/companies/${owner.companyId}/approvals/for/payment_request/${requestId}`).expect(200)).body.status).toBe('approved');
+      await site.get(`${at(projectId)}/${other}`).expect(404);
+      await site.get(`/companies/${owner.companyId}/approvals/for/payment_request/${other}`).expect(403);
+      await pm.get(`${at(projectId)}/${office}`).expect(404);
+      await pm.get(`/companies/${owner.companyId}/approvals/for/payment_request/${office}`).expect(403);
+      await site.get(at(hiddenProjectId)).expect(404);
+
+      // Only the person who raised it can withdraw it.
+      await site.del(`${at(projectId)}/${other}`).expect(404);
+      await as(people.accountant.token).del(`${at(projectId)}/${other}`).expect(403);
+      await pm.del(`${at(projectId)}/${other}`).expect(204);
+      await as(owner.token).del(`${c}/payment-requests/${office}`).expect(204);
+      const bell = (await site.get(`/companies/${owner.companyId}/notifications`).expect(200)).body.items as { type: string; link: string | null }[];
+      expect(bell.find((n) => n.type === 'approval_approved')?.link).toBe(`/c/${owner.companyId}/p/${projectId}/transaction?view=requests&open=${requestId}`);
     });
 
     it('records the payment when paid, once, and tells the requester', async () => {

@@ -21,6 +21,7 @@ import { COMPANY_MONEY, effectOnParty, touchesParty } from '../../common/money.j
 import { iso, money, type ReportContext, type ReportDef } from '../registry.js';
 
 const FINANCE = [{ module: 'finance' as const, action: 'view' as const }];
+const COMPANY_FINANCE = [{ module: 'companyFinance' as const, action: 'view' as const }];
 const OFFICE = 'Company (office)';
 const modeLabel = (m: string | null) => (m ? PAYMENT_MODE_LABELS[m as keyof typeof PAYMENT_MODE_LABELS] ?? m : null);
 const monthKey = (d: Date) => d.toISOString().slice(0, 7);
@@ -289,14 +290,13 @@ const payments: ReportDef = {
 
 const accountStatement: ReportDef = {
   key: 'account-statement',
-  adminOnly: true,
   group: 'payments',
   title: 'Bank & cash statement',
   description: 'Movements on one bank or cash account with a running balance.',
   filters: ['dateRange', 'account'],
   required: ['account'],
   defaultRange: 'month',
-  needs: FINANCE,
+  needs: COMPANY_FINANCE,
   async run(ctx) {
     const account = await ctx.prisma.account.findFirst({ where: { id: ctx.q.accountId, companyId: ctx.member.companyId, deletedAt: null } });
     if (!account) throw new BadRequestException({ message: 'Pick an account', errors: [{ path: 'accountId', message: 'Pick an account' }] });
@@ -422,13 +422,12 @@ const projectPayments: ReportDef = {
 
 const paymentRequests: ReportDef = {
   key: 'payment-requests',
-  adminOnly: true,
   group: 'payments',
   title: 'Payment request report',
   description: 'Requests raised in the period with status, approval and payment.',
   filters: ['dateRange', 'project', 'party'],
   defaultRange: 'month',
-  needs: FINANCE,
+  needs: COMPANY_FINANCE,
   async run(ctx) {
     const rows = await ctx.prisma.paymentRequest.findMany({
       where: {

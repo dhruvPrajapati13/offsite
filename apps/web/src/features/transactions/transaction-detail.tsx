@@ -16,7 +16,7 @@ import { ReceiptDocuments } from "@/features/materials/receipt-docs";
 import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
-import { BILL_STATUS_TONE, isSystemType, isWriteOff, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { BILL_STATUS_TONE, isSystemType, isWriteOff, moneyModule, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
 import { WriteOffDialog } from "./write-off";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 
@@ -43,11 +43,11 @@ export function TransactionDetailDrawer({
   const companyId = useCompanyId();
   const query = useTransaction(scope, transactionId);
   const costCodes = useMasters("cost-codes");
-  const canEdit = usePermission("finance", "edit");
-  const canDeleteTx = useCanDeleteTransaction();
+  const canEdit = usePermission(moneyModule(scope), "edit");
+  const canDeleteTx = useCanDeleteTransaction(scope);
   const [confirm, setConfirm] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const canRequest = usePermission("finance", "create");
+  const canRequest = usePermission(moneyModule(scope), "create");
   const [writingOff, setWritingOff] = useState(false);
   const t = query.data;
   // Salary entries are posted by Payroll and changed there; material entries in the Material section.

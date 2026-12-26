@@ -67,7 +67,8 @@ export interface ActivityItem {
   actor: string | null;
   projectName: string | null;
   at: string;
-  link: string;
+  /** Null when the role can't open the page. */
+  link: string | null;
 }
 
 export interface CompanyDashboard {

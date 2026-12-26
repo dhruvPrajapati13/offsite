@@ -17,7 +17,7 @@ import { AccountFormDrawer, StatementDrawer, TransferDrawer } from "@/features/f
 
 export default function AccountsPage() {
   return (
-    <RequirePermission module="finance">
+    <RequirePermission module="companyFinance">
       <Accounts />
     </RequirePermission>
   );
@@ -25,9 +25,9 @@ export default function AccountsPage() {
 
 function Accounts() {
   const companyId = useCompanyId();
-  const canCreate = usePermission("finance", "create");
-  const canEdit = usePermission("finance", "edit");
-  const canDelete = usePermission("finance", "delete");
+  const canCreate = usePermission("companyFinance", "create");
+  const canEdit = usePermission("companyFinance", "edit");
+  const canDelete = usePermission("companyFinance", "delete");
   const accounts = useAccounts();
   const transfers = useTransfers();
   const invalidate = useInvalidateFinance();

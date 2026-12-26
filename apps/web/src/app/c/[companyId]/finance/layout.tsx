@@ -3,7 +3,7 @@
 import { Handshake, ArrowRightLeft, Receipt, Landmark, ChartPie, Wallet } from "lucide-react";
 import { SectionLinks } from "@/components/layout/section-links";
 import { useParams, usePathname } from "next/navigation";
-import { RequireAdmin } from "@/components/common/guard";
+import { RequirePermission } from "@/components/common/guard";
 import { useMyPettyCash } from "@/features/finance/api";
 import { PageHeader } from "@/components/ui/misc";
 
@@ -17,7 +17,7 @@ const TABS = [
 const MY_PETTY_CASH = "my-petty-cash";
 
 export default function FinanceLayout({ children }: { children: React.ReactNode }) {
-  return <RequireAdmin><FinanceWorkspace>{children}</FinanceWorkspace></RequireAdmin>;
+  return <RequirePermission module="companyFinance"><FinanceWorkspace>{children}</FinanceWorkspace></RequirePermission>;
 }
 
 function FinanceWorkspace({ children }: { children: React.ReactNode }) {

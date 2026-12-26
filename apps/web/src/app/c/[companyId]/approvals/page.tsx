@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, ChevronDown, Inbox, Stamp } from "lucide-react";
 import { APPROVAL_DOC_LABELS, type ApprovalRequestView } from "@offsite/shared";
-import { RequireAdmin } from "@/components/common/guard";
+import { RequirePermission } from "@/components/common/guard";
+import { useCompany } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
@@ -24,17 +25,18 @@ const OPEN_LABEL: Record<ApprovalRequestView["docType"], string> = {
 };
 
 export default function ApprovalsPage() {
-  return <RequireAdmin><ApprovalsInbox /></RequireAdmin>;
+  return <RequirePermission module="approvalInbox"><ApprovalsInbox /></RequirePermission>;
 }
 
 function ApprovalsInbox() {
+  const isAdmin = useCompany()?.role.isAdmin;
   const [view, setView] = useState<View>("inbox");
   const [status, setStatus] = useState("");
   const list = useApprovals(view, view === "inbox" ? undefined : status || undefined);
   const tabs: [View, string][] = [
     ["inbox", "Waiting for me"],
     ["mine", "Raised by me"],
-    ["all", "All requests"],
+    ...(isAdmin ? [["all", "All requests"] as [View, string]] : []),
   ];
 
   return (

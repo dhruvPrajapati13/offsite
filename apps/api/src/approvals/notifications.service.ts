@@ -50,4 +50,18 @@ export class NotificationsService {
     const rows = await tx.companyMember.findMany({ where: { companyId, status: 'active', role: { isAdmin: true } }, select: { id: true } });
     return rows.map((r) => r.id);
   }
+
+  /** Active members, other than Admins, who may approve in company Finance and open the project. */
+  async financeApprovers(companyId: string, projectId: string | null, tx: Tx = this.prisma) {
+    const rows = await tx.companyMember.findMany({
+      where: {
+        companyId,
+        status: 'active',
+        role: { isAdmin: false, permissions: { path: ['companyFinance'], array_contains: ['approve'] } },
+        ...(projectId ? { OR: [{ allProjects: true }, { projectMembers: { some: { projectId } } }] } : {}),
+      },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
 }

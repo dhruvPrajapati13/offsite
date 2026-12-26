@@ -16,7 +16,7 @@ export interface NavItem {
   label: string;
   href: string;
   icon: typeof Building2;
-  module: ModuleKey | "admin";
+  module: ModuleKey;
   badge?: "approvals";
 }
 
@@ -24,8 +24,8 @@ export interface NavItem {
 export const NAV: { group?: string; items: NavItem[] }[] = [
   {
     items: [
-      { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "admin" },
-      { label: "Approvals", href: "approvals", icon: Stamp, module: "admin", badge: "approvals" },
+      { label: "Dashboard", href: "dashboard", icon: LayoutDashboard, module: "dashboard" },
+      { label: "Approvals", href: "approvals", icon: Stamp, module: "approvalInbox", badge: "approvals" },
       { label: "Reports", href: "reports", icon: FileBarChart2, module: "reports" },
     ],
   },
@@ -41,7 +41,7 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
   {
     group: "Financials",
     items: [
-      { label: "Finance", href: "finance", icon: Wallet, module: "admin" },
+      { label: "Finance", href: "finance", icon: Wallet, module: "companyFinance" },
       { label: "Payroll", href: "payroll", icon: IndianRupee, module: "payroll" },
     ],
   },
@@ -49,7 +49,7 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
 ];
 
 export const allowed = (c: MeCompany, m: NavItem["module"]) =>
-  c.role.isAdmin || (m !== "admin" && can(c.role.permissions, m, "view"));
+  c.role.isAdmin || can(c.role.permissions, m, "view");
 
 export const NAV_ITEMS = NAV.flatMap((s) => s.items);
 

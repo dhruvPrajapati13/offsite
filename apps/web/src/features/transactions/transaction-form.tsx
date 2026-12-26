@@ -189,7 +189,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, onClose, 
   // Started from a party: its name shows, with a pencil to pick another.
   const [partyLocked, setPartyLocked] = useState(!!prefill?.partyId);
   const [moreToggled, setMoreToggled] = useState<boolean | null>(null);
-  const canDeleteTx = useCanDeleteTransaction();
+  const canDeleteTx = useCanDeleteTransaction(scope);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const form = useForm({

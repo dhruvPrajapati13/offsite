@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js';
 import { userNames } from '../common/names.js';
 import { nextPaymentNumber } from '../common/numbering.js';
-import { CurrentMember, hasPermission, RequireAdmin, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { seenBy } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -28,7 +28,7 @@ const isSystem = (type: string) => (SYSTEM_TRANSACTION_TYPES as readonly string[
  * Salary and salary-advance entries are posted by Payroll and can't be edited or deleted here.
  */
 @Controller('companies/:companyId/finance/transactions')
-@RequireAdmin()
+@RequirePermission('companyFinance', 'view')
 export class FinanceTransactionsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -98,6 +98,7 @@ export class FinanceTransactionsController {
 
   /** An office entry when projectId is empty, otherwise on a project the member can open. */
   @Post()
+  @RequirePermission('companyFinance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: companyTransactionSchema }) body: Body) {
     const { projectId, ...rest } = body;
     if (projectId) await getAccessibleProject(this.prisma, member, projectId);
@@ -106,12 +107,14 @@ export class FinanceTransactionsController {
   }
 
   @Post('write-off')
+  @RequirePermission('companyFinance', 'edit')
   async writeOff(@CurrentMember() member: MemberContext, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
     return this.detail(member, await this.transactions.writeOff(member, this.finance.transactionScope(member), body));
   }
 
   /** The project of an entry doesn't change on edit. */
   @Patch(':transactionId')
+  @RequirePermission('companyFinance', 'edit')
   async update(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string, @Body({ schema: companyTransactionSchema }) body: Body) {
     const existing = await this.findEditable(member, transactionId);
     this.transactions.assertNotBoq(existing);
@@ -121,6 +124,7 @@ export class FinanceTransactionsController {
   }
 
   @Delete(':transactionId')
+  @RequirePermission('companyFinance', 'delete')
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
     await this.findEditable(member, transactionId);

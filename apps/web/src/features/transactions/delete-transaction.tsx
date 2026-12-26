@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { ConfirmDialog } from "@/components/ui/overlay";
-import { isSystemType, shownType, txBase, useInvalidateMoney, type Transaction, type TxScope } from "./api";
+import { isSystemType, moneyModule, shownType, txBase, useInvalidateMoney, type Transaction, type TxScope } from "./api";
 
 type Deletable = Pick<Transaction, "id" | "type" | "myType" | "viewOnly" | "isMaterial" | "project" | "date" | "total" | "number" | "reference">;
 
@@ -15,8 +15,8 @@ type Deletable = Pick<Transaction, "id" | "type" | "myType" | "viewOnly" | "isMa
  * Whether this person may delete the entry here. Salary entries are removed in Payroll; material bills and returns
  * through the Material routes (transfers only from the Material tab). The server has the last word.
  */
-export function useCanDeleteTransaction() {
-  const canDelete = usePermission("finance", "delete");
+export function useCanDeleteTransaction(scope: TxScope) {
+  const canDelete = usePermission(moneyModule(scope), "delete");
   return (t: Deletable | null | undefined) => {
     if (!t || !canDelete || t.viewOnly || isSystemType(t.type)) return false;
     if (t.isMaterial) return !!t.project && t.type !== "material_transfer";

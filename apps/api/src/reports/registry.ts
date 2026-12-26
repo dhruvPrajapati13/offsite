@@ -47,7 +47,6 @@ export interface ReportDef {
   /** Month filter default: the current month, or none (the report picks, e.g. the latest payroll run). */
   monthDefault?: 'current' | 'none';
   /** Permissions on top of Reports "view" (the data's own module). */
-  adminOnly?: boolean;
   needs: { module: ModuleKey; action: ActionKey }[];
   run(ctx: ReportContext): Promise<ReportOutput>;
 }

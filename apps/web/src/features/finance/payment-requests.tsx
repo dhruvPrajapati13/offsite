@@ -31,7 +31,7 @@ import { OTHER_PARTY, pickable, useParties } from "@/features/parties/api";
 import { ApprovalPanel } from "@/features/approvals/components";
 import { HistoryPanel } from "@/features/audit/history";
 import { AttachmentList, AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useAccountOptions, useInvalidateFinance, usePaymentRequest, useProjectOptions } from "./api";
+import { paymentRequestsBase, useAccountOptions, useInvalidateFinance, usePaymentRequest, useProjectOptions } from "./api";
 
 export const REQUEST_TONE: Record<PaymentRequestStatus, "amber" | "blue" | "red" | "green"> = {
   pending: "amber",
@@ -45,32 +45,32 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Raise a payment request. Mounts fresh on each open. */
-/** Prefill for a request raised from a material purchase bill. */
+/** A request raised on a project, or from one of its purchase bills. */
 export interface PaymentRequestPrefill {
-  billId: string;
   projectId: string;
-  partyId: string;
-  amount: number;
-  purpose: string;
+  billId?: string;
+  partyId?: string;
+  amount?: number;
+  purpose?: string;
 }
 
+/** Raise a payment request. Mounts fresh on each open. */
 export function PaymentRequestFormDrawer(props: { open: boolean; onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   return props.open ? <PaymentRequestForm {...props} /> : null;
 }
 
 function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   const companyId = useCompanyId();
-  const isAdmin = useCompany()?.role.isAdmin;
+  const canOffice = usePermission("companyFinance", "create");
   const invalidate = useInvalidateFinance();
-  const projects = useProjectOptions();
+  const projects = useProjectOptions(!prefill);
   const parties = useParties();
   const costCodes = useMasters("cost-codes");
   const [files, setFiles] = useState<FileDto[]>([]);
   const form = useForm({
     resolver: zodResolver(paymentRequestSchema),
     defaultValues: {
-      amount: prefill ? String(prefill.amount) : "",
+      amount: prefill?.amount ? String(prefill.amount) : "",
       purpose: prefill?.purpose ?? "",
       projectId: prefill?.projectId ?? "",
       partyId: prefill?.partyId ?? "",
@@ -128,18 +128,21 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
         <Field label="What is it for?" required error={errors.purpose?.message} className="col-span-2">
           {(p) => <Textarea {...p} rows={2} placeholder="e.g. Advance for 25 cum river sand" {...r("purpose")} />}
         </Field>
-        <Field label="Project" error={errors.projectId?.message} className="col-span-2">
-          {(p) => (
-            <Select {...p} {...r("projectId", { onChange: () => setFiles([]) })}>
-              {isAdmin && <option value="">Company (office)</option>}
-              {projects.data?.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        {/* Raised on a project, it stays on that project. */}
+        {!prefill && (
+          <Field label="Project" error={errors.projectId?.message} className="col-span-2">
+            {(p) => (
+              <Select {...p} {...r("projectId", { onChange: () => setFiles([]) })}>
+                {canOffice && <option value="">Company (office)</option>}
+                {projects.data?.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
         <Field label="Pay to" error={errors.partyId?.message} hint="Leave empty for site cash">
           {(p) => (
             <SearchSelect
@@ -183,13 +186,13 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
 }
 
 /** One request: details, approval, and for finance editors "Mark as paid" once approved. */
-export function PaymentRequestDrawer({ requestId, onClose }: { requestId: string | null; onClose: () => void }) {
+export function PaymentRequestDrawer({ requestId, projectId, onClose }: { requestId: string | null; /** Opened on this project instead of in company Finance. */ projectId?: string; onClose: () => void }) {
   const companyId = useCompanyId();
   const company = useCompany();
-  const canPay = usePermission("finance", "edit");
-  const canDeleteAny = usePermission("finance", "delete");
+  const canPay = usePermission("companyFinance", "edit");
+  const canDeleteAny = usePermission("companyFinance", "delete");
   const invalidate = useInvalidateFinance();
-  const q = usePaymentRequest(requestId);
+  const q = usePaymentRequest(requestId, projectId);
   const [paying, setPaying] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -201,7 +204,7 @@ export function PaymentRequestDrawer({ requestId, onClose }: { requestId: string
     if (!r) return;
     setDeleting(true);
     try {
-      await api(`/companies/${companyId}/finance/payment-requests/${r.id}`, { method: "DELETE" });
+      await api(`${paymentRequestsBase(companyId, projectId)}/${r.id}`, { method: "DELETE" });
       await invalidate();
       toast.success(mine ? "Request withdrawn" : "Request deleted");
       setConfirm(false);

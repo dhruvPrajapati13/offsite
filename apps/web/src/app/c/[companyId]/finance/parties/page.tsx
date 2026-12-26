@@ -68,7 +68,7 @@ const CARDS: { status: Exclude<PartyStatus, "settled">; icon: typeof ArrowUpRigh
 
 export default function FinancePartiesPage() {
   return (
-    <RequirePermission module="finance">
+    <RequirePermission module="companyFinance">
       <Parties />
     </RequirePermission>
   );
@@ -76,8 +76,8 @@ export default function FinancePartiesPage() {
 
 function Parties() {
   const companyId = useCompanyId();
-  const canCreate = usePermission("finance", "create");
-  const canEdit = usePermission("finance", "edit");
+  const canCreate = usePermission("companyFinance", "create");
+  const canEdit = usePermission("companyFinance", "edit");
   const q = useCompanyParties();
   /** A party type, or "role:<id>" for staff with that role. */
   const [type, setType] = useState("");
@@ -380,7 +380,7 @@ function actionsFor(type: PartyType): LedgerAction[] {
 
 function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: () => void; onEdit?: () => void }) {
   const companyId = useCompanyId();
-  const canCreate = usePermission("finance", "create");
+  const canCreate = usePermission("companyFinance", "create");
   const q = useCompanyLedger(party.id);
   const data = q.data;
   // Opens on the first tab with entries, like a passbook; the person icon shows everything together.

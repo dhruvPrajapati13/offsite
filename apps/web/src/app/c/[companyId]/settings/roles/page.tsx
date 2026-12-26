@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Lock, Plus } from "lucide-react";
-import { ACTIONS, MODULES, MODULE_LABELS, type ActionKey, type ModuleKey, type PermissionMatrix } from "@offsite/shared";
+import { ACTIONS, MODULES, MODULE_HINTS, MODULE_LABELS, moduleActions, normalisePermissions, type ActionKey, type ModuleKey, type PermissionMatrix } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -36,7 +36,7 @@ export default function RolesPage() {
 
   if (roles.isLoading || !selected) return <Spinner />;
   const locked = selected.isAdmin || !canEdit;
-  const dirty = JSON.stringify(normalise(draft)) !== JSON.stringify(normalise(selected.permissions));
+  const dirty = JSON.stringify(normalisePermissions(draft)) !== JSON.stringify(normalisePermissions(selected.permissions));
 
   const toggle = (m: ModuleKey, a: ActionKey, on: boolean) => {
     const current = draft;
@@ -44,13 +44,19 @@ export default function RolesPage() {
     if (on) list.add(a);
     else list.delete(a);
     const next: PermissionMatrix = { ...current, [m]: ACTIONS.filter((x) => list.has(x)) };
-    setEdits({ roleId: selected.id, base: selected.permissions, perms: next });
+    if (!on) {
+      // Company Finance needs its View tick and the same tick on project finance, so taking either away takes it too.
+      const without = m === "companyFinance" || m === "finance";
+      if (without && a === "view") next.companyFinance = [];
+      else if (m === "finance") next.companyFinance = next.companyFinance?.filter((x) => x !== a);
+    }
+    setEdits({ roleId: selected.id, base: selected.permissions, perms: normalisePermissions(next) });
   };
 
   async function save() {
     setSaving(true);
     try {
-      await api(`/companies/${companyId}/roles/${selected!.id}`, { method: "PATCH", version: selected!.version, body: { name: selected!.name, permissions: normalise(draft) } });
+      await api(`/companies/${companyId}/roles/${selected!.id}`, { method: "PATCH", version: selected!.version, body: { name: selected!.name, permissions: normalisePermissions(draft) } });
       await qc.invalidateQueries({ queryKey: ["roles", companyId] });
       await reloadMe();
       toast.success(`${selected!.name} permissions saved`);
@@ -129,11 +135,15 @@ export default function RolesPage() {
               </tr>
             </thead>
             <tbody>
-              {MODULES.filter((m) => m !== "dashboard" || selected.isAdmin).map((m) => (
+              {MODULES.map((m) => (
                 <tr key={m} className="border-b border-line last:border-0">
-                  <td className="px-5 py-3 font-medium">{MODULE_LABELS[m]}</td>
+                  <td className="min-w-48 px-5 py-3 font-medium">
+                    {MODULE_LABELS[m]}
+                    {MODULE_HINTS[m] && <span className="mt-0.5 block text-xs font-normal text-muted">{MODULE_HINTS[m]}</span>}
+                  </td>
                   {ACTIONS.map((a) => {
                     const on = selected.isAdmin || !!draft[m]?.includes(a);
+                    if (!moduleActions(m).includes(a)) return <td key={a} />;
                     return (
                       <td key={a} className="px-3 py-3 text-center">
                         {locked ? (
@@ -157,7 +167,7 @@ export default function RolesPage() {
         </div>
         {!selected.isAdmin && (
           <p className="border-t border-line px-5 py-3 text-xs text-muted">
-            Only Admins can open Dashboard, Approvals and Finance. Project finance permissions control project transactions and related reports.
+            Tick View to show a section in the person’s menu. Finance (whole company) shows balances for every project, and also ticks the same boxes for Project finance. Only Admins can open Workflow controls and the Activity log.
           </p>
         )}
         {selected.isAdmin && (
@@ -196,15 +206,6 @@ export default function RolesPage() {
       />
     </div>
   );
-}
-
-function normalise(m: PermissionMatrix): PermissionMatrix {
-  const out: PermissionMatrix = {};
-  for (const mod of MODULES) {
-    const list = ACTIONS.filter((a) => m?.[mod]?.includes(a));
-    if (list.length) out[mod] = list;
-  }
-  return out;
 }
 
 function NewRoleDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {

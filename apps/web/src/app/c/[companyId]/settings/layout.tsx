@@ -21,7 +21,7 @@ const SECTIONS: { slug: string; label: string; icon: typeof Users; adminOnly?: b
 function RelatedSettings({ companyId }: { companyId: string }) {
   const canSchedule = usePermission("teamSchedule");
   const canPay = usePermission("payroll");
-  const canFinance = useCompany()?.role.isAdmin;
+  const canFinance = usePermission("companyFinance");
   const links = [
     { visible: canSchedule, href: "team-schedule/setup", label: "Shifts, leave & holidays" },
     { visible: canPay, href: "payroll/setup", label: "Salary templates" },

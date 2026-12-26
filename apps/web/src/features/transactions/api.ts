@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SYSTEM_TRANSACTION_TYPES, WRITE_OFF_TYPES, type BillPaymentStatus, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
+import { SYSTEM_TRANSACTION_TYPES, WRITE_OFF_TYPES, type BillPaymentStatus, type ModuleKey, type PartyType, type StaffPaymentType, type TransactionKind, type TransactionType, type WriteOffKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
 import { useCompanyId } from "@/lib/company";
@@ -17,6 +17,8 @@ export type TxScope = { projectId: string } | { company: true };
 export function txBase(companyId: string, scope: TxScope) {
   return "projectId" in scope ? `/companies/${companyId}/projects/${scope.projectId}/transactions` : `/companies/${companyId}/finance/transactions`;
 }
+/** Company Finance has its own permission; entries inside a project use project finance. */
+export const moneyModule = (scope: TxScope): ModuleKey => ("projectId" in scope ? "finance" : "companyFinance");
 const scopeKey = (scope: TxScope) => ("projectId" in scope ? scope.projectId : "company");
 
 export interface TransactionItem {

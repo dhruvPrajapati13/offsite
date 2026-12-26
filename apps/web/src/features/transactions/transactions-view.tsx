@@ -26,6 +26,7 @@ import {
   type TransactionDetail,
   type TransactionFilters,
   type TransactionRow,
+  moneyModule,
   type TxScope,
 } from "./api";
 import { AddTransactionMenu, type MaterialEntryKind } from "./add-menu";
@@ -47,8 +48,8 @@ const EMPTY: TransactionFilters = { type: "", from: "", to: "", projectId: "", s
 export function TransactionsView({ scope }: { scope: TxScope }) {
   const companyId = useCompanyId();
   const company = !("projectId" in scope);
-  const canView = usePermission("finance", "view");
-  const canCreate = usePermission("finance", "create");
+  const canView = usePermission(moneyModule(scope), "view");
+  const canCreate = usePermission(moneyModule(scope), "create");
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY);
   const [newType, setNewType] = useState<TransactionType | null>(null);
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
@@ -56,8 +57,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string; type: "payment_in" | "payment_out" }) | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
-  const canDeleteTx = useCanDeleteTransaction();
-  const canDelete = usePermission("finance", "delete");
+  const canDeleteTx = useCanDeleteTransaction(scope);
+  const canDelete = usePermission(moneyModule(scope), "delete");
   const [toDelete, setToDelete] = useState<TransactionRow | null>(null);
   const projectId = "projectId" in scope ? scope.projectId : null;
   const [material, setMaterial] = useState<MaterialEntryKind | "unbilled" | null>(null);

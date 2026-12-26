@@ -22,7 +22,7 @@ import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Card, EmptyState, ErrorState, PageHeader, ProgressBar, Spinner } from "@/components/ui/misc";
-import { RequireAdmin } from "@/components/common/guard";
+import { RequirePermission } from "@/components/common/guard";
 import { ChartCard, ColumnChart, LineChart, SegmentedBar, SERIES } from "@/components/charts/charts";
 import { useMasters } from "@/features/settings/api";
 import { useProjects } from "@/features/projects/api";
@@ -30,9 +30,9 @@ import { presetRange, RANGE_PRESETS, shortDay, useCompanyDashboard, type RangePr
 
 export default function DashboardPage() {
   return (
-    <RequireAdmin>
+    <RequirePermission module="dashboard">
       <Dashboard />
-    </RequireAdmin>
+    </RequirePermission>
   );
 }
 
@@ -133,6 +133,8 @@ function Dashboard() {
 function Kpis({ kpis: k, companyId }: { kpis: CompanyDashboard["kpis"]; companyId: string }) {
   const base = `/c/${companyId}`;
   const hasMoney = k.netCash !== null;
+  const canApprovals = usePermission("approvalInbox");
+  const canProjects = usePermission("project");
   const staff = k.staffPresentToday !== null ? `${k.staffPresentToday % 1 ? k.staffPresentToday.toFixed(1) : k.staffPresentToday} / ${k.staffTotal}` : null;
   return (
     <section aria-label="Today" className={cn("grid grid-cols-1 gap-4", hasMoney && "xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]")}>
@@ -171,8 +173,8 @@ function Kpis({ kpis: k, companyId }: { kpis: CompanyDashboard["kpis"]; companyI
         </Card>
       )}
       <div className={cn("grid gap-3 sm:grid-cols-2 sm:gap-4", !hasMoney && (staff || k.payrollDue) && "lg:grid-cols-3")}>
-        <Tile icon={<Stamp />} label="Pending approvals" href={`${base}/approvals`} value={String(k.pendingApprovals)} hint="Waiting for you" accent={k.pendingApprovals > 0} />
-        <Tile icon={<HardHat />} label="Active projects" href={`${base}/projects`} value={String(k.activeProjects)} hint="Ongoing" />
+        <Tile icon={<Stamp />} label="Pending approvals" href={canApprovals ? `${base}/approvals` : undefined} value={String(k.pendingApprovals)} hint="Waiting for you" accent={k.pendingApprovals > 0} />
+        <Tile icon={<HardHat />} label="Active projects" href={canProjects ? `${base}/projects` : undefined} value={String(k.activeProjects)} hint="Ongoing" />
         {staff ? (
           <Tile icon={<Users />} label="Staff present today" href={`${base}/team-schedule`} value={staff} hint="Includes half days" ratio={k.staffTotal ? k.staffPresentToday! / k.staffTotal : undefined} className={cn(hasMoney && "sm:col-span-2")} />
         ) : (
@@ -205,25 +207,25 @@ function Tile({ label, value, hint, href, icon, accent, ratio, className }: {
   label: string;
   value: string;
   hint: string;
-  href: string;
+  /** Left out when the role can't open the page. */
+  href?: string;
   icon: ReactNode;
   accent?: boolean;
   ratio?: number;
   className?: string;
 }) {
-  return (
-    <Link
-      href={href}
-      className={cn(
-        "group relative grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-2xl border border-line bg-white p-4 shadow-sm transition-colors hover:border-brand-400 sm:flex sm:flex-col sm:items-stretch sm:justify-center sm:gap-y-2 sm:px-5",
-        className,
-      )}
-    >
+  const box = cn(
+    "group relative grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-2xl border border-line bg-white p-4 shadow-sm transition-colors sm:flex sm:flex-col sm:items-stretch sm:justify-center sm:gap-y-2 sm:px-5",
+    href && "hover:border-brand-400",
+    className,
+  );
+  const content = (
+    <>
       <span className="flex items-center gap-2 pr-4 text-[13px] font-medium text-text-2">
         <span className={cn("[&_svg]:size-4", accent ? "text-amber-700" : "text-brand-600")} aria-hidden>{icon}</span>
         {label}
       </span>
-      <ArrowUpRight className="absolute top-4 right-4 hidden size-4 text-ink-400 group-hover:text-brand-700 sm:block" aria-hidden />
+      {href && <ArrowUpRight className="absolute top-4 right-4 hidden size-4 text-ink-400 group-hover:text-brand-700 sm:block" aria-hidden />}
       <span className="num col-start-2 row-span-2 row-start-1 text-2xl leading-none font-semibold tracking-tight sm:text-[28px]">{value}</span>
       {ratio !== undefined && (
         <span className="absolute top-1/2 right-12 hidden size-16 -translate-y-1/2 place-items-center rounded-full text-sm font-semibold text-brand-700 sm:grid"
@@ -232,8 +234,9 @@ function Tile({ label, value, hint, href, icon, accent, ratio, className }: {
         </span>
       )}
       <span className={cn("text-xs", accent ? "text-amber-800" : "text-muted")}>{hint}</span>
-    </Link>
+    </>
   );
+  return href ? <Link href={href} className={box}>{content}</Link> : <div className={box}>{content}</div>;
 }
 
 function Attention({ rows, showMoney, loading }: {
@@ -552,6 +555,11 @@ function timeAgo(iso: string) {
   return formatDate(iso);
 }
 
+function ActivityLine({ link, children }: { link: string | null; children: ReactNode }) {
+  const box = "group flex gap-3 px-5 py-3";
+  return link ? <Link href={link} className={cn(box, "hover:bg-surface/70")}>{children}</Link> : <div className={box}>{children}</div>;
+}
+
 function Activity({ items }: { items: ActivityItem[] }) {
   return (
     <Card>
@@ -567,7 +575,7 @@ function Activity({ items }: { items: ActivityItem[] }) {
         <ul>
           {items.map((i) => (
             <li key={i.id} className="border-b border-line last:border-0">
-              <Link href={i.link} className="group flex gap-3 px-5 py-3 hover:bg-surface/70">
+              <ActivityLine link={i.link}>
                 <span className="mt-0.5 rounded-md bg-surface p-1.5 text-muted">{ACTIVITY_ICONS[i.kind]}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{i.title}</span>
@@ -576,8 +584,8 @@ function Activity({ items }: { items: ActivityItem[] }) {
                   </span>
                 </span>
                 <span className="shrink-0 text-xs text-muted">{timeAgo(i.at)}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100" aria-hidden />
-              </Link>
+                {i.link && <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100" aria-hidden />}
+              </ActivityLine>
             </li>
           ))}
         </ul>

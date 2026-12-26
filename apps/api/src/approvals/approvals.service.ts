@@ -1,7 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
+import { canOpenLink, paymentRequestLink } from '../common/links.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { lockApprovalRequest } from '../common/locks.js';
 import { ownEntries } from '../common/own-transactions.js';
@@ -43,7 +44,8 @@ export interface SubmitParams {
 
 type ApprovalDocument = Pick<SubmitParams, 'docType' | 'projectId' | 'title'> & { link: string | null };
 
-function requiresAdmin(doc: Pick<ApprovalDocument, 'docType' | 'projectId'>) {
+/** Payment requests and office entries live in company Finance: an Admin, or someone who may approve there, decides them. */
+function inCompanyFinance(doc: Pick<ApprovalDocument, 'docType' | 'projectId'>) {
   return doc.docType === 'payment_request' || (doc.docType === 'transaction' && !doc.projectId);
 }
 
@@ -56,6 +58,7 @@ type RequestRow = Prisma.ApprovalRequestGetPayload<{ include: { actions: true } 
  * Who can act on a pending request:
  * - an approver of the current level (by role, or named);
  * - with "allow skip", an approver of a later level, which approves everything up to theirs;
+ * - for payment requests and office entries, anyone with company finance "approve";
  * - an Admin, whose approval completes the request.
  * The person who raised a request can't approve it unless they are an Admin.
  */
@@ -91,8 +94,7 @@ export class ApprovalsService {
     const rule = rules[0];
     if (!rule?.levels.length && !p.reason) return 'approved';
 
-    // Office transactions and payment requests can only be reviewed in company Finance.
-    const levels: LevelSnapshot[] = requiresAdmin(p) || !rule?.levels.length
+    const levels: LevelSnapshot[] = inCompanyFinance(p) || !rule?.levels.length
       ? [{ level: 1, roleId: null, memberId: null, label: 'Admin' }]
       : await this.snapshot(p.companyId, rule.levels, tx);
     await tx.approvalRequest.create({
@@ -126,7 +128,17 @@ export class ApprovalsService {
   async assertDocumentAccess(member: MemberContext, doc: RequestRow) {
     if (member.isAdmin) return;
     const denied = new ForbiddenException("Your role doesn't allow this action");
-    if (requiresAdmin(doc)) throw denied;
+    if (inCompanyFinance(doc)) {
+      // A project's payment requests also show on its Transactions page: all of them with project finance "view", else their own.
+      const onProject =
+        doc.docType === 'payment_request' &&
+        !!doc.projectId &&
+        hasPermission(member, 'project', 'view') &&
+        (hasPermission(member, 'finance', 'view') || (hasPermission(member, 'finance', 'create') && doc.requestedById === member.id));
+      if (!onProject && !hasPermission(member, 'companyFinance', 'view')) throw denied;
+      if (doc.projectId) await getAccessibleProject(this.prisma, member, doc.projectId);
+      return;
+    }
     if (doc.docType === 'payroll_run') {
       if (!hasPermission(member, 'payroll', 'view')) throw denied;
       return;
@@ -177,7 +189,7 @@ export class ApprovalsService {
       const levels = request.levels as unknown as LevelSnapshot[];
       const actLevel = this.actingLevel(request, levels, member);
       if (actLevel === null) throw new ForbiddenException("You're not an approver at this step");
-      const link = request.link;
+      const link = request.docType === 'payment_request' ? paymentRequestLink(request.companyId, request.projectId, request.docId) : request.link;
 
       if (decision === 'reject') {
         await tx.approvalAction.create({ data: { requestId, level: actLevel, action: 'reject', memberId: member.id, comment } });
@@ -192,7 +204,7 @@ export class ApprovalsService {
         return { status: 'rejected' as const };
       }
 
-      const final = member.isAdmin || actLevel >= levels.length;
+      const final = member.isAdmin || inCompanyFinance(request) || actLevel >= levels.length;
       await tx.approvalAction.create({ data: { requestId, level: actLevel, action: 'approve', memberId: member.id, comment } });
       if (final) {
         await tx.approvalRequest.update({ where: { id: requestId }, data: { status: 'approved', currentLevel: levels.length, decidedAt: new Date() } });
@@ -214,7 +226,25 @@ export class ApprovalsService {
 
   async pendingCount(member: MemberContext) {
     const rows = await this.prisma.approvalRequest.findMany({ where: { companyId: member.companyId, status: 'pending' }, include: { actions: true } });
-    return rows.filter((r) => this.actingLevel(r, r.levels as unknown as LevelSnapshot[], member) !== null).length;
+    return (await this.actionable(rows, member)).length;
+  }
+
+  /** The requests it is this member's turn on, whose document they may open. */
+  async actionable<T extends RequestRow>(rows: T[], member: MemberContext): Promise<T[]> {
+    const turn = rows.filter((r) => this.actingLevel(r, r.levels as unknown as LevelSnapshot[], member) !== null);
+    if (member.isAdmin) return turn;
+    const open = await Promise.all(
+      turn.map((r) =>
+        this.assertDocumentAccess(member, r).then(
+          () => true,
+          (err: unknown) => {
+            if (err instanceof HttpException) return false;
+            throw err;
+          },
+        ),
+      ),
+    );
+    return turn.filter((_, i) => open[i]);
   }
 
   /** Latest request per document, for status chips on lists. */
@@ -229,7 +259,7 @@ export class ApprovalsService {
         status: r.status,
         currentLevel: r.currentLevel,
         levels: levels.length,
-        waitingOn: r.status === 'pending' ? (requiresAdmin(r) ? 'Admin' : levels[r.currentLevel - 1]?.label ?? null) : null,
+        waitingOn: r.status === 'pending' ? (inCompanyFinance(r) ? 'Admin' : levels[r.currentLevel - 1]?.label ?? null) : null,
       });
     }
     return map;
@@ -258,7 +288,7 @@ export class ApprovalsService {
         else if (r.status === 'pending' && l.level < r.currentLevel) status = 'skipped';
         return {
           level: l.level,
-          label: status === 'current' && requiresAdmin(r) ? 'Admin' : l.label,
+          label: status === 'current' && inCompanyFinance(r) ? 'Admin' : l.label,
           status,
           actedBy: act ? name.get(act.memberId) ?? null : null,
           actedAt: act ? act.createdAt.toISOString() : null,
@@ -281,20 +311,21 @@ export class ApprovalsService {
         canAct: r.status === 'pending' && this.actingLevel(r, levels, member) !== null,
         steps,
         reason: r.reason,
-        link: r.link ?? '',
+        link: [r.link, r.docType === 'payment_request' ? paymentRequestLink(r.companyId, r.projectId, r.docId) : null].find((l) => l && canOpenLink(member, l)) ?? '',
       };
     });
   }
 
   /** The level the member would approve at, or null if they can't act. */
   actingLevel(
-    request: { status: string; currentLevel: number; requestedById: string; allowSkip: boolean },
+    request: Pick<RequestRow, 'status' | 'currentLevel' | 'requestedById' | 'allowSkip' | 'docType' | 'projectId'>,
     levels: LevelSnapshot[],
     member: MemberContext,
   ): number | null {
     if (request.status !== 'pending') return null;
     if (member.isAdmin) return request.currentLevel;
     if (request.requestedById === member.id) return null;
+    if (inCompanyFinance(request)) return hasPermission(member, 'companyFinance', 'approve') ? request.currentLevel : null;
     const matches = (l: LevelSnapshot) => (l.roleId && l.roleId === member.roleId) || (l.memberId && l.memberId === member.id);
     const current = levels[request.currentLevel - 1];
     if (current && matches(current)) return request.currentLevel;
@@ -328,14 +359,22 @@ export class ApprovalsService {
     tx: Tx,
   ) {
     if (!level) return;
-    const adminOnly = requiresAdmin(doc);
-    const ids = adminOnly || (!level.memberId && !level.roleId) ? await this.notifications.admins(companyId, tx)
-      : level.memberId ? [level.memberId] : await this.notifications.membersWithRole(companyId, level.roleId!, tx);
-    await this.notifications.notify(
-      companyId,
-      ids.filter((id) => id !== exclude),
-      { type: 'approval_needed', title: `Approval needed: ${doc.title}`, body: `Level ${level.level} · ${level.label}`, link: adminOnly ? `/c/${companyId}/approvals` : doc.link },
-      tx,
+    const finance = inCompanyFinance(doc);
+    const send = (ids: string[], link: string | null) =>
+      this.notifications.notify(
+        companyId,
+        ids.filter((id) => id !== exclude),
+        { type: 'approval_needed', title: `Approval needed: ${doc.title}`, body: `Level ${level.level} · ${level.label}`, link },
+        tx,
+      );
+    if (finance) {
+      await send(await this.notifications.admins(companyId, tx), `/c/${companyId}/approvals`);
+      await send(await this.notifications.financeApprovers(companyId, doc.projectId ?? null, tx), doc.link);
+      return;
+    }
+    await send(
+      level.memberId ? [level.memberId] : level.roleId ? await this.notifications.membersWithRole(companyId, level.roleId, tx) : await this.notifications.admins(companyId, tx),
+      doc.link,
     );
   }
 }

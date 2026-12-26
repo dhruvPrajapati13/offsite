@@ -33,8 +33,8 @@ interface Rule {
 }
 
 const DOC_HINTS: Record<ApprovalDocType, string> = {
-  transaction: "These levels apply to project entries. Only Admins review office entries.",
-  payment_request: "Only Admins can review payment requests.",
+  transaction: "These levels apply to project entries. Office entries go to Admins, and to roles with Approve ticked for Finance (whole company).",
+  payment_request: "Payment requests go to Admins, and to roles with Approve ticked for Finance (whole company).",
   leave_request: "Leave applied for by staff.",
   payroll_run: "A month's payroll before it can be paid.",
   material_request: "Materials requested by site teams. Without a rule, anyone with Project approve permission decides.",
@@ -249,7 +249,7 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
           </div>
         )}
 
-        {adminOnly ? <p className="text-sm">Only Admins can approve payment requests.</p> : <div>
+        {adminOnly ? <p className="text-sm">Admins approve payment requests, and roles with Approve ticked for Finance (whole company).</p> : <div>
           <p className="mb-2 text-[13px] font-medium">Approvers, in order</p>
           <ol className="space-y-2">
             {levels.map((l, i) => (

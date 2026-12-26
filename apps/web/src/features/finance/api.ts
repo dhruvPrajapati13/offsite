@@ -263,23 +263,27 @@ export function usePettyCashOptions(enabled: boolean) {
   });
 }
 
-export function usePaymentRequests(filters: { status?: string; projectId?: string }) {
+/** Company Finance lists every request; a project lists its own, for people who can't open company Finance too. */
+export const paymentRequestsBase = (companyId: string, projectId?: string) =>
+  projectId ? `/companies/${companyId}/projects/${projectId}/payment-requests` : `${base(companyId)}/payment-requests`;
+
+export function usePaymentRequests(filters: { status?: string; projectId?: string }, projectId?: string) {
   const companyId = useCompanyId();
   const q = new URLSearchParams();
   if (filters.status) q.set("status", filters.status);
   if (filters.projectId) q.set("projectId", filters.projectId);
   return usePaged({
-    queryKey: ["finance", companyId, "payment-requests", filters],
-    path: `${base(companyId)}/payment-requests?${q}`,
+    queryKey: ["finance", companyId, "payment-requests", projectId ?? "company", filters],
+    path: `${paymentRequestsBase(companyId, projectId)}?${q}`,
     rows: (page: { items: PaymentRequestRow[]; totals: { pending: number; toPay: number; paid: number }; ownOnly: boolean }) => page.items,
   });
 }
 
-export function usePaymentRequest(id: string | null) {
+export function usePaymentRequest(id: string | null, projectId?: string) {
   const companyId = useCompanyId();
   return useQuery({
-    queryKey: ["finance", companyId, "payment-requests", "detail", id],
-    queryFn: () => api<PaymentRequestDetail>(`${base(companyId)}/payment-requests/${id}`),
+    queryKey: ["finance", companyId, "payment-requests", "detail", projectId ?? "company", id],
+    queryFn: () => api<PaymentRequestDetail>(`${paymentRequestsBase(companyId, projectId)}/${id}`),
     enabled: !!id,
     retry: false,
   });
