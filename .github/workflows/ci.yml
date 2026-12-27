@@ -37,8 +37,20 @@ jobs:
       - run: pnpm lint
       - run: pnpm --filter api run test
       - run: pnpm build
-      - name: Load the API with CommonJS-to-ESM require disabled as on Vercel
-        run: node --no-experimental-require-module --input-type=module -e "import './apps/api/dist/app.module.js'"
+      - name: Check API startup under Vercel runtime constraints
+        working-directory: apps/api
+        env:
+          VERCEL: '1'
+          VERCEL_ENV: production
+          UPLOAD_DIR: /dev/null/uploads
+        run: |
+          node --no-experimental-require-module --input-type=module <<'JS'
+          import { NestFactory } from '@nestjs/core';
+          import { AppModule, ObserveInstrument } from './dist/app.module.js';
+          const app = await NestFactory.create(AppModule, { instrument: ObserveInstrument, logger: ['error'] });
+          await app.init();
+          await app.close();
+          JS
       - run: pnpm audit --prod --audit-level high
 
   api:

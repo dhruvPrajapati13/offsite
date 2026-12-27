@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { LocalDisk, S3Disk, StorageDisk, StorageFileNotFoundError } from '@nestjs/storage';
 import type { Readable } from 'node:stream';
 import { config } from '../config.js';
@@ -16,7 +16,15 @@ export function createDisk(driver: string = config.storage.driver): StorageDisk 
 /** Where uploaded files live. Files are private: people reach them through signed links to this API. */
 @Injectable()
 export class StorageService {
-  private readonly disk = createDisk();
+  private backend?: StorageDisk;
+
+  // LocalDisk creates directories in its constructor. File storage must not block API startup.
+  private get disk(): StorageDisk {
+    if (config.storage.driver === 'local' && process.env.VERCEL === '1' && process.env.VERCEL_ENV !== 'development') {
+      throw new ServiceUnavailableException('File storage is not configured for this deployment.');
+    }
+    return (this.backend ??= createDisk());
+  }
 
   async put(key: string, data: Buffer, contentType?: string) {
     await this.disk.put(key, data, { contentLength: data.length, ...(contentType ? { contentType } : {}) });

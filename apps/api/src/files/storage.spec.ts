@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { InMemoryDisk } from '@nestjs/storage';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { config } from '../config.js';
 import { copyUploads } from './copy-uploads.js';
 import { createDisk, StorageService } from './storage.service.js';
@@ -13,6 +13,23 @@ const text = async (s: AsyncIterable<unknown>) => {
 };
 
 describe('storage', () => {
+  it('starts on Vercel without a writable upload directory and refuses nonpersistent uploads', async () => {
+    vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    const { uploadDir, storage } = config;
+    const driver = storage.driver;
+    try {
+      storage.driver = 'local';
+      config.uploadDir = import.meta.filename;
+      const service = new StorageService();
+      await expect(service.put('a.txt', Buffer.from('test'))).rejects.toMatchObject({ status: 503 });
+    } finally {
+      storage.driver = driver;
+      config.uploadDir = uploadDir;
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('works against an S3-compatible bucket', async () => {
     // As much of S3 as uploads use: put, get, head and delete by path.
     const objects = new Map<string, { data: Buffer; type?: string }>();
