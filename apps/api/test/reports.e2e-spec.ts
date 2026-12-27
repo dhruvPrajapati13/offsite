@@ -1,22 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { addDaysIso, daysInRange, monthRange, weekday } from '@offsite/shared';
+import { todayIso } from '../src/common/today.js';
 import { auth, createTestApp, login, registerCompany, uniqueEmail, type Session } from './helpers.js';
-
-const isoToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-const shift = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-const prevMonth = () => {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
 
 describe('Reports (e2e)', () => {
   let app: INestApplication;
@@ -26,8 +12,8 @@ describe('Reports (e2e)', () => {
   let projectA: string;
   let projectB: string;
   const people: Record<string, { token: string; memberId: string }> = {};
-  const today = isoToday();
-  const range = `from=${shift(today, -90)}&to=${today}`;
+  const today = todayIso();
+  const range = `from=${addDaysIso(today, -90)}&to=${today}`;
 
   const as = (token: string) => ({
     get: (url: string) => request(http).get(url).set(auth(token)),
@@ -57,11 +43,11 @@ describe('Reports (e2e)', () => {
     const vendor = (await o.post(`${c}/parties`).send({ type: 'vendor', name: 'Cement Vendor' }).expect(201)).body.id;
     const codes = Object.fromEntries((await o.get(`${c}/masters/cost-codes`).expect(200)).body.map((x: { code: string; id: string }) => [x.code, x.id]));
     const tx = (projectId: string, body: object) => o.post(`${c}/projects/${projectId}/transactions`).send(body).expect(201);
-    await tx(projectA, { type: 'sales_invoice', date: shift(today, -40), partyId: client, reference: 'INV-1', gstRate: 18, items: [{ description: 'RA bill 1', quantity: 1, rate: 100000 }] });
-    await tx(projectA, { type: 'purchase', date: shift(today, -70), partyId: vendor, costCodeId: codes['CC-01'], reference: 'B-9', gstRate: 12, items: [{ description: 'Cement', quantity: 100, rate: 500 }] });
+    await tx(projectA, { type: 'sales_invoice', date: addDaysIso(today, -40), partyId: client, reference: 'INV-1', gstRate: 18, items: [{ description: 'RA bill 1', quantity: 1, rate: 100000 }] });
+    await tx(projectA, { type: 'purchase', date: addDaysIso(today, -70), partyId: vendor, costCodeId: codes['CC-01'], reference: 'B-9', gstRate: 12, items: [{ description: 'Cement', quantity: 100, rate: 500 }] });
     await tx(projectB, { type: 'expense', date: today, amount: 2000, costCodeId: codes['CC-07'], notes: 'Tea' });
-    await tx(projectA, { type: 'payment_out', date: shift(today, -10), partyId: vendor, amount: 20000 });
-    await tx(projectA, { type: 'payment_in', date: shift(today, -5), partyId: client, amount: 18000 });
+    await tx(projectA, { type: 'payment_out', date: addDaysIso(today, -10), partyId: vendor, amount: 20000 });
+    await tx(projectA, { type: 'payment_in', date: addDaysIso(today, -5), partyId: client, amount: 18000 });
   });
 
   afterAll(async () => {
@@ -145,8 +131,10 @@ describe('Reports (e2e)', () => {
     const ownerRow = reg.rows.find((r: { name: string }) => r.name === 'Owner Person');
     expect(ownerRow[`d${today.slice(8)}`]).toBe('P');
     expect(ownerRow).toMatchObject({ present: 1, ot: 2 });
-    // Sundays are the default weekly off.
-    expect(ownerRow.week_off).toBeGreaterThanOrEqual(4);
+    // An explicit attendance entry overrides the default Sunday off.
+    const { from, to } = monthRange(today.slice(0, 7));
+    const daysOff = daysInRange(from, to).filter((day) => weekday(day) === 0 && day !== today);
+    expect(ownerRow.week_off).toBe(daysOff.length);
     expect(reg.rows.find((r: { name: string }) => r.name === 'hr')).toMatchObject({ half_day: 1 });
   });
 
@@ -154,7 +142,7 @@ describe('Reports (e2e)', () => {
     const empty = (await as(people.hr.token).get(`${c}/reports/salary-register`).expect(200)).body;
     expect(empty.rows).toHaveLength(0);
     await as(owner.token).patch(`${c}/payroll/staff/${owner.memberId}`).send({ wageType: 'monthly', monthlySalary: 30000 }).expect(200);
-    await as(owner.token).post(`${c}/payroll/runs`).send({ month: prevMonth() }).expect(201);
+    await as(owner.token).post(`${c}/payroll/runs`).send({ month: addDaysIso(monthRange(today.slice(0, 7)).from, -1).slice(0, 7) }).expect(201);
     const reg = (await as(people.hr.token).get(`${c}/reports/salary-register`).expect(200)).body;
     expect(reg.rows).toEqual([expect.objectContaining({ name: 'Owner Person' })]);
     expect(reg.filterSummary).toContain('latest run');

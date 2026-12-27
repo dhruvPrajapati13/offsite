@@ -8,6 +8,18 @@ import { testDatabaseUrl } from './db-url.js';
 
 const MIGRATIONS = join(import.meta.dirname, '..', 'prisma', 'migrations');
 
+// The reset truncates every public table. Different users or schema parameters don't isolate databases.
+const host = (name: string) => ['127.0.0.1', '::1', 'localhost'].includes(name) ? 'localhost' : name;
+
+export function assertSeparateDatabase(testUrl: string, appUrl: string | undefined) {
+  if (!appUrl) return;
+  const test = new pg.Client({ connectionString: testUrl });
+  const app = new pg.Client({ connectionString: appUrl });
+  if (host(test.host) === host(app.host) && test.port === app.port && test.database === app.database) {
+    throw new Error('Refusing to reset DATABASE_URL. Set DATABASE_URL_TEST to a separate disposable database.');
+  }
+}
+
 /** True when the database has exactly the migrations in the folder, unchanged: Prisma's CLI (slow to start) can be skipped. */
 async function upToDate(client: pg.Client) {
   const table = await client.query(`SELECT to_regclass('public._prisma_migrations') AS t`);
@@ -26,6 +38,7 @@ async function upToDate(client: pg.Client) {
 /** Creates/migrates the test database and empties it before the e2e run. */
 export default async function setup() {
   const url = testDatabaseUrl();
+  assertSeparateDatabase(url, process.env.DATABASE_URL);
   // Create the database if it doesn't exist yet (separate databases per E2E_DB_SUFFIX).
   const admin = new URL(url);
   const dbName = admin.pathname.slice(1);

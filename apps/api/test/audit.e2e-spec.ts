@@ -85,7 +85,7 @@ describe('Hosting safety (e2e)', () => {
     it('lets one of two saves at the same moment through', async () => {
       const t = await w.made(`${w.p}/transactions`, expense(500));
       const both = await Promise.all([501, 502].map((n) => w.admin.patch(`${w.p}/transactions/${t.id}`, expense(n)).set('If-Match', String(t.version))));
-      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(both.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
     });
   });
 
@@ -166,7 +166,7 @@ describe('Hosting safety (e2e)', () => {
       await post('/auth/reset-password', { token: first, newPassword: 'Chosen-Pass-1' }).expect(400); // replaced by the second
       const token = tokenIn(person.email);
       const both = await Promise.all(['Chosen-Pass-1', 'Chosen-Pass-2'].map((newPassword) => post('/auth/reset-password', { token, newPassword })));
-      expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+      expect(both.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 400]);
       await request(w.http).get('/auth/me').set(auth(person.token)).expect(401);
       await post('/auth/login', { email: person.email, password: person.password }).expect(401);
     });

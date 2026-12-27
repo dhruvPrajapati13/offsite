@@ -5,6 +5,15 @@ const shot = async (page: import("@playwright/test").Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
 };
 
+test("the API serves health checks with Helmet headers through the web proxy", async ({ request }) => {
+  const response = await request.get("/api/health");
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toEqual({ status: "ok" });
+  expect(response.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(response.headers()["x-frame-options"]).toBe("SAMEORIGIN");
+  expect(response.headers()["x-powered-by"]).toBeUndefined();
+});
+
 test("sign up, create a project, upload a file, add a limited member who sees only that project", async ({ page, browser }) => {
   const stamp = Date.now();
   const ownerEmail = `owner.${stamp}@smoke.test`;

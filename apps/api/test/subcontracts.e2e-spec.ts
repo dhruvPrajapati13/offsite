@@ -66,7 +66,7 @@ describe('Subcontracts (e2e)', () => {
   it('bills the same work once when two bills are saved together', async () => {
     const s = await running(60);
     const results = await Promise.all([1, 2, 3].map((i) => w.admin.post(`${s.url}/bills`, s.bill(40, { reference: `X/${i}` }))));
-    expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400, 400]);
   });
 
   it('keeps measured and billed work when the order or a measurement changes', async () => {

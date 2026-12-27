@@ -1,12 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { addDaysIso, weekday } from '@offsite/shared';
+import { todayIso } from '../src/common/today.js';
 import { auth, createTestApp, login, registerCompany, uniqueEmail, type Session } from './helpers.js';
-
-const localToday = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 describe('Team Schedule (e2e)', () => {
   let app: INestApplication;
@@ -14,7 +10,7 @@ describe('Team Schedule (e2e)', () => {
   let owner: Session;
   let c: string;
   let projectId: string;
-  const today = localToday();
+  const today = todayIso();
   const people: Record<string, { token: string; memberId: string }> = {};
 
   // A past Sunday (week-off) and the Friday before it (made a holiday).
@@ -127,7 +123,7 @@ describe('Team Schedule (e2e)', () => {
     expect(again.body).toMatchObject({ done: 0, skipped: ['Person site_engineer'] });
 
     const cleared = await as(people.project_manager.token).put(`${c}/team/attendance`).send({ date: today, entries: [{ memberId: people.accountant.memberId, status: null }] }).expect(200);
-    expect(cleared.body.rows.find((r: { member: { id: string } }) => r.member.id === people.accountant.memberId).status).toBeNull();
+    expect(cleared.body.rows.find((r: { member: { id: string } }) => r.member.id === people.accountant.memberId).status).toBe(weekday(today) === 0 ? 'week_off' : null);
   });
 
   it('keeps leave types and balances, with no self-service leave or punch routes', async () => {

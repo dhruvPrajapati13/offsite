@@ -62,7 +62,7 @@ describe('Purchase orders (e2e)', () => {
     const requestLineId = await requested(m, 50);
     await w.admin.post(pos, order(m, 51, {}, { requestLineId })).expect(400);
     const results = await Promise.all([1, 2, 3].map(() => w.admin.post(pos, order(m, 30, {}, { requestLineId }))));
-    expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400, 400]);
     await w.made(pos, order(m, 20, {}, { requestLineId }));
     await w.admin.post(pos, order(m, 1, {}, { requestLineId })).expect(400);
     // Cancelling gives the quantity back, and the item still shows as ordered on the other order.

@@ -51,7 +51,7 @@ describe('Planning (e2e)', () => {
       w.admin.patch(`${s.p}/tasks/${a}`, s.body('Task A', 0, 1, { dependencies: [{ taskId: b }] })),
       w.admin.patch(`${s.p}/tasks/${b}`, s.body('Task B', 0, 1, { dependencies: [{ taskId: a }] })),
     ]);
-    expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(res.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 400]);
   });
 
   it('nests five levels, deletes a whole branch, and rolls progress up', async () => {

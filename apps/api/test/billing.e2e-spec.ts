@@ -67,7 +67,7 @@ describe('Client billing (e2e)', () => {
   it('lets only one of two bills for the same work through when sent together', async () => {
     const b = await agreed(100);
     const results = await Promise.all([1, 2, 3].map(() => w.admin.post(`${b.url}/invoices`, b.ra(60))));
-    expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400, 400]);
     expect((await b.read()).items[0].billedQty).toBe(60);
   });
 

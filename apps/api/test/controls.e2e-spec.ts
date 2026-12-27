@@ -137,7 +137,7 @@ describe('Workflow controls and corrections (e2e)', () => {
         w.admin.post(`${tx}/write-off`, { billId: b.id, kind: 'discount', date: day(), amount: 100 }),
         w.admin.post(tx, { type: 'payment_out', date: day(), partyId: w.vendorId, accountId: w.accountId, amount: 100, settlements: [{ billId: b.id, amount: 100 }] }),
       ]);
-      expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400]);
     });
   });
 });
