@@ -44,8 +44,14 @@ export const resetPasswordSchema = z.object({
 
 /** `token` is from the link in the invitation mail. */
 export const invitationSchema = z.object({ token: z.string().min(20).max(200) });
-/** A new password, or the one they already have when the address has an account. */
+/** The password from the mail, or their own when the address has an account. */
 export const acceptInvitationSchema = invitationSchema.extend({ password: z.string().min(1, 'Enter your password').max(128) });
+
+/** The last step of signing in with Google for the first time: a company to make, or the password of the account to connect. */
+export const finishGoogleSchema = z.object({
+  companyName: trimmed(150).min(2, 'Enter your company name').optional(),
+  password: z.string().min(1, 'Enter your password').max(128).optional(),
+});
 
 export const createCompanySchema = z.object({ name: trimmed(150).min(2) });
 

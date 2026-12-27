@@ -35,6 +35,14 @@ export const config = {
     smtpUrl: process.env.SMTP_URL,
     from: process.env.MAIL_FROM ?? 'Offsite <no-reply@offsite.local>',
   },
+  /** Sign in with Google. Off until both are set. */
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    /** Only changed by tests, which stand in for Google. */
+    authUrl: process.env.GOOGLE_AUTH_URL ?? 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token',
+  },
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   maxUploadBytes: 25 * 1024 * 1024,
   isProd: process.env.NODE_ENV === 'production',

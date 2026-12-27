@@ -18,7 +18,10 @@ model User {
   name               String
   email              String   @unique
   phone              String?
-  passwordHash       String
+  /// Empty for someone who only signs in with Google.
+  passwordHash       String?
+  /// Google's permanent id for them. Their email can change, this never does.
+  googleSub          String?  @unique
   mustChangePassword Boolean  @default(false)
   /// Raised when the password changes: access tokens carrying an older number stop working.
   sessionVersion     Int      @default(0)
@@ -206,18 +209,20 @@ model CompanyMember {
 /// Someone asked by mail to join a company, with the access they will get. They become a member, and this is deleted,
 /// when they accept.
 model Invitation {
-  id          String   @id @default(uuid()) @db.Uuid
-  companyId   String   @db.Uuid
-  email       String
-  name        String
-  phone       String?
-  roleId      String   @db.Uuid
-  allProjects Boolean  @default(false)
-  projectIds  String[] @db.Uuid
-  tokenHash   String   @unique
-  expiresAt   DateTime
-  invitedById String   @db.Uuid
-  createdAt   DateTime @default(now())
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  email        String
+  name         String
+  phone        String?
+  roleId       String   @db.Uuid
+  allProjects  Boolean  @default(false)
+  projectIds   String[] @db.Uuid
+  /// The password mailed with it. Empty when the person already had an account.
+  passwordHash String?
+  tokenHash    String   @unique
+  expiresAt    DateTime
+  invitedById  String   @db.Uuid
+  createdAt    DateTime @default(now())
 
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   role      Role    @relation(fields: [roleId], references: [id])

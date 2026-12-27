@@ -31,8 +31,26 @@ export interface InvitationView {
   invitedBy: string;
   name: string;
   email: string;
-  /** They already use Offsite: they join with the password they have. */
+  /** They already use Offsite: they join with their own password, not one from the mail. */
   hasAccount: boolean;
+  /** They have an account but only sign in with Google: they need to set a password first. */
+  needsPassword: boolean;
+}
+
+/** What the sign-in pages can offer. */
+export interface AuthOptions {
+  email: boolean;
+  google: boolean;
+}
+
+/** Someone Google has just identified who isn't signed in yet. */
+export interface GooglePending {
+  name: string;
+  email: string;
+  /** company: new here, so they name their company · password: connects the account with this email. */
+  step: 'company' | 'password';
+  /** Companies that have invited this address. */
+  invitedTo: string[];
 }
 
 /** Someone invited who hasn't joined yet. */

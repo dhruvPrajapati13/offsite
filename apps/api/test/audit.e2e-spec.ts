@@ -203,7 +203,7 @@ describe('Hosting safety (e2e)', () => {
     });
 
     it('gives a temporary password instead when mail is off, never for an Admin by a non-Admin', async () => {
-      await request(w.http).get('/auth/options').expect(200, { email: false });
+      await request(w.http).get('/auth/options').expect(200, { email: false, google: false });
       await post('/auth/forgot-password', { email: w.owner.email }).expect(400);
       const person = await w.invite(w.roles.project_manager);
       const res = await w.admin.post(`${w.c}/members/${person.memberId}/reset-password`).expect(200);

@@ -8,6 +8,8 @@ import { AuthGuard } from './common/guards.js';
 import { UnitOfWorkInterceptor } from './common/unit-of-work.interceptor.js';
 import { AppExceptionFilter, createValidationPipe } from './common/http.js';
 import { AuthController } from './auth/auth.controller.js';
+import { GoogleController } from './auth/google.controller.js';
+import { GoogleService } from './auth/google.service.js';
 import { AuthService } from './auth/auth.service.js';
 import { LoginLimiter } from './auth/login-limiter.service.js';
 import { CompaniesController } from './companies/companies.controller.js';
@@ -67,6 +69,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   controllers: [
     HealthController,
     AuthController,
+    GoogleController,
     CompaniesController,
     MastersController,
     RolesController,
@@ -85,6 +88,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   providers: [
     AuthService,
     LoginLimiter,
+    GoogleService,
     InvitationsService,
     TasksService,
     TodosService,

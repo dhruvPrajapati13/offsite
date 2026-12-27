@@ -233,7 +233,7 @@ function PendingInvites({ invitations, canEdit, onChanged }: { invitations: Pend
               <p className="truncate text-sm font-medium">{i.name}</p>
               <p className="truncate text-xs text-muted">{i.email}</p>
               <p className="mt-0.5 text-xs text-muted">
-                {accessLabel(i)} · {i.expired ? `Link expired ${formatDate(i.expiresAt)}` : `Link works until ${formatDate(i.expiresAt)}`}
+                {accessLabel(i)} · {i.expired ? `Expired ${formatDate(i.expiresAt)}` : `Works until ${formatDate(i.expiresAt)}`}
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
@@ -244,7 +244,7 @@ function PendingInvites({ invitations, canEdit, onChanged }: { invitations: Pend
               <RowMenu
                 label={`Actions for ${i.name}`}
                 items={[
-                  { label: "Send again", onClick: () => void change(i, "POST", `Sent a new link to ${i.email}. The old one no longer works.`) },
+                  { label: "Send again", onClick: () => void change(i, "POST", `Sent again to ${i.email}. The earlier mail no longer works.`) },
                   { label: "Cancel invite", danger: true, onClick: () => setToCancel(i) },
                 ]}
               />
@@ -261,7 +261,7 @@ function PendingInvites({ invitations, canEdit, onChanged }: { invitations: Pend
         cancelLabel="Keep invite"
         message={
           <>
-            The link sent to <strong className="text-text">{toCancel?.email}</strong> will stop working. You can invite them again later.
+            The sign-in details sent to <strong className="text-text">{toCancel?.email}</strong> will stop working. You can invite them again later.
           </>
         }
         onConfirm={() => change(toCancel!, "DELETE", `Invite to ${toCancel!.name} cancelled`)}
@@ -350,7 +350,7 @@ function MemberDrawer({
       open={!!target}
       onClose={onClose}
       title={isNew ? "Add member" : "Edit member"}
-      description={isNew ? (byMail ? "They'll get a mail with a link, and join when they accept it." : "They'll get a temporary password to sign in.") : (target as MemberRow | null)?.email}
+      description={isNew ? (byMail ? "They'll get a mail with their login ID and password, and join when they sign in." : "They'll get a temporary password to sign in.") : (target as MemberRow | null)?.email}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>

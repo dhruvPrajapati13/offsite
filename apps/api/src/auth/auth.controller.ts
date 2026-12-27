@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { minutes, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import {
@@ -11,6 +11,7 @@ import {
   resendSignupSchema,
   resetPasswordSchema,
   verifySignupSchema,
+  type AuthOptions,
 } from '@offsite/shared';
 import type { z } from 'zod';
 import { AuthService, type Session } from './auth.service.js';
@@ -18,9 +19,8 @@ import { AllowTemporaryPassword, CurrentUser, Public, type AppRequest, type Auth
 import { OwnTransactions } from '../common/unit-of-work.interceptor.js';
 import { MailService } from '../mail/mail.service.js';
 import { InvitationsService } from '../members/invitations.service.js';
-import { config } from '../config.js';
-
-export const REFRESH_COOKIE = 'offsite_rt';
+import { googleEnabled } from './google.service.js';
+import { REFRESH_COOKIE, startSession } from './session-cookie.js';
 
 @Controller('auth')
 @OwnTransactions()
@@ -31,19 +31,8 @@ export class AuthController {
     private readonly invitations: InvitationsService,
   ) {}
 
-  private setRefreshCookie(res: Response, token: string, expires: Date) {
-    res.cookie(REFRESH_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: config.isProd,
-      path: '/',
-      expires,
-    });
-  }
-
   private respond(res: Response, session: Session) {
-    this.setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
-    return { accessToken: session.accessToken, ...session.me };
+    return startSession(res, session);
   }
 
   @Public()
@@ -106,14 +95,17 @@ export class AuthController {
     @Body({ schema: loginSchema }) body: z.output<typeof loginSchema>,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.respond(res, await this.auth.login(body.email, body.password));
+    const who = await this.auth.identify(body.email, body.password);
+    if (!who) throw new UnauthorizedException('Email or password is incorrect');
+    // The password from an invitation mail: signing in with it joins the company.
+    return this.respond(res, who.user ? await this.auth.issueSession(who.user.id) : await this.invitations.join(who.invitationId));
   }
 
-  /** What the sign-in page can offer. */
+  /** What the sign-in pages can offer. */
   @Public()
   @Get('options')
-  options() {
-    return { email: this.mail.enabled };
+  options(): AuthOptions {
+    return { email: this.mail.enabled, google: googleEnabled() };
   }
 
   @Public()

@@ -117,7 +117,9 @@ describe('Sign-up codes and invitations (e2e)', () => {
       await vi.waitFor(() => expect(mailsTo(email).length).toBeGreaterThanOrEqual(nth));
       return mailsTo(email).at(-1)!.links.find((l) => l.includes('/join#'))!.split('#')[1];
     };
-    const accept = (token: string, password = PASSWORD) => post('/auth/invitation/accept', { token, password });
+    const passwordIn = (email: string) => /Password: <strong[^>]*>([^<]+)</.exec(mailsTo(email).at(-1)!.html!)?.[1];
+    /** With the password from their latest mail, unless given. */
+    const accept = (token: string, password: string) => post('/auth/invitation/accept', { token, password });
 
     it('keeps someone pending until they accept, then gives them the role and projects', async () => {
       const email = uniqueEmail('new');
@@ -130,16 +132,24 @@ describe('Sign-up codes and invitations (e2e)', () => {
       const token = await tokenTo(email);
       expect(await w.prisma.invitation.count({ where: { tokenHash: token } })).toBe(0);
       const view = await post('/auth/invitation', { token }).expect(200);
-      expect(view.body).toEqual({ companyName: 'Invite Builders', roleName: 'Supervisor', invitedBy: 'Owner Person', name: 'Invited Person', email, hasAccount: false });
-      expect((await accept(token, 'short').expect(400)).body.errors[0].path).toBe('password');
+      expect(view.body).toEqual({ companyName: 'Invite Builders', roleName: 'Supervisor', invitedBy: 'Owner Person', name: 'Invited Person', email, hasAccount: false, needsPassword: false });
+      const mailed = passwordIn(email)!;
+      expect(mailsTo(email).at(-1)!.html).toContain(`>${email}</strong>`);
+      expect(JSON.stringify(await w.prisma.invitation.findMany({ where: { email } }))).not.toContain(mailed);
+      expect(JSON.stringify([await w.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }), await w.prisma.mailQueue.findMany()])).not.toContain(mailed);
+      expect((await accept(token, 'not-the-one').expect(400)).body.errors[0].path).toBe('password');
 
-      const joined = await accept(token).expect(200);
-      expect(joined.body).toMatchObject({ companyId: w.owner.companyId, mustChangePassword: false, user: { email } });
+      const first = await accept(token, mailed).expect(200);
+      expect(first.body).toMatchObject({ companyId: w.owner.companyId, mustChangePassword: true, user: { email } });
+      await w.as(first.body.accessToken).get(w.p).expect(403); // their own password first
+      const joined = await w.as(first.body.accessToken).post('/auth/change-password', { currentPassword: mailed, newPassword: PASSWORD }).expect(200);
+      expect(joined.body).toMatchObject({ mustChangePassword: false, user: { email } });
       await w.as(joined.body.accessToken).get(w.p).expect(200);
       await w.as(joined.body.accessToken).get(`${w.c}/finance/overview`).expect(403);
       expect((await members()).find((m) => m.email === email)).toMatchObject({ role: { id: w.roles.site_engineer }, projectIds: [w.projectId], phone: '9000012345' });
       expect((await pending()).some((i) => i.email === email)).toBe(false);
-      await accept(token).expect(400);
+      await accept(token, mailed).expect(400);
+      await post('/auth/login', { email, password: mailed }).expect(401);
       await post('/auth/login', { email, password: PASSWORD }).expect(200);
       expect((await invite(email).expect(409)).body.message).toContain('already a member');
     });
@@ -151,24 +161,73 @@ describe('Sign-up codes and invitations (e2e)', () => {
       config.mail.transport = 'file';
       await invite(email).expect(201);
       const token = await tokenTo(email);
-      expect((await post('/auth/invitation', { token }).expect(200)).body.hasAccount).toBe(true);
+      expect(passwordIn(email)).toBeUndefined();
+      expect((await post('/auth/invitation', { token }).expect(200)).body).toMatchObject({ hasAccount: true, needsPassword: false });
       // The account exists, but it is not in the company until its password is given with the link.
       const session = await post('/auth/login', { email, password: 'Their-Own-Pass-1' }).expect(200);
       await w.as(session.body.accessToken).get(w.p).expect(404);
-      expect((await accept(token).expect(400)).body.errors[0].path).toBe('password');
+      expect((await accept(token, 'not-theirs').expect(400)).body.errors[0].path).toBe('password');
       const joined = await accept(token, 'Their-Own-Pass-1').expect(200);
       expect(joined.body.companies.map((c: { name: string }) => c.name)).toEqual(['Their Builders', 'Invite Builders']);
       expect(joined.body.user.name).toBe('Has Account');
+    });
+
+    it('lets them sign in with the mailed password on the sign-in page, limiting guesses', async () => {
+      const email = uniqueEmail('direct');
+      await invite(email).expect(201);
+      await tokenTo(email);
+      const mailed = passwordIn(email)!;
+      const joined = await post('/auth/login', { email: email.toUpperCase(), password: mailed }).expect(200);
+      expect(joined.body).toMatchObject({ mustChangePassword: true, companies: [{ id: w.owner.companyId, role: { key: 'site_engineer' } }] });
+      expect(joined.headers['set-cookie']).toBeDefined();
+      expect((await pending()).some((i) => i.email === email)).toBe(false);
+
+      const guessed = uniqueEmail('guessed');
+      await invite(guessed).expect(201);
+      await tokenTo(guessed);
+      for (let i = 0; i < 10; i++) await post('/auth/login', { email: guessed, password: 'wrong-guess' }).expect(401);
+      await post('/auth/login', { email: guessed, password: passwordIn(guessed) }).expect(429);
+      expect(await w.prisma.user.count({ where: { email: guessed } })).toBe(0);
+    });
+
+    it('invites someone to two companies: the first password makes the account, the second uses it', async () => {
+      const email = uniqueEmail('both');
+      const company = (await w.as(other).get('/auth/me').expect(200)).body.companies[0].id as string;
+      const role = await w.prisma.role.findFirstOrThrow({ where: { companyId: company, key: 'accountant' } });
+      await invite(email).expect(201);
+      const first = passwordIn((await tokenTo(email), email))!;
+      await w.as(other).post(`/companies/${company}/members`, { name: 'Same Person', email, roleId: role.id }).expect(201);
+      const token = await tokenTo(email, 2);
+      const second = passwordIn(email)!;
+      await accept(token, first).expect(400);
+      const joined = await post('/auth/login', { email, password: first }).expect(200);
+      expect(joined.body.companies).toHaveLength(1);
+      await post('/auth/login', { email, password: second }).expect(401);
+      const hash = (await w.prisma.user.findUniqueOrThrow({ where: { email } })).passwordHash;
+      await w.as(other).post(`/companies/${company}/members/invitations/${(await w.prisma.invitation.findFirstOrThrow({ where: { email } })).id}/resend`).expect(204);
+      const again = await tokenTo(email, 3);
+      expect(passwordIn(email)).toBeUndefined();
+      expect((await accept(again, first).expect(200)).body.companies).toHaveLength(2);
+      expect((await w.prisma.user.findUniqueOrThrow({ where: { email } })).passwordHash).toBe(hash);
+    });
+
+    it('asks for a new mail when an invite has no password', async () => {
+      const email = uniqueEmail('oldstyle');
+      await invite(email).expect(201);
+      const token = await tokenTo(email);
+      await w.prisma.invitation.updateMany({ where: { email }, data: { passwordHash: null } });
+      expect((await post('/auth/invitation', { token }).expect(400)).body).toMatchObject({ code: 'INVITE_ENDED', message: expect.stringContaining('send it again') as string });
+      await accept(token, 'anything').expect(400);
     });
 
     it('lets a link be used once, even twice at the same time', async () => {
       const email = uniqueEmail('twice');
       await invite(email).expect(201);
       const token = await tokenTo(email);
-      const both = await Promise.all([accept(token), accept(token, 'Chosen-Pass-2')]);
+      const both = await Promise.all([accept(token, passwordIn(email)!), post('/auth/login', { email, password: passwordIn(email) })]);
       const statuses = both.map((r) => r.status);
       expect(statuses.filter((s) => s === 200)).toHaveLength(1);
-      expect(statuses.every((s) => s === 200 || s === 400)).toBe(true);
+      expect(statuses.every((s) => [200, 400, 401].includes(s))).toBe(true);
       expect((await members()).filter((m) => m.email === email)).toHaveLength(1);
     });
 
@@ -176,19 +235,26 @@ describe('Sign-up codes and invitations (e2e)', () => {
       const email = uniqueEmail('stopped');
       await invite(email).expect(201);
       const first = await tokenTo(email);
+      const firstPassword = passwordIn(email)!;
       expect((await invite(email).expect(409)).body.errors[0].path).toBe('email');
       const id = await idOf(email);
       await w.admin.post(`${w.c}/members/invitations/${id}/resend`).expect(204);
       const second = await tokenTo(email, 2);
-      await accept(first).expect(400);
+      await accept(first, firstPassword).expect(400);
+      await accept(second, firstPassword).expect(400);
+      await post('/auth/login', { email, password: firstPassword }).expect(401);
+      const secondPassword = passwordIn(email)!;
       await w.prisma.invitation.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-      expect((await accept(second).expect(400)).body).toMatchObject({ code: 'INVITE_ENDED', message: expect.stringContaining('expired') as string });
+      expect((await accept(second, secondPassword).expect(400)).body).toMatchObject({ code: 'INVITE_ENDED', message: expect.stringContaining('expired') as string });
+      expect((await post('/auth/login', { email, password: secondPassword }).expect(400)).body.message).toContain('expired');
       expect((await pending()).find((i) => i.email === email)?.expired).toBe(true);
       await w.admin.post(`${w.c}/members/invitations/${id}/resend`).expect(204);
       const third = await tokenTo(email, 3);
+      const thirdPassword = passwordIn(email)!;
       await post('/auth/invitation', { token: third }).expect(200);
       await w.admin.del(`${w.c}/members/invitations/${id}`).expect(204);
-      await accept(third).expect(400);
+      await accept(third, thirdPassword).expect(400);
+      await post('/auth/login', { email, password: thirdPassword }).expect(401);
       expect(await w.prisma.user.count({ where: { email } })).toBe(0);
       await w.admin.del(`${w.c}/members/invitations/${id}`).expect(404);
     });
@@ -217,9 +283,9 @@ describe('Sign-up codes and invitations (e2e)', () => {
         await w.admin.post(`${w.c}/members/invitations/${await idOf(email)}/resend`).expect(204); // it already holds its seat
         const token = await tokenTo(email, 2);
         await seats((await members()).length);
-        expect((await accept(token).expect(400)).body.message).toContain('no free seat');
+        expect((await accept(token, passwordIn(email)!).expect(400)).body.message).toContain('no free seat');
         await seats(used + 1);
-        await accept(token).expect(200); // the refused try left the link usable
+        await accept(token, passwordIn(email)!).expect(200); // the refused try left the link usable
       } finally {
         await seats(before);
       }
@@ -257,7 +323,7 @@ describe('Sign-up codes and invitations (e2e)', () => {
       const email = uniqueEmail('logged');
       await invite(email).expect(201);
       const id = await idOf(email);
-      await accept(await tokenTo(email)).expect(200);
+      await accept(await tokenTo(email), passwordIn(email)!).expect(200);
       const log = (await w.admin.get(`${w.c}/audit/record/${id}`).expect(200)).body as { action: string; title: string }[];
       expect(log).toEqual([expect.objectContaining({ action: 'invite', entity: 'invitation', title: 'Invited Person' })]);
       const recent = (await w.admin.get(`${w.c}/audit?entity=member`).expect(200)).body as { action: string; title: string; by: string }[];

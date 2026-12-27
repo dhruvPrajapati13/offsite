@@ -105,6 +105,24 @@ To try the mails without an account, set `MAIL_TRANSPORT="file"`. Each mail is w
 </details>
 
 <details>
+<summary><strong>Continue with Google (for administrators)</strong></summary>
+
+The button appears on the sign-in and sign-up pages once the API has a Google client. It is free:
+
+1. Open the [Google Cloud console](https://console.cloud.google.com), create a project, then open **Google Auth Platform** and set it up with the **External** audience.
+2. Under **Clients**, create a client of type **Web application**. Add `http://localhost:3000/api/auth/google/callback` to **Authorized redirect URIs**. For a hosted app, add the same path on its `WEB_ORIGIN`.
+3. Put the client's ID and secret in `apps/api/.env`, then restart the API:
+
+```bash
+GOOGLE_CLIENT_ID="..."
+GOOGLE_CLIENT_SECRET="..."
+```
+
+If Google shows `redirect_uri_mismatch`, the address in step 2 differs from `WEB_ORIGIN`. Before going live, switch the app to **In production** under **Audience**.
+
+</details>
+
+<details>
 <summary><strong>Troubleshooting startup and sign-in</strong></summary>
 
 - **Sign-in shows “Something went wrong”.** Check [API health](http://localhost:4000/health). A healthy API returns `{"status":"ok"}`. If it fails, check the API terminal, PostgreSQL connection and migrations. If it passes, check the web app's `API_URL` and confirm you seeded the same database the API uses.
@@ -190,7 +208,8 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 <summary><strong>Sessions, permissions and company boundaries</strong></summary>
 
 - The browser keeps the access token in memory. A rotating refresh token lives in an HTTP-only cookie and the server stores its hash. Reuse of a revoked refresh token ends the user's sessions.
-- With mail set up (`MAIL_TRANSPORT`), a new company is created only after the 6-digit code mailed to its owner is entered. New members are invited by mail and join when they open the link and give a password: a new one, or their own if they already have an account. People who forget their password get a link that works once.
+- With mail set up (`MAIL_TRANSPORT`), a new company is created only after the 6-digit code mailed to its owner is entered. New members are mailed their login ID and a temporary password, which works for 7 days. They join when they first sign in with it and must then choose their own. Someone who already has an account is mailed no password and joins with their own. People who forget their password get a link that works once.
+- Administrators can sign in with Google when it is set up. A new owner then needs only a company name; an existing administrator gives their password once to connect Google. Other roles use email and password.
 - Without mail, sign-up doesn't check the address. New members join at once with a temporary password that the administrator sees once, and must change it on first sign-in.
 - Each write request runs in one database transaction, so a save, its postings and its audit entry are kept or undone together. An `Idempotency-Key` header makes a repeated save return the first result, and `If-Match` refuses an edit made on an old version (409).
 - For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.

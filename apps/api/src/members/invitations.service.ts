@@ -1,17 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
-import { newPasswordSchema, type InvitationView, type PendingInvitation } from '@offsite/shared';
-import { z } from 'zod';
+import { randomBytes, randomInt } from 'node:crypto';
+import type { InvitationView, PendingInvitation } from '@offsite/shared';
 import { AuthService, hashToken, INVITE_DAYS } from '../auth/auth.service.js';
 import { AuditService } from '../common/audit.service.js';
-import { parseOrThrow } from '../common/http.js';
 import type { MemberContext } from '../common/request-context.js';
 import { assertWithinOwnAccess } from '../common/role-access.js';
 import { linkPartiesToMember } from '../common/staff-link.js';
 import { config } from '../config.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { Prisma, User } from '../generated/prisma/client.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+const DETAILS = { company: { select: { name: true, seatLimit: true } }, role: { select: { name: true } }, invitedBy: { select: { name: true } } } as const;
 
 /** Where someone fits in a company, decided by whoever adds them. */
 export interface Access {
@@ -25,10 +25,17 @@ const newToken = () => {
   return { token, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) };
 };
 
+export function temporaryPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 10; i++) out += chars[randomInt(chars.length)];
+  return out;
+}
+
 /**
- * Invitations by mail. The person becomes a member only when they accept, with the link and a password: a new one, or
- * the one of the account they already have, so neither a forwarded link nor an account someone else made with their
- * address is enough.
+ * Invitations by mail. The mail has the person's sign-in email and a temporary password, and they become a member when
+ * they first sign in with it, from the link or the sign-in page. Someone who already has an account is mailed no
+ * password: they join with the link and their own, so an account someone else made with their address isn't enough.
  */
 @Injectable()
 export class InvitationsService {
@@ -71,20 +78,22 @@ export class InvitationsService {
       throw new ConflictException({ message, errors: [{ path: 'email', message }] });
     }
     const { token, ...link } = newToken();
-    const { id } = await this.prisma.invitation.create({ data: { companyId, name, email, phone, roleId, allProjects, projectIds, invitedById: userId, ...link } });
+    const { password, passwordHash } = await this.newPassword(email);
+    const { id } = await this.prisma.invitation.create({ data: { companyId, name, email, phone, roleId, allProjects, projectIds, invitedById: userId, passwordHash, ...link } });
     await this.audit.log({ companyId, userId, entity: 'invitation', entityId: id, action: 'invite', changes: { name, email, roleId } });
-    await this.send(id, token);
+    await this.send(id, token, password);
   }
 
-  /** A new link; the one mailed before stops working. */
+  /** A new link and password; the ones mailed before stop working. */
   async resend(member: MemberContext, id: string) {
     if (!this.mail.enabled) throw new BadRequestException('Email is not set up here. Cancel the invite and add them again to get a temporary password.');
     const row = await this.find(member, id);
     await this.assertSeat(member.companyId, id);
     const { token, ...link } = newToken();
-    await this.prisma.invitation.update({ where: { id }, data: link });
+    const { password, passwordHash } = await this.newPassword(row.email);
+    await this.prisma.invitation.update({ where: { id }, data: { ...link, passwordHash } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'invitation', entityId: id, action: 'resend', changes: { name: row.name, email: row.email } });
-    await this.send(id, token);
+    await this.send(id, token, password);
   }
 
   async cancel(member: MemberContext, id: string) {
@@ -96,13 +105,16 @@ export class InvitationsService {
   /** What the link is for, shown before accepting. */
   async view(token: string): Promise<InvitationView> {
     const i = await this.open(token);
+    const account = await this.prisma.user.findUnique({ where: { email: i.email }, select: { passwordHash: true } });
+    if (!account && !i.passwordHash) throw this.noPassword(i.invitedBy.name);
     return {
       companyName: i.company.name,
       roleName: i.role.name,
       invitedBy: i.invitedBy.name,
       name: i.name,
       email: i.email,
-      hasAccount: !!(await this.prisma.user.count({ where: { email: i.email } })),
+      hasAccount: !!account,
+      needsPassword: !!account && !account.passwordHash,
     };
   }
 
@@ -110,23 +122,33 @@ export class InvitationsService {
   async accept(token: string, password: string) {
     const i = await this.open(token);
     const hasAccount = !!(await this.prisma.user.count({ where: { email: i.email } }));
-    const existing = hasAccount ? await this.auth.withPassword(i.email, password) : null;
-    if (hasAccount && !existing) {
-      const message = 'That isn’t the password of your Offsite account';
+    if (!hasAccount && !i.passwordHash) throw this.noPassword(i.invitedBy.name);
+    const who = await this.auth.identify(i.email, password);
+    if (!who?.user && who?.invitationId !== i.id) {
+      const message = hasAccount ? 'That isn’t the password of your Offsite account' : 'That isn’t the password from the latest invite mail';
       throw new BadRequestException({ message, errors: [{ path: 'password', message }] });
     }
-    const passwordHash = existing ? '' : await this.auth.hashPassword(parseOrThrow(z.object({ password: newPasswordSchema }), { password }).password);
+    return { companyId: i.companyId, session: await this.finish(i, who.user) };
+  }
+
+  /** For someone who signed in with the password mailed with this invitation. */
+  async join(id: string) {
+    const row = await this.prisma.invitation.findUnique({ where: { id }, include: DETAILS });
+    return this.finish(this.assertOpen(row));
+  }
+
+  private async finish(i: Prisma.InvitationGetPayload<{ include: typeof DETAILS }>, existing?: User) {
     const { memberId, userId } = await this.prisma.$transaction(async (tx) => {
       // Two uses at once, or a cancel or resend meanwhile: only one gets to delete it.
       if (!(await tx.invitation.deleteMany({ where: { id: i.id, tokenHash: i.tokenHash } })).count) throw this.gone();
-      const user = existing ?? (await tx.user.create({ data: { name: i.name, email: i.email, phone: i.phone, passwordHash } }));
+      const user = existing ?? (await tx.user.create({ data: { name: i.name, email: i.email, phone: i.phone, passwordHash: i.passwordHash, mustChangePassword: true } }));
       if ((await tx.companyMember.count({ where: { companyId: i.companyId, status: 'active' } })) >= i.company.seatLimit) {
-        throw new BadRequestException(`${i.company.name} has no free seat. Ask ${i.invitedBy.name} to make room, then open this link again.`);
+        throw new BadRequestException(`${i.company.name} has no free seat. Ask ${i.invitedBy.name} to make room, then try again.`);
       }
       return { memberId: await this.addMember(tx, i.companyId, user, i, i.phone), userId: user.id };
     });
     await this.audit.log({ companyId: i.companyId, userId, entity: 'member', entityId: memberId, action: 'join', changes: { email: i.email, roleId: i.roleId } });
-    return { companyId: i.companyId, session: await this.auth.issueSession(userId) };
+    return this.auth.issueSession(userId);
   }
 
   /** Adds someone to the company, or brings them back, with this access. */
@@ -159,14 +181,26 @@ export class InvitationsService {
     );
   }
 
-  private async send(id: string, token: string) {
+  /** A password for the mail, unless the address already has an account: its password is never changed or mailed. */
+  private async newPassword(email: string) {
+    if (await this.prisma.user.count({ where: { email } })) return { password: null, passwordHash: null };
+    const password = temporaryPassword();
+    return { password, passwordHash: await this.auth.hashPassword(password) };
+  }
+
+  private async send(id: string, token: string, password: string | null) {
     const i = await this.prisma.invitation.findUniqueOrThrow({ where: { id }, include: { company: true, role: true, invitedBy: true } });
     this.mail.sendAfterCommit({
       to: { name: i.name, address: i.email },
       subject: `Join ${i.company.name} on Offsite`,
-      lines: [`${i.invitedBy.name} invited you to join ${i.company.name} on Offsite as ${i.role.name}.`, `The link works once, for ${INVITE_DAYS} days. If you weren’t expecting this, ignore this mail.`],
+      lines: [
+        `${i.invitedBy.name} added you to ${i.company.name} on Offsite as ${i.role.name}.`,
+        password ? 'Sign in with these details. You’ll choose your own password next.' : `You already have an Offsite account. Join with your own password for ${i.email}.`,
+        `This works for ${INVITE_DAYS} days. If you weren’t expecting it, ignore this mail.`,
+      ],
+      ...(password ? { details: [{ label: 'Login ID', value: i.email }, { label: 'Password', value: password }] } : {}),
       // After the #, so the token stays out of server logs.
-      action: { url: `${config.webOrigin}/join#${token}`, label: 'Accept the invite' },
+      action: { url: `${config.webOrigin}/join#${token}`, label: password ? 'Sign in to Offsite' : `Join ${i.company.name}` },
     });
   }
 
@@ -178,13 +212,18 @@ export class InvitationsService {
   }
 
   private async open(token: string) {
-    const row = await this.prisma.invitation.findUnique({
-      where: { tokenHash: hashToken(token) },
-      include: { company: { select: { name: true, seatLimit: true } }, role: { select: { name: true } }, invitedBy: { select: { name: true } } },
-    });
+    return this.assertOpen(await this.prisma.invitation.findUnique({ where: { tokenHash: hashToken(token) }, include: DETAILS }));
+  }
+
+  private assertOpen<T extends { expiresAt: Date; invitedBy: { name: string } }>(row: T | null) {
     if (!row) throw this.gone();
     if (row.expiresAt < new Date()) throw new BadRequestException({ message: `This invite has expired. Ask ${row.invitedBy.name} to send it again.`, code: 'INVITE_ENDED' });
     return row;
+  }
+
+  /** Mailed to someone who had an account then, or before invitations came with a password. */
+  private noPassword(invitedBy: string) {
+    return new BadRequestException({ message: `This invite has no password. Ask ${invitedBy} to send it again.`, code: 'INVITE_ENDED' });
   }
 
   private gone() {

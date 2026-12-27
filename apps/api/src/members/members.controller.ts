@@ -12,7 +12,6 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { inviteMemberSchema, updateMemberSchema } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -22,16 +21,9 @@ import { assertWithinOwnAccess } from '../common/role-access.js';
 import { MailService } from '../mail/mail.service.js';
 import { AuthService, INVITE_DAYS } from '../auth/auth.service.js';
 import { linkPartiesToMember } from '../common/staff-link.js';
-import { InvitationsService } from './invitations.service.js';
+import { InvitationsService, temporaryPassword } from './invitations.service.js';
 
 const uuid = { schema: z.uuid() };
-
-function temporaryPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < 10; i++) out += chars[randomInt(chars.length)];
-  return out;
-}
 
 @Controller('companies/:companyId/members')
 export class MembersController {
@@ -97,7 +89,7 @@ export class MembersController {
   }
 
   /**
-   * Adds someone to the company. They are mailed an invitation and join when they accept it. When mail isn't set up they
+   * Adds someone to the company. They are mailed sign-in details and join when they first use them. When mail isn't set up they
    * join at once, and a new person gets a temporary password, returned once so the admin can share it.
    */
   @Post()
@@ -173,8 +165,8 @@ export class MembersController {
     if (body.email && body.email !== user.email) identity.email = body.email;
     if (identity.name || identity.email) await this.assertIdentityEditable(member.companyId, target.userId, identity.email);
     await this.prisma.$transaction(async (tx) => {
-      if (identity.name || identity.email) await tx.user.update({ where: { id: target.userId }, data: identity });
-      // A link mailed to the old address must not set this account's password.
+      if (identity.name || identity.email) await tx.user.update({ where: { id: target.userId }, data: { ...identity, ...(identity.email ? { googleSub: null } : {}) } });
+      // The old address must not get in again, with Google (above) or with a link mailed to it.
       if (identity.email) await tx.passwordReset.deleteMany({ where: { userId: target.userId } });
       await tx.companyMember.update({
         where: { id: memberId },

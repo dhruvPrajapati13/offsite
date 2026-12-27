@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { handleFormError } from "@/lib/forms";
 import { ArrowRight, LockKeyhole, Mail, Building2, UserRound } from "lucide-react";
 import { AuthInput } from "../auth-input";
+import { GoogleButton } from "../google-button";
 import { VerifyEmail } from "./verify-email";
 
 export default function SignupPage() {
@@ -57,6 +58,7 @@ export default function SignupPage() {
           Create account {!isSubmitting && <ArrowRight className="size-[18px]" aria-hidden />}
         </Button>
       </form>
+      <GoogleButton />
       <p className="mt-6 text-center text-sm text-muted">
         Already have an account?{" "}
         <Link href="/login" className="font-semibold text-brand-700 hover:underline">
