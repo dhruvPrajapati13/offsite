@@ -1,5 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
-import { minutes, Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   acceptInvitationSchema,
@@ -48,8 +47,6 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   async register(
     @Body({ schema: registerSchema }) body: z.output<typeof registerSchema>,
     @Res({ passthrough: true }) res: Response,
@@ -61,8 +58,6 @@ export class AuthController {
   /** The code mailed at sign-up. */
   @Public()
   @Post('register/verify')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   @HttpCode(200)
   async verifySignup(@Body({ schema: verifySignupSchema }) body: z.output<typeof verifySignupSchema>, @Res({ passthrough: true }) res: Response) {
     return this.respond(res, await this.auth.verifySignup(body.id, body.code));
@@ -70,8 +65,6 @@ export class AuthController {
 
   @Public()
   @Post('register/resend')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   @HttpCode(204)
   async resendCode(@Body({ schema: resendSignupSchema }) body: z.output<typeof resendSignupSchema>) {
     await this.auth.resendCode(body.id);
@@ -80,8 +73,6 @@ export class AuthController {
   /** What an invitation link is for. A POST, so the token isn't in the address and its logs. */
   @Public()
   @Post('invitation')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 60, ttl: minutes(1) } })
   @HttpCode(200)
   invitation(@Body({ schema: invitationSchema }) body: z.output<typeof invitationSchema>) {
     return this.invitations.view(body.token);
@@ -89,8 +80,6 @@ export class AuthController {
 
   @Public()
   @Post('invitation/accept')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   @HttpCode(200)
   async acceptInvitation(@Body({ schema: acceptInvitationSchema }) body: z.output<typeof acceptInvitationSchema>, @Res({ passthrough: true }) res: Response) {
     const { companyId, session } = await this.invitations.accept(body.token, body.password);
@@ -99,8 +88,6 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 60, ttl: minutes(1) } })
   @HttpCode(200)
   async login(
     @Body({ schema: loginSchema }) body: z.output<typeof loginSchema>,
@@ -118,8 +105,6 @@ export class AuthController {
 
   @Public()
   @Post('forgot-password')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   @HttpCode(204)
   async forgotPassword(@Body({ schema: forgotPasswordSchema }) body: z.output<typeof forgotPasswordSchema>) {
     await this.auth.forgotPassword(body.email);
@@ -127,8 +112,6 @@ export class AuthController {
 
   @Public()
   @Post('reset-password')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 20, ttl: minutes(1) } })
   @HttpCode(200)
   async resetPassword(@Body({ schema: resetPasswordSchema }) body: z.output<typeof resetPasswordSchema>, @Res({ passthrough: true }) res: Response) {
     return this.respond(res, await this.auth.resetPassword(body.token, body.newPassword));

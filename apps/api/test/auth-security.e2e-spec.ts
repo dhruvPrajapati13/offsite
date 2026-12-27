@@ -56,6 +56,16 @@ describe('Access and sign-in protection (e2e)', () => {
   describe('sign-in', () => {
     const signIn = (email: string, password: string) => request(w.http).post('/auth/login').send({ email, password });
 
+    it('limits requests by IP before validation and keeps separate budgets per action', async () => {
+      const send = (action: string) => request(w.http).post('/auth/' + action).send({});
+      for (let i = 0; i < 20; i++) await send('register/resend').expect(400);
+      const blocked = await send('register/resend').expect(429);
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+      expect(blocked.body.statusCode).toBe(429);
+      await send('register/verify').expect(400);
+      await send('login').expect(400);
+    });
+
     it('slows down repeated wrong passwords, even when the right one follows', async () => {
       const p = await w.invite(w.roles.hr);
       const codes: number[] = [];

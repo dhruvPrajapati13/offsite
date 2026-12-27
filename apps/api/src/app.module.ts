@@ -1,7 +1,7 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { minutes, ThrottlerModule } from '@nestjs/throttler';
+import { rateLimit } from 'express-rate-limit';
 import { createObserveModule } from '@nestjs/observe';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AuthGuard } from './common/guards.js';
@@ -50,8 +50,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'api',
     }),
     JwtModule.register({ global: true }),
-    // Per-IP limits, only on the routes that ask for them (sign-in and sign-up).
-    ThrottlerModule.forRoot({ throttlers: [{ limit: 60, ttl: minutes(1) }], errorMessage: 'Too many attempts. Wait a minute and try again.' }),
     PrismaModule,
     CoreModule,
     FinanceModule,
@@ -94,4 +92,26 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     { provide: APP_PIPE, useFactory: createValidationPipe },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    // Separate per-IP counters for each action. LoginLimiter also limits attempts per account.
+    const limits = {
+      login: 60,
+      invitation: 60,
+      'invitation/accept': 20,
+      register: 20,
+      'register/verify': 20,
+      'register/resend': 20,
+      'forgot-password': 20,
+      'reset-password': 20,
+    };
+    for (const [action, limit] of Object.entries(limits)) {
+      const limiter = rateLimit({
+        windowMs: 60_000,
+        limit,
+        message: { statusCode: 429, message: 'Too many attempts. Wait a minute and try again.' },
+      });
+      consumer.apply(limiter).forRoutes({ path: `auth/${action}`, method: RequestMethod.POST });
+    }
+  }
+}
