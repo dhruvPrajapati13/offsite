@@ -27,6 +27,7 @@ import { CurrentMember, Public, RequirePermission, type MemberContext } from '..
 import { getAccessibleProject } from '../common/project-access.js';
 import { FilesService, type UploadedFileLike } from './files.service.js';
 import { config } from '../config.js';
+import { DOWNLOAD_TYPE, INLINE_TYPES } from './file-type.js';
 
 const uuid = { schema: z.uuid() };
 const uploadLimits = { limits: { fileSize: config.maxUploadBytes, files: 1 } };
@@ -51,12 +52,14 @@ export class FilesController {
   ) {
     if (!this.files.verifySignature(fileId, exp, sig)) throw new ForbiddenException('This link has expired');
     const { row, stream } = await this.files.openForDownload(fileId);
+    // Anything else is only downloaded, as plain bytes, so an uploaded page or script can never run on our address.
+    const inline = INLINE_TYPES.has(row.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=3000');
     return new StreamableFile(stream, {
-      type: row.mimeType,
+      type: inline ? row.mimeType : DOWNLOAD_TYPE,
       length: row.sizeBytes,
-      disposition: `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(row.originalName)}`,
+      disposition: `${inline && !download ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.originalName)}`,
     });
   }
 

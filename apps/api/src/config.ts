@@ -15,6 +15,8 @@ export const config = {
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 30),
   /** Proxies in front of the API whose X-Forwarded-For can be believed (the web app's /api proxy is one). */
   trustProxy: Number(process.env.TRUST_PROXY ?? 1),
+  /** The list of endpoints at /docs. Off unless asked for, so a live site doesn't show it by accident. */
+  apiDocs: process.env.API_DOCS === 'true',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   /** "Today" is worked out here, wherever the server runs. */
   timeZone: process.env.TIME_ZONE ?? 'Asia/Kolkata',

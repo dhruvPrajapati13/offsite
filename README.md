@@ -63,6 +63,7 @@ Edit `apps/api/.env`. Set `DATABASE_URL` to your local development database and 
 | `JWT_ACCESS_TTL`, `REFRESH_TTL_DAYS` | Access tokens last `15m` and refresh tokens last `30` days by default |
 | `PORT` | API port, default `4000` |
 | `WEB_ORIGIN` | Web origin, default `http://localhost:3000` |
+| `API_DOCS` | `true` shows the endpoints at `/docs`. Off by default; leave it off when hosting |
 | `UPLOAD_DIR` | Local file storage, default `./uploads` relative to the API process |
 
 Hosting settings (S3 storage, SMTP mail, time zone, backups) are optional and explained in the [API environment template](apps/api/.env.example). If you change the API port, set `API_URL` for the **web** process to match, for example in `apps/web/.env.local`.
@@ -83,7 +84,7 @@ The seed script needs the compiled shared package and generated Prisma client. I
 
 | Web app | API health | OpenAPI |
 | --- | --- | --- |
-| [Sign in](http://localhost:3000/login) | [Check API and database](http://localhost:4000/health) | [Browse endpoints](http://localhost:4000/docs) |
+| [Sign in](http://localhost:3000/login) | [Check API and database](http://localhost:4000/health) | [Browse endpoints](http://localhost:4000/docs) (needs `API_DOCS="true"`) |
 
 <details>
 <summary><strong>Sending mail (sign-up codes, invitations, password links)</strong></summary>

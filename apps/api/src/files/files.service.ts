@@ -4,6 +4,7 @@ import { extname } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from './storage.service.js';
 import { config } from '../config.js';
+import { detectInlineType, INLINE_EXT, otherType } from './file-type.js';
 
 export interface UploadedFileLike {
   originalname: string;
@@ -54,12 +55,16 @@ export class FilesService {
     if (!file) throw new BadRequestException('Choose a file to upload');
     const ext = extname(file.originalname).toLowerCase();
     if (BLOCKED_EXT.has(ext)) throw new BadRequestException('This file type is not allowed');
-    if (params.imagesOnly && !/^image\/(png|jpe?g|webp|gif)$/.test(file.mimetype)) {
+    // The content decides, not the type the browser sent: anyone can send any type.
+    const detected = detectInlineType(file.buffer);
+    if (params.imagesOnly && !/^image\/(png|jpeg|webp|gif)$/.test(detected ?? '')) {
       throw new BadRequestException('Upload a PNG, JPG, WebP or GIF image');
     }
+    if (!detected && INLINE_EXT.has(ext)) throw new BadRequestException("This file isn't a valid image or PDF");
+    const mimeType = detected ?? otherType(file.mimetype);
     const id = randomUUID();
     const storageKey = `${params.companyId}/${id}${ext}`;
-    await this.storage.put(storageKey, file.buffer, file.mimetype || undefined);
+    await this.storage.put(storageKey, file.buffer, mimeType);
     const row = await this.prisma.fileObject.create({
       data: {
         id,
@@ -68,7 +73,7 @@ export class FilesService {
         folderId: params.folderId ?? null,
         originalName: file.originalname.slice(0, 255),
         storageKey,
-        mimeType: file.mimetype || 'application/octet-stream',
+        mimeType,
         sizeBytes: file.size,
         purpose: params.purpose,
         createdById: params.userId,

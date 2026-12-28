@@ -331,6 +331,8 @@ Each setting is explained in [`.env.example`](../apps/api/.env.example).
 | Data checks | `pnpm db:check` lists records that don't add up. It changes nothing. |
 | Mail | `MAIL_TRANSPORT=smtp`, checked with `mail:check`. Needed on a live site: without it, sign-up doesn't check addresses and new members get a temporary password. |
 | Sign-in attempts | Limited per account in the database, and per address |
+| Uploaded files | Images and PDFs are recognised by their content and open in the browser. Every other file is only downloaded, so an uploaded page or script can't run on the site's address. There is no virus scan. |
+| API docs | `/docs` is off unless `API_DOCS=true`. Leave it off on a live site. |
 
 ## Not covered
 
