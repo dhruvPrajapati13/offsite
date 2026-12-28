@@ -24,7 +24,7 @@ export class ApiError extends Error {
 }
 
 /** What signing in and every refresh answer with. */
-export type Session = AuthResponse & { mustChangePassword?: boolean };
+export type Session = AuthResponse & { mustChangePassword?: boolean; hasPassword?: boolean };
 
 let accessToken: string | null = null;
 let refreshing: Promise<Session | null> | null = null;

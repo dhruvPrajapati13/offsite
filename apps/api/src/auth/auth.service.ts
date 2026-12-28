@@ -15,7 +15,7 @@ export interface Session {
   accessToken: string;
   refreshToken: string;
   refreshExpiresAt: Date;
-  me: MeResponse & { mustChangePassword: boolean };
+  me: MeResponse & { mustChangePassword: boolean; hasPassword: boolean };
 }
 
 const RESET_HOURS = 2;
@@ -106,9 +106,9 @@ export class AuthService {
     }
   }
 
-  private async createOwner(input: { name: string; email: string; passwordHash: string; companyName: string }) {
+  async createOwner(input: { name: string; email: string; companyName: string; passwordHash: string | null; googleSub?: string }) {
     const user = await this.prisma.$transaction(async (tx) => {
-      const u = await tx.user.create({ data: { name: input.name, email: input.email, passwordHash: input.passwordHash } });
+      const u = await tx.user.create({ data: { name: input.name, email: input.email, passwordHash: input.passwordHash, googleSub: input.googleSub } });
       await createCompanyWithOwner(tx, { name: input.companyName, ownerUserId: u.id });
       await tx.pendingSignup.deleteMany({ where: { email: input.email } });
       return u;
@@ -116,23 +116,35 @@ export class AuthService {
     return this.issueSession(user.id);
   }
 
-  async login(email: string, password: string) {
-    const user = await this.withPassword(email, password);
-    if (!user) throw new UnauthorizedException('Email or password is incorrect');
-    return this.issueSession(user.id);
-  }
-
-  /** The account with this email and password, or null. Guesses are limited per email. */
-  async withPassword(email: string, password: string) {
+  /**
+   * Whose email and password these are: an account, or, when the address has none, an invitation mailed with that
+   * password (which may have expired). Null when neither. Guesses are limited per email.
+   */
+  async identify(email: string, password: string) {
     await this.limiter.attempt(email);
     const user = await this.prisma.user.findUnique({ where: { email } });
-    // Verify against a dummy hash when the user is missing so timing doesn't reveal which emails exist.
-    const ok = user
-      ? await argon2.verify(user.passwordHash, password)
-      : await argon2.verify(await this.dummyHash(), password).then(() => false);
-    if (!user || !ok) return null;
-    await this.limiter.succeeded(email);
-    return user;
+    const invitations = user ? [] : await this.prisma.invitation.findMany({ where: { email, passwordHash: { not: null } }, select: { id: true, passwordHash: true } });
+    // Verify against a dummy hash when there is nothing to check, so timing doesn't reveal which emails exist.
+    if (!user?.passwordHash && !invitations.length) {
+      await argon2.verify(await this.dummyHash(), password);
+      return null;
+    }
+    if (user) {
+      if (!(await argon2.verify(user.passwordHash!, password))) return null;
+      await this.limiter.succeeded(email);
+      return { user };
+    }
+    for (const { id, passwordHash } of invitations) {
+      if (!(await argon2.verify(passwordHash!, password))) continue;
+      await this.limiter.succeeded(email);
+      return { invitationId: id };
+    }
+    return null;
+  }
+
+  /** The account with this email and password, or null. */
+  async withPassword(email: string, password: string) {
+    return (await this.identify(email, password))?.user ?? null;
   }
 
   private dummy?: string;
@@ -172,6 +184,7 @@ export class AuthService {
     const key = `change:${userId}`;
     await this.limiter.attempt(key);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.passwordHash) throw new BadRequestException('You sign in with Google and have no password yet. Use “Forgot password?” to add one.');
     if (!(await argon2.verify(user.passwordHash, currentPassword))) {
       throw new BadRequestException({ message: 'Current password is incorrect', errors: [{ path: 'currentPassword', message: 'Current password is incorrect' }] });
     }
@@ -184,7 +197,7 @@ export class AuthService {
     return this.issueSession(userId);
   }
 
-  async me(userId: string): Promise<MeResponse & { mustChangePassword: boolean }> {
+  async me(userId: string): Promise<Session['me']> {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       include: {
@@ -198,6 +211,7 @@ export class AuthService {
     return {
       user: { id: user.id, name: user.name, email: user.email },
       mustChangePassword: user.mustChangePassword,
+      hasPassword: !!user.passwordHash,
       companies: user.memberships.map((m) => ({
         id: m.company.id,
         name: m.company.name,

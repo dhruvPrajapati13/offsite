@@ -8,6 +8,8 @@ import { AuthGuard } from './common/guards.js';
 import { UnitOfWorkInterceptor } from './common/unit-of-work.interceptor.js';
 import { AppExceptionFilter, createValidationPipe } from './common/http.js';
 import { AuthController } from './auth/auth.controller.js';
+import { GoogleController } from './auth/google.controller.js';
+import { GoogleService } from './auth/google.service.js';
 import { AuthService } from './auth/auth.service.js';
 import { LoginLimiter } from './auth/login-limiter.service.js';
 import { CompaniesController } from './companies/companies.controller.js';
@@ -65,6 +67,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   controllers: [
     HealthController,
     AuthController,
+    GoogleController,
     CompaniesController,
     MastersController,
     RolesController,
@@ -83,6 +86,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   providers: [
     AuthService,
     LoginLimiter,
+    GoogleService,
     InvitationsService,
     TasksService,
     TodosService,
@@ -95,7 +99,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     // Separate per-IP counters for each action. LoginLimiter also limits attempts per account.
-    const limits = {
+    const postLimits = {
+      'google/finish': 30,
       login: 60,
       invitation: 60,
       'invitation/accept': 20,
@@ -105,13 +110,15 @@ export class AppModule implements NestModule {
       'forgot-password': 20,
       'reset-password': 20,
     };
-    for (const [action, limit] of Object.entries(limits)) {
+    const applyLimit = (method: RequestMethod, action: string, limit: number) => {
       const limiter = rateLimit({
         windowMs: 60_000,
         limit,
         message: { statusCode: 429, message: 'Too many attempts. Wait a minute and try again.' },
       });
-      consumer.apply(limiter).forRoutes({ path: `auth/${action}`, method: RequestMethod.POST });
-    }
+      consumer.apply(limiter).forRoutes({ path: `auth/${action}`, method });
+    };
+    for (const [action, limit] of Object.entries(postLimits)) applyLimit(RequestMethod.POST, action, limit);
+    for (const action of ['google', 'google/callback', 'google/pending']) applyLimit(RequestMethod.GET, action, 30);
   }
 }

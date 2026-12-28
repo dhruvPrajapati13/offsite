@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { z } from "zod";
 import { changePasswordSchema } from "@offsite/shared";
-import { useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+import { useAuth, useAuthOptions } from "@/lib/auth";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
@@ -30,6 +32,7 @@ export default function AccountPage() {
     }
   });
 
+  if (me && !me.hasPassword) return <AddPassword email={me.user.email} />;
   return (
     <div className="max-w-lg">
       <PageHeader title="Change password" description={me?.user.email} />
@@ -53,6 +56,40 @@ export default function AccountPage() {
             Update password
           </Button>
         </form>
+      </Card>
+    </div>
+  );
+}
+
+/** Someone who only signs in with Google. A mailed link adds a password, so an unlocked phone isn't enough to set one. */
+function AddPassword({ email }: { email: string }) {
+  const options = useAuthOptions();
+  const [sending, setSending] = useState(false);
+
+  async function send() {
+    setSending(true);
+    try {
+      await api("/auth/forgot-password", { method: "POST", body: { email } });
+      toast.success(`Sent a link to ${email}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="max-w-lg">
+      <PageHeader title="Password" description={email} />
+      <Card className="space-y-4 p-6 text-sm">
+        <p>You sign in with Google, so you don&apos;t need a password. You can add one to sign in with your email too.</p>
+        {options.data?.email ? (
+          <Button onClick={send} loading={sending}>
+            Mail me a link
+          </Button>
+        ) : (
+          <p className="text-muted">Email isn&apos;t set up here. Another Admin can give you a temporary password from Settings, Team.</p>
+        )}
       </Card>
     </div>
   );

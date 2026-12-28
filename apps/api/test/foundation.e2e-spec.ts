@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import { auth, createTestApp, login, registerCompany, uniqueEmail, type Session } from './helpers.js';
 
 describe('Milestone 1 foundation (e2e)', () => {
@@ -241,13 +242,46 @@ describe('Milestone 1 foundation (e2e)', () => {
 
       const url = (up.body.url as string).replace(/^\/api/, '');
       const ok = await request(http).get(url).expect(200);
-      expect(ok.text).toBe('hello offsite');
+      expect((ok.body as Buffer).toString()).toBe('hello offsite');
       await request(http).get(url.replace(/sig=[^&]+/, 'sig=forged')).expect(403);
 
       await request(http).post(`${base}/files`).set(auth(owner.token))
         .attach('file', Buffer.from('x'), { filename: 'evil.exe', contentType: 'application/octet-stream' })
         .expect(400);
       await request(http).delete(`${base}/folders/${folder.body.id}`).set(auth(owner.token)).expect(400);
+    });
+
+    it('goes by what a file holds: images and PDFs open, everything else only downloads', async () => {
+      const p = await createProject(owner, 'File types').expect(201);
+      const upload = (data: string | Buffer, filename: string, contentType: string) =>
+        request(http).post(`/companies/${owner.companyId}/projects/${p.body.id}/files`).set(auth(owner.token)).attach('file', Buffer.from(data), { filename, contentType });
+      const open = (url: string) => request(http).get(url.replace(/^\/api/, '')).expect(200);
+      const page = '<!doctype html><script>alert(1)</script>';
+
+      for (const [data, name, type] of [[page, 'notes.txt', 'text/html'], ['alert(1)', 'code.txt', 'text/javascript'], [page, 'plan.txt', 'image/png']]) {
+        const up = await upload(data, name, type).expect(201);
+        expect(up.body.mimeType).toBe('application/octet-stream');
+        const res = await open(up.body.url);
+        expect(res.headers['content-type']).toBe('application/octet-stream');
+        expect(res.headers['content-disposition']).toMatch(/^attachment/);
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+      }
+      await upload(page, 'photo.png', 'image/png').expect(400);
+      await upload(page, 'bill.pdf', 'application/pdf').expect(400);
+
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const photo = await upload(png, 'photo.jpg', 'text/html').expect(201);
+      expect(photo.body.mimeType).toBe('image/png');
+      const shown = await open(photo.body.url);
+      expect(shown.headers['content-type']).toBe('image/png');
+      expect(shown.headers['content-disposition']).toMatch(/^inline/);
+      expect((await open(photo.body.downloadUrl)).headers['content-disposition']).toMatch(/^attachment/);
+
+      // Uploaded before files were checked.
+      await app.get(PrismaService).fileObject.update({ where: { id: photo.body.id }, data: { mimeType: 'text/html' } });
+      const old = await open(photo.body.url);
+      expect(old.headers['content-type']).toBe('application/octet-stream');
+      expect(old.headers['content-disposition']).toMatch(/^attachment/);
     });
   });
 });

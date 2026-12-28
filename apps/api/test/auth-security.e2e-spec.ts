@@ -64,6 +64,11 @@ describe('Access and sign-in protection (e2e)', () => {
       expect(blocked.body.statusCode).toBe(429);
       await send('register/verify').expect(400);
       await send('login').expect(400);
+
+      for (let i = 0; i < 30; i++) await request(w.http).get('/auth/google').expect(404);
+      await request(w.http).get('/auth/google').expect(429);
+      await request(w.http).get('/auth/google/callback').expect(404).expect('x-ratelimit-limit', '30');
+      await send('google/finish').expect('x-ratelimit-limit', '30');
     });
 
     it('slows down repeated wrong passwords, even when the right one follows', async () => {

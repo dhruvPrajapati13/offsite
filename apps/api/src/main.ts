@@ -25,13 +25,15 @@ async function bootstrap() {
   app.enableCors({ origin: config.webOrigin, credentials: true });
   app.enableShutdownHooks();
 
-  const docs = new DocumentBuilder()
-    .setTitle('Offsite API')
-    .setDescription('Construction management API')
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
-  SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, docs));
+  if (config.apiDocs) {
+    const docs = new DocumentBuilder()
+      .setTitle('Offsite API')
+      .setDescription('Construction management API')
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, docs));
+  }
 
   await app.listen(config.port);
 }

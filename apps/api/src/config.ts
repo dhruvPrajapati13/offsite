@@ -15,6 +15,8 @@ export const config = {
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 30),
   /** Proxies in front of the API whose X-Forwarded-For can be believed (the web app's /api proxy is one). */
   trustProxy: Number(process.env.TRUST_PROXY ?? 1),
+  /** The list of endpoints at /docs. Off unless asked for, so a live site doesn't show it by accident. */
+  apiDocs: process.env.API_DOCS === 'true',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   /** "Today" is worked out here, wherever the server runs. */
   timeZone: process.env.TIME_ZONE ?? 'Asia/Kolkata',
@@ -34,6 +36,14 @@ export const config = {
     directory: process.env.MAIL_DIRECTORY ?? './var/mail',
     smtpUrl: process.env.SMTP_URL,
     from: process.env.MAIL_FROM ?? 'Offsite <no-reply@offsite.local>',
+  },
+  /** Sign in with Google. Off until both are set. */
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    /** Only changed by tests, which stand in for Google. */
+    authUrl: process.env.GOOGLE_AUTH_URL ?? 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: process.env.GOOGLE_TOKEN_URL ?? 'https://oauth2.googleapis.com/token',
   },
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   maxUploadBytes: 25 * 1024 * 1024,

@@ -25,6 +25,8 @@ export interface Mail {
   lines: string[];
   /** Shown large, to be typed in. */
   code?: string;
+  /** Shown in a box, like sign-in details. */
+  details?: { label: string; value: string }[];
   /** Path in the web app (or a full URL) and the text of its button. */
   action?: { url: string; label: string };
 }
@@ -149,6 +151,13 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
             <p style="margin:0 0 12px">Hi ${mail.to.name},</p>
             ${mail.lines.map((l) => html`<p style="margin:0 0 12px;line-height:1.5">${l}</p>`)}
             ${mail.code ? html`<p style="margin:20px 0;font-size:32px;font-weight:bold;letter-spacing:8px">${mail.code}</p>` : ''}
+            ${
+              mail.details
+                ? html`<div style="margin:20px 0;padding:14px 16px;background:#f6f7f9;border:1px solid #e4e7ec;border-radius:8px">
+                    ${mail.details.map((d) => html`<p style="margin:4px 0;line-height:1.5">${d.label}: <strong style="font-family:Consolas,monospace;font-size:16px">${d.value}</strong></p>`)}
+                  </div>`
+                : ''
+            }
             ${url ? html`<p style="margin:20px 0"><a href="${url}" style="background:#1d4ed8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;display:inline-block">${mail.action!.label}</a></p>` : ''}
           </div>
         </body></html>`,
