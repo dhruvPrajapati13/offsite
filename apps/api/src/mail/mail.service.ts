@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { FileMailTransport, html, LogMailTransport, Mailer, SmtpTransport, type MailTransport } from '@nestjs/mail';
 import { config } from '../config.js';
+import { keepAlive } from '../common/keep-alive.js';
 import { afterCommit } from '../common/unit-of-work.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -12,7 +13,8 @@ export function mailTransport(): MailTransport {
       return new FileMailTransport({ directory: config.mail.directory });
     case 'smtp':
       if (!config.mail.smtpUrl) throw new Error('SMTP_URL is required when MAIL_TRANSPORT is "smtp"');
-      return new SmtpTransport({ url: config.mail.smtpUrl, pool: true });
+      // On Vercel the server is paused between requests, and a connection kept open would be dead by the next one.
+      return new SmtpTransport({ url: config.mail.smtpUrl, pool: !process.env.VERCEL });
     default:
       throw new Error(`MAIL_TRANSPORT must be "off", "file" or "smtp" (got "${config.mail.transport}")`);
   }
@@ -76,14 +78,14 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     const people = to.filter((t) => deliverable(t.address));
     if (!this.enabled || !people.length) return;
     await tx.mailQueue.createMany({ data: people.map((t) => ({ to: t.address, name: t.name, subject: mail.subject.slice(0, 200), body: mail.body ?? null, link: mail.link ?? null })) });
-    afterCommit(() => void this.flush());
+    afterCommit(() => keepAlive(this.flush()));
   }
 
   /** Sends once the current save is done. A failure is logged; the person who asked can send it again. */
   sendAfterCommit(mail: Mail) {
     if (!deliverable(mail.to.address)) return;
     afterCommit(() => {
-      this.send(mail).catch((e: Error) => this.logger.warn(`Mail "${mail.subject}" was not sent: ${e.message}`));
+      keepAlive(this.send(mail).catch((e: Error) => this.logger.warn(`Mail "${mail.subject}" was not sent: ${e.message}`)));
     });
   }
 
