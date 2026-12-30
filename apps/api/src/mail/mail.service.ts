@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
-import { FileMailTransport, html, LogMailTransport, MailError, Mailer, SmtpTransport, type MailTransport } from '@nestjs/mail';
+import { FileMailTransport, html, LogMailTransport, Mailer, SmtpTransport, type MailTransport } from '@nestjs/mail';
 import { config } from '../config.js';
 import { afterCommit } from '../common/unit-of-work.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -91,13 +91,9 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
   async sendNow(mail: Mail) {
     this.assertDeliverable(mail.to.address);
     try {
-      // Keep the wait for the mail server well inside the write transaction's 60s limit.
-      const result = await this.send(mail, AbortSignal.timeout(15_000));
-      if (!result.accepted.length) throw new Error('No accepted recipient');
+      await this.send(mail);
     } catch (e) {
-      const reason = e instanceof Error ? e.name : 'Unknown error';
-      const code = e instanceof MailError && e.code ? ` (${e.code})` : '';
-      this.logger.warn(`Mail transport did not confirm delivery: ${reason}${code}`);
+      this.logger.warn(`Mail "${mail.subject}" was not sent: ${(e as Error).message}`);
       throw new ServiceUnavailableException('We couldn’t send the mail. Check the address and try again in a minute.');
     }
   }
@@ -143,10 +139,9 @@ export class MailService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.mailQueue.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } }).catch(() => undefined);
   }
 
-  private send(mail: Mail, signal?: AbortSignal) {
+  private send(mail: Mail) {
     const url = mail.action && (mail.action.url.startsWith('/') ? config.webOrigin + mail.action.url : mail.action.url);
     return this.mailer.send({
-      signal,
       to: mail.to,
       subject: mail.subject,
       html: html`<!DOCTYPE html>

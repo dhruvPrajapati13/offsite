@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes, randomInt } from 'node:crypto';
 import type { InvitationView, PendingInvitation } from '@offsite/shared';
 import { AuthService, hashToken, INVITE_DAYS } from '../auth/auth.service.js';
@@ -39,8 +39,6 @@ export function temporaryPassword() {
  */
 @Injectable()
 export class InvitationsService {
-  private readonly logger = new Logger(InvitationsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
@@ -192,8 +190,7 @@ export class InvitationsService {
 
   private async send(id: string, token: string, password: string | null) {
     const i = await this.prisma.invitation.findUniqueOrThrow({ where: { id }, include: { company: true, role: true, invitedBy: true } });
-    // Wait before committing the new credentials. If delivery fails, a resend keeps the previous link and password.
-    await this.mail.sendNow({
+    this.mail.sendAfterCommit({
       to: { name: i.name, address: i.email },
       subject: `Join ${i.company.name} on Offsite`,
       lines: [
@@ -205,7 +202,6 @@ export class InvitationsService {
       // After the #, so the token stays out of server logs.
       action: { url: `${config.webOrigin}/join#${token}`, label: password ? 'Sign in to Offsite' : `Join ${i.company.name}` },
     });
-    this.logger.log(`Mail transport accepted invitation ${id}`);
   }
 
   private async find(member: MemberContext, id: string) {
