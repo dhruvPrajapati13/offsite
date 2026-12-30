@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Loader2, MoreHorizontal } from "lucide-react";
 import { cn, initials } from "@/lib/utils";
+import { Menu } from "./menu";
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("rounded-2xl border border-line bg-white shadow-sm", className)}>{children}</div>;
@@ -28,7 +29,7 @@ export function Badge({ tone = "neutral", className, children }: { tone?: keyof 
 export const segTrack = "inline-flex w-fit max-w-full overflow-x-auto rounded-xl bg-ink-100/80 p-1 text-sm ring-1 ring-inset ring-line";
 export const segItem = (active: boolean, className?: string) =>
   cn(
-    "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-[color,background-color,box-shadow] duration-150",
+    "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 phone:py-2.5",
     active ? "bg-white font-semibold text-brand-700 shadow-sm ring-1 ring-ink-950/5" : "text-muted hover:text-text",
     className,
   );
@@ -106,71 +107,56 @@ export interface MenuItem {
 
 /** Row "⋮" menu. */
 export function RowMenu({ items, label = "More actions" }: { items: MenuItem[]; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
   const visible = items.filter((i) => !i.hidden);
   if (!visible.length) return null;
   return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        className="rounded-lg p-2 text-muted transition-colors hover:bg-ink-100 hover:text-text aria-expanded:bg-ink-100"
-      >
-        <MoreHorizontal className="h-4 w-4" />
-      </button>
-      {open && (
-        <div role="menu" className="menu-enter absolute right-0 z-30 mt-1 min-w-44 rounded-xl border border-line bg-white p-1 shadow-pop">
-          {visible.map((item) => (
-            <button
-              key={item.label}
-              role="menuitem"
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(false);
-                item.onClick();
-              }}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors [&_svg]:h-4 [&_svg]:w-4",
-                item.danger ? "text-red-700 hover:bg-red-50" : "text-text hover:bg-ink-50",
-              )}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
-        </div>
+    <Menu
+      title={label}
+      className="min-w-44 p-1"
+      trigger={(props) => (
+        <button
+          type="button"
+          aria-label={label}
+          {...props}
+          className="rounded-lg p-2 text-muted transition-colors hover:bg-ink-100 hover:text-text aria-expanded:bg-ink-100 phone:p-3"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
       )}
-    </div>
+    >
+      {(close) =>
+        visible.map((item) => (
+          <button
+            key={item.label}
+            role="menuitem"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              close();
+              item.onClick();
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors phone:gap-3 phone:py-3.5 phone:text-[15px] [&_svg]:h-4 [&_svg]:w-4",
+              item.danger ? "text-red-700 hover:bg-red-50" : "text-text hover:bg-ink-50",
+            )}
+          >
+            {item.icon}
+            {item.label}
+          </button>
+        ))
+      }
+    </Menu>
   );
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4 phone:mb-4 phone:gap-3">
       <div>
-        <h1 className="text-[28px] leading-9 font-semibold tracking-[-0.04em] text-ink-950 sm:text-[32px] sm:leading-10">{title}</h1>
-        {description && <p className="mt-1.5 max-w-2xl text-sm text-muted">{description}</p>}
+        <h1 className="text-2xl leading-8 font-semibold tracking-[-0.03em] text-ink-950 md:text-[32px] md:leading-10 md:tracking-[-0.04em]">{title}</h1>
+        {description && <p className="mt-1.5 max-w-2xl text-sm text-muted phone:hidden">{description}</p>}
       </div>
-      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 phone:w-full phone:*:grow">{actions}</div>}
     </div>
   );
 }
@@ -181,7 +167,7 @@ export function LoadMore({ list }: { list: { more: { has: boolean; loading: bool
   if (!has) return null;
   return (
     <div className="border-t border-line px-4 py-3 text-center">
-      <button type="button" onClick={load} disabled={loading} className="text-sm font-medium text-brand-700 hover:underline disabled:opacity-60">
+      <button type="button" onClick={load} disabled={loading} className="text-sm font-medium text-brand-700 hover:underline disabled:opacity-60 phone:w-full phone:py-2">
         {loading ? "Loading…" : failed ? "Couldn't load more. Try again" : "Load more"}
       </button>
     </div>

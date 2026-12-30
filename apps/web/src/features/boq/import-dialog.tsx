@@ -7,6 +7,7 @@ import type { BoqImportPreview } from "@offsite/shared";
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
 import { formatINR } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/overlay";
 import { boqBase, useInvalidateBoq } from "./api";
@@ -89,13 +90,13 @@ export function ImportDrawer({ projectId, boqId, onClose }: { projectId: string;
               <table className="w-full min-w-[640px]">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
-                    {["Row", "Section", "Item", "Unit", "Amount", "Problem"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}
+                    {["Row", "Section", "Item", "Unit", "Amount", "Problem"].map((h, i) => <th key={h} className={cn("px-3 py-2 font-medium", i === 0 && "phone:sticky phone:left-0 phone:bg-white")}>{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {preview.rows.map((r) => (
                     <tr key={r.row} className={`border-b border-line align-top last:border-0 ${r.errors.length ? "bg-red-50/60" : ""}`}>
-                      <td className="num px-3 py-2 text-muted">{r.row}</td>
+                      <td className="num px-3 py-2 text-muted phone:sticky phone:left-0 phone:bg-white">{r.row}</td>
                       <td className="px-3 py-2">{r.data.section ?? "—"}</td>
                       <td className="px-3 py-2">{r.data.code ? `${r.data.code} · ` : ""}{r.data.name || "—"}</td>
                       <td className="px-3 py-2">{r.data.unit || "—"}</td>

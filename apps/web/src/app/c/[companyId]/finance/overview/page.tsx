@@ -32,7 +32,7 @@ function Overview() {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 phone:grid-cols-2 phone:gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label="Cash & bank" value={o.cashAndBank} icon={<Wallet className="h-4 w-4" />} hint={`Bank ${formatINRShort(o.bank)} · Cash ${formatINRShort(o.cash)}`} href={`${base}/accounts`} />
         <Kpi label="Receivables" value={o.receivables} icon={<ArrowDownLeft className="h-4 w-4" />} tone="text-emerald-700" hint="Parties owe you" href={`${base}/parties`} />
         <Kpi label="Payables" value={o.payables} icon={<ArrowUpRight className="h-4 w-4" />} tone="text-red-700" hint="You owe parties (incl. client advances)" href={`${base}/parties`} />

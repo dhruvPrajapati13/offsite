@@ -22,10 +22,10 @@ interface Edit {
   taskId: string;
 }
 
-const statusStyle: Record<AttendanceStatus, { on: string; short: string }> = {
-  present: { on: "bg-emerald-600 text-white border-emerald-600", short: "P" },
-  half_day: { on: "bg-amber-500 text-white border-amber-500", short: "½" },
-  absent: { on: "bg-red-600 text-white border-red-600", short: "A" },
+const statusStyle: Record<AttendanceStatus, string> = {
+  present: "bg-emerald-600 text-white border-emerald-600",
+  half_day: "bg-amber-500 text-white border-amber-500",
+  absent: "bg-red-600 text-white border-red-600",
 };
 
 export function DailyAttendance({
@@ -148,14 +148,14 @@ export function DailyAttendance({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 phone:w-full">
           <Button variant="secondary" size="icon" onClick={() => goTo(shiftIso(date, -1))} aria-label="Previous day">
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <Input
             type="date"
             aria-label="Attendance date"
-            className="w-40"
+            className="w-40 phone:min-w-0 phone:flex-1"
             value={date}
             max={today}
             onChange={(e) => e.target.value && goTo(e.target.value)}
@@ -170,7 +170,7 @@ export function DailyAttendance({
           )}
         </div>
         {canMark && rows.length > 0 && (
-          <Button variant="secondary" size="sm" onClick={markAllPresent} disabled={!unmarkedCount}>
+          <Button variant="secondary" size="sm" className="phone:w-full" onClick={markAllPresent} disabled={!unmarkedCount}>
             Mark {unmarkedCount ? `${unmarkedCount} unmarked` : "all"} present
           </Button>
         )}
@@ -214,6 +214,7 @@ export function DailyAttendance({
                   ? wageFor(e.status, row.worker.dailyWage, Number(e.overtimeHours) || 0, row.worker.overtimeRate)
                   : row.wage
                 : 0;
+              const worked = !!e.status && e.status !== "absent";
               const readOnly = !canMark || !!row.markedElsewhere || row.billed;
               const menu = (
                 <RowMenu
@@ -227,7 +228,7 @@ export function DailyAttendance({
               return (
                 <li
                   key={row.worker.id}
-                  className={cn("flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center", isChanged && "bg-brand-50/40")}
+                  className={cn("flex flex-col gap-3 px-4 py-3 phone:gap-2.5 md:flex-row md:items-center", isChanged && "bg-brand-50/40")}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-2">
                     <div className="min-w-0 flex-1">
@@ -237,14 +238,14 @@ export function DailyAttendance({
                         {[row.worker.trade, row.worker.contractor?.name ?? "Direct", `${formatINR(row.worker.dailyWage)}/day`].filter(Boolean).join(" · ")}
                       </p>
                     </div>
-                    {canManage && <div className="sm:hidden">{menu}</div>}
+                    {canManage && <div className="-mt-1.5 -mr-3 md:hidden">{menu}</div>}
                   </div>
 
                   {row.markedElsewhere ? (
                     <Badge tone="blue">Marked on {row.markedElsewhere.name}</Badge>
                   ) : (
                     <div className="flex flex-wrap items-center gap-3">
-                      <div className="inline-flex overflow-hidden rounded-md border border-line" role="radiogroup" aria-label={`Attendance for ${row.worker.name}`}>
+                      <div className="inline-flex overflow-hidden rounded-md border border-line phone:w-full phone:rounded-lg" role="radiogroup" aria-label={`Attendance for ${row.worker.name}`}>
                         {ATTENDANCE_STATUSES.map((s) => {
                           const active = e.status === s;
                           return (
@@ -257,17 +258,16 @@ export function DailyAttendance({
                               title={row.billed ? "Already on a contractor bill. Delete that bill first to change it" : active && !readOnly ? "Click again to clear" : ATTENDANCE_STATUS_LABELS[s]}
                               onClick={() => setRow(row, { status: active ? null : s })}
                               className={cn(
-                                "border-l border-line px-2.5 py-1.5 text-xs font-medium first:border-l-0 disabled:cursor-default",
-                                active ? statusStyle[s].on : "bg-white text-muted hover:bg-surface disabled:hover:bg-white",
+                                "border-l border-line px-2.5 py-1.5 text-xs font-medium first:border-l-0 disabled:cursor-default phone:h-11 phone:flex-1 phone:text-sm",
+                                active ? statusStyle[s] : "bg-white text-muted hover:bg-surface disabled:hover:bg-white",
                               )}
                             >
-                              <span className="sm:hidden">{statusStyle[s].short}</span>
-                              <span className="hidden sm:inline">{ATTENDANCE_STATUS_LABELS[s]}</span>
+                              {ATTENDANCE_STATUS_LABELS[s]}
                             </button>
                           );
                         })}
                       </div>
-                      <label className="flex items-center gap-1.5 text-xs text-muted">
+                      <label className={cn("flex items-center gap-1.5 text-xs text-muted", !worked && "phone:hidden")}>
                         OT
                         <Input
                           type="number"
@@ -275,9 +275,9 @@ export function DailyAttendance({
                           min={0}
                           max={16}
                           step={0.5}
-                          className="h-8 w-16 px-2 text-right"
+                          className="h-8 w-16 px-2 text-right phone:h-10"
                           aria-label={`Overtime hours for ${row.worker.name}`}
-                          disabled={readOnly || !e.status || e.status === "absent"}
+                          disabled={readOnly || !worked}
                           value={e.overtimeHours}
                           placeholder="0"
                           onChange={(ev) => setRow(row, { overtimeHours: ev.target.value })}
@@ -287,8 +287,8 @@ export function DailyAttendance({
                       {(tasks.length > 0 || row.task) && (
                         <Select
                           aria-label={`Task for ${row.worker.name}`}
-                          className="h-8 w-40 py-0 text-xs"
-                          disabled={readOnly || !e.status || e.status === "absent"}
+                          className={cn("h-8 w-40 py-0 text-xs phone:h-10 phone:w-0 phone:flex-1", !worked && "phone:hidden")}
+                          disabled={readOnly || !worked}
                           value={e.taskId}
                           onChange={(ev) => setRow(row, { taskId: ev.target.value })}
                         >
@@ -301,11 +301,11 @@ export function DailyAttendance({
                           ))}
                         </Select>
                       )}
-                      <span className="num w-20 text-right text-sm">{e.status ? formatINR(wage) : "—"}</span>
+                      <span className={cn("num w-20 text-right text-sm phone:ml-auto phone:w-auto", !worked && "phone:hidden")}>{e.status ? formatINR(wage) : "—"}</span>
                     </div>
                   )}
 
-                  {canManage && <div className="hidden sm:block">{menu}</div>}
+                  {canManage && <div className="hidden md:block">{menu}</div>}
                 </li>
               );
             })}
@@ -314,11 +314,11 @@ export function DailyAttendance({
       </Card>
 
       {changed.length > 0 && (
-        <div className="sticky bottom-[var(--shortcut-height,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur lg:-mx-8 lg:px-8">
+        <div className="sticky bottom-[var(--shortcut-height,0px)] z-20 -mx-4 flex items-center justify-between gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur phone:flex-wrap phone:gap-2 lg:-mx-8 lg:px-8">
           <p className="text-sm">
             <span className="font-medium">{changed.length}</span> unsaved change{changed.length > 1 ? "s" : ""} for {formatDate(date)}
           </p>
-          <div className="flex gap-2">
+          <div className="flex gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={() => setEdits({})} disabled={saving}>
               Discard
             </Button>

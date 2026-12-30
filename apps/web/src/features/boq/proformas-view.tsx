@@ -9,10 +9,12 @@ import { amountInWords, INVOICE_KIND_LABELS, PROFORMA_STATUS_LABELS, PROFORMA_ST
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { useOpenParam } from "@/lib/use-open-param";
 import { PrintSheet, SheetParty } from "@/components/common/print-sheet";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
@@ -42,8 +44,8 @@ export function ProformasView({ projectId }: { projectId?: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2 phone:*:grow">
+        <FilterBar count={Object.values(filters).filter(Boolean).length} onClear={() => setFilters({ status: "", projectId: "" })}>
           <label className="text-xs text-muted">
             <span className="mb-1 block">Status</span>
             <Select className="w-44" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
@@ -60,8 +62,7 @@ export function ProformasView({ projectId }: { projectId?: string }) {
               </Select>
             </label>
           )}
-          {filtered && <Button variant="ghost" onClick={() => setFilters({ status: "", projectId: "" })}>Clear</Button>}
-        </div>
+        </FilterBar>
         {canCreate && projectId && <Button onClick={() => setForm({ projectId })}><Plus className="h-4 w-4" /> Proforma invoice</Button>}
       </div>
       <p className="text-xs text-muted">
@@ -80,12 +81,12 @@ export function ProformasView({ projectId }: { projectId?: string }) {
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Number</th>
                   <th className="px-4 py-2.5 font-medium">Client</th>
-                  {!projectId && <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Project</th>}
+                  {!projectId && <th className="px-4 py-2.5 font-medium max-lg:hidden">Project</th>}
                   <th className="hidden px-4 py-2.5 font-medium md:table-cell">Made from</th>
                   <th className="px-4 py-2.5 font-medium">Status</th>
                   <th className="px-4 py-2.5 text-right font-medium">Total</th>
@@ -94,12 +95,12 @@ export function ProformasView({ projectId }: { projectId?: string }) {
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id} tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && setOpenId(p.id)} className={cn("cursor-pointer border-b border-line last:border-0 hover:bg-surface/70 focus:bg-surface/70 focus:outline-none", p.status === "cancelled" && "opacity-60")}>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-medium">{p.number}<span className="block text-xs font-normal text-muted">{formatDate(p.date)}</span></td>
-                    <td className="max-w-56 truncate px-4 py-2.5">{p.client?.name ?? "—"}</td>
-                    {!projectId && <td className="hidden max-w-48 truncate px-4 py-2.5 lg:table-cell">{p.project.name}</td>}
+                    <td data-cell="meta" className="whitespace-nowrap px-4 py-2.5 font-medium">{p.number}<span className="block text-xs font-normal text-muted">{formatDate(p.date)}</span></td>
+                    <td data-cell="title" className="max-w-56 truncate px-4 py-2.5 phone:font-medium">{p.client?.name ?? "—"}</td>
+                    {!projectId && <td data-cell="meta" className="max-w-48 truncate px-4 py-2.5 md:max-lg:hidden">{p.project.name}</td>}
                     <td className="hidden px-4 py-2.5 text-muted md:table-cell">{proformaSource(p)}</td>
-                    <td className="px-4 py-2.5"><Badge tone={PROFORMA_TONE[p.status]}>{PROFORMA_STATUS_LABELS[p.status]}</Badge>{p.invoiceNumber && <span className="mt-0.5 block text-xs text-muted">{p.invoiceNumber}</span>}</td>
-                    <td className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(p.total, true)}</td>
+                    <td data-cell="status" className="px-4 py-2.5"><Badge tone={PROFORMA_TONE[p.status]}>{PROFORMA_STATUS_LABELS[p.status]}</Badge>{p.invoiceNumber && <span className="mt-0.5 block text-xs text-muted">{p.invoiceNumber}</span>}</td>
+                    <td data-cell="amount" className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(p.total, true)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -222,10 +223,11 @@ function ProformaDrawer({ id, row, projectId, onClose, onEdit }: { id: string; r
 }
 
 function Lines({ p }: { p: ProformaDetail }) {
+  const phone = useIsPhone();
   return (
     <div className="space-y-4">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="card-table card-table-flush w-full text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs text-muted">
               <th className="py-2 pr-2 font-medium">Item</th>
@@ -238,11 +240,11 @@ function Lines({ p }: { p: ProformaDetail }) {
           <tbody>
             {p.lines.map((l, i) => (
               <tr key={i} className="border-b border-line align-top last:border-0">
-                <td className="py-2 pr-2">{l.description}</td>
-                <td className="num whitespace-nowrap px-2 py-2 text-right">{fmtQty(l.quantity)} {l.unit}</td>
+                <td data-cell="title" className="py-2 pr-2">{l.description}</td>
+                <td data-cell="meta" className="num whitespace-nowrap px-2 py-2 text-right">{fmtQty(l.quantity)} {l.unit}{phone && ` × ${formatINR(l.rate, true)}`}</td>
                 <td className="num px-2 py-2 text-right">{formatINR(l.rate, true)}</td>
-                <td className="num px-2 py-2 text-right">{l.gstRate}%</td>
-                <td className="num py-2 pl-2 text-right">{formatINR(l.amount, true)}</td>
+                <td data-cell={l.gstRate ? "status" : undefined} data-before="GST" className="num px-2 py-2 text-right">{l.gstRate}%</td>
+                <td data-cell="amount" className="num py-2 pl-2 text-right">{formatINR(l.amount, true)}</td>
               </tr>
             ))}
           </tbody>

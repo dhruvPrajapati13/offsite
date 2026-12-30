@@ -422,7 +422,7 @@ export function ChartCard({
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={cn("rounded-md px-2.5 py-1 transition-colors", view === v ? "bg-white font-semibold text-brand-700 shadow-xs" : "text-muted hover:text-text")}
+                className={cn("rounded-md px-2.5 py-1 transition-colors phone:py-2", view === v ? "bg-white font-semibold text-brand-700 shadow-xs" : "text-muted hover:text-text")}
               >
                 {v === "chart" ? "Chart" : "Table"}
               </button>

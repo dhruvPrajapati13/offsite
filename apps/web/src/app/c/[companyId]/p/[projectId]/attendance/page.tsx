@@ -31,7 +31,7 @@ function Attendance() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 phone:gap-2 phone:*:grow">
         <div className={segTrack} role="tablist" aria-label="Attendance view">
           {(["daily", "summary"] as const).map((v) => (
             <button

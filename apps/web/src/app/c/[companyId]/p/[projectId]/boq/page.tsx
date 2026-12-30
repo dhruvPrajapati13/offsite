@@ -39,7 +39,7 @@ function Boqs() {
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={segItem(tab === k)}>{label}</button>
           ))}
         </div>
-        {tab === "boq" && canCreate && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New BOQ</Button>}
+        {tab === "boq" && canCreate && <Button className="phone:w-full" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New BOQ</Button>}
       </div>
       {tab === "budget" ? <BudgetPanel projectId={projectId} /> : <List projectId={projectId} base={base} />}
       {adding && <BoqFormDrawer projectId={projectId} onClose={() => setAdding(false)} onSaved={(id) => router.push(`${base}/${id}`)} />}
@@ -73,13 +73,13 @@ function List({ projectId, base }: { projectId: string; base: string }) {
         <ul className="divide-y divide-line">
           {boqs.data.map((b) => (
             <li key={b.id}>
-              <Link href={`${base}/${b.id}`} className="grid gap-3 px-5 py-4 hover:bg-surface/70 sm:grid-cols-[1fr_auto_auto] sm:items-center">
-                <div className="min-w-0">
+              <Link href={`${base}/${b.id}`} className="grid gap-3 px-5 py-4 hover:bg-surface/70 phone:grid-cols-[1fr_auto] phone:gap-2 phone:px-4 phone:py-3 md:grid-cols-[1fr_auto_auto] md:items-center">
+                <div className="min-w-0 phone:col-span-2">
                   <p className="flex flex-wrap items-center gap-2 font-medium">{b.title} <BoqStatusBadge boq={b} /></p>
                   <p className="mt-0.5 text-xs text-muted">{b.number} · {formatDate(b.date)}{b.client ? ` · ${b.client.name}` : ""} · {b.itemCount} item{b.itemCount === 1 ? "" : "s"}</p>
                 </div>
                 <ProgressBar value={b.totals.progress} />
-                <p className="num font-semibold sm:w-36 sm:text-right">{formatINR(b.totals.value)}</p>
+                <p className="num font-semibold md:w-36 md:text-right">{formatINR(b.totals.value)}</p>
               </Link>
             </li>
           ))}

@@ -110,7 +110,7 @@ export function MaterialLibrary() {
             </EmptyState>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="card-table w-full text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-4 py-2.5 font-medium">Material</th>
@@ -124,14 +124,14 @@ export function MaterialLibrary() {
                 <tbody>
                   {list.data.map((m) => (
                     <tr key={m.id} className="border-b border-line last:border-0 hover:bg-surface/60">
-                      <td className="px-4 py-2.5 font-medium text-text">{m.name}</td>
-                      <td className="px-4 py-2.5 text-muted">{m.category?.name ?? "—"}</td>
-                      <td className="px-4 py-2.5">{m.unit}</td>
+                      <td data-cell="title" className="px-4 py-2.5 font-medium text-text">{m.name}</td>
+                      <td data-cell="meta" className="px-4 py-2.5 text-muted">{m.category?.name ?? "—"}</td>
+                      <td data-cell="amount" className="px-4 py-2.5">{m.unit}</td>
                       <td className="px-4 py-2.5 text-muted">{m.hsnCode ?? "—"}</td>
-                      <td className="max-w-xs truncate px-4 py-2.5 text-muted" title={m.specs ?? undefined}>
+                      <td data-cell={m.specs ? "meta" : undefined} className="max-w-xs truncate px-4 py-2.5 text-muted" title={m.specs ?? undefined}>
                         {m.specs ?? "—"}
                       </td>
-                      <td className="px-2">
+                      <td data-cell="menu" className="px-2">
                         {canEdit && (
                           <RowMenu
                             label={`Actions for ${m.name}`}

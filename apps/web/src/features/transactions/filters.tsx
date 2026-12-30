@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { ALL_TRANSACTION_TYPES, APPROVAL_FILTERS, PARTY_TYPE_LABELS, PARTY_TYPES, partyTypeLabel, PAYMENT_MODE_LABELS, PAYMENT_MODES, transactionLabel, type TransactionKind } from "@offsite/shared";
+import { useIsPhone } from "@/lib/use-is-phone";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useAccountOptions, useProjectOptions } from "@/features/finance/api";
@@ -19,13 +22,15 @@ const TYPE_OPTIONS: Partial<Record<TransactionKind, string>> = { purchase: "Purc
 /** The filters of the transactions list. Its totals and its export follow them too. */
 export function TransactionFilterBar({ scope, filters, onChange }: { scope: TxScope; filters: TransactionFilters; onChange: (f: TransactionFilters) => void }) {
   const company = !("projectId" in scope);
+  const phone = useIsPhone();
   const used = MORE.filter((k) => filters[k]).length;
   const [open, setOpen] = useState(used > 0);
   const projects = useProjectOptions(company);
   const set = (k: keyof TransactionFilters) => (e: { target: { value: string } }) => onChange({ ...filters, [k]: e.target.value });
+  const more = <MoreFilters scope={scope} filters={filters} set={set} />;
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
+    <>
+      <FilterBar count={Object.values(filters).filter(Boolean).length} onClear={() => onChange(EMPTY_FILTERS)}>
         {company && (
           <Labelled label="Project">
             <Select className="w-52" value={filters.projectId} onChange={set("projectId")}>
@@ -47,16 +52,19 @@ export function TransactionFilterBar({ scope, filters, onChange }: { scope: TxSc
             {APPROVAL_FILTERS.map((s) => <option key={s} value={s}>{STATUS[s]}</option>)}
           </Select>
         </Labelled>
-        <Labelled label="From"><Input type="date" className="w-40" value={filters.from} max={filters.to || undefined} onChange={set("from")} /></Labelled>
-        <Labelled label="To"><Input type="date" className="w-40" value={filters.to} min={filters.from || undefined} onChange={set("to")} /></Labelled>
-        <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <SlidersHorizontal className="h-4 w-4" /> More filters
-          {used > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-xs text-white">{used}</span>}
-        </Button>
-        {Object.values(filters).some(Boolean) && <Button variant="ghost" onClick={() => onChange(EMPTY_FILTERS)}>Clear</Button>}
-      </div>
-      {open && <MoreFilters scope={scope} filters={filters} set={set} />}
-    </div>
+        <Labelled label="From" className="half"><Input type="date" className="w-40" value={filters.from} max={filters.to || undefined} onChange={set("from")} /></Labelled>
+        <Labelled label="To" className="half"><Input type="date" className="w-40" value={filters.to} min={filters.from || undefined} onChange={set("to")} /></Labelled>
+        {phone ? (
+          more
+        ) : (
+          <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <SlidersHorizontal className="h-4 w-4" /> More filters
+            {used > 0 && <span className="rounded-full bg-brand-600 px-1.5 text-xs text-white">{used}</span>}
+          </Button>
+        )}
+      </FilterBar>
+      {!phone && open && <div className="mt-2 flex flex-wrap items-end gap-2">{more}</div>}
+    </>
   );
 }
 
@@ -66,7 +74,7 @@ function MoreFilters({ scope, filters, set }: { scope: TxScope; filters: Transac
   const people = useEnteredBy(scope, true);
   const accounts = useAccountOptions();
   return (
-    <div className="flex flex-wrap items-end gap-2">
+    <>
       <Labelled label="Party" as="div">
         <SearchSelect
           aria-label="Party"
@@ -108,13 +116,13 @@ function MoreFilters({ scope, filters, set }: { scope: TxScope; filters: Transac
           {accounts.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </Select>
       </Labelled>
-    </div>
+    </>
   );
 }
 
-function Labelled({ label, as: Tag = "label", children }: { label: string; as?: "label" | "div"; children: React.ReactNode }) {
+function Labelled({ label, as: Tag = "label", className, children }: { label: string; as?: "label" | "div"; className?: string; children: React.ReactNode }) {
   return (
-    <Tag className="text-xs text-muted">
+    <Tag className={cn("text-xs text-muted", className)}>
       <span className="mb-1 block">{label}</span>
       {children}
     </Tag>

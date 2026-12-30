@@ -53,14 +53,14 @@ export function LeaveBoard() {
           ))}
         </div>
         {view === "requests" && (
-          <div className="flex gap-1.5" role="group" aria-label="Filter by status">
+          <div className="flex gap-1.5 phone:flex-wrap" role="group" aria-label="Filter by status">
             {FILTERS.map((f) => (
               <button
                 key={f.value}
                 aria-pressed={status === f.value}
                 onClick={() => setStatus(f.value)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-[13px]",
+                  "rounded-full border px-3 py-1 text-[13px] phone:py-2",
                   status === f.value ? "border-brand-300 bg-brand-50 font-medium text-brand-700" : "border-line bg-white hover:bg-surface",
                 )}
               >
@@ -84,12 +84,12 @@ export function LeaveBoard() {
               Leave requests made earlier show here.
             </EmptyState>
           ) : (
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Person</th>
                   <th className="px-4 py-2.5 font-medium">Leave</th>
-                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">Dates</th>
+                  <th className="px-4 py-2.5 font-medium">Dates</th>
                   <th className="px-4 py-2.5 text-right font-medium">Days</th>
                   <th className="px-4 py-2.5 font-medium">Status</th>
                 </tr>
@@ -97,14 +97,14 @@ export function LeaveBoard() {
               <tbody>
                 {requests.data.map((r) => (
                   <tr key={r.id} onClick={() => setOpenId(r.id)} className="cursor-pointer border-b border-line last:border-0 hover:bg-surface/70">
-                    <td className="px-4 py-2.5 font-medium">{r.member.name}</td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 font-medium" data-cell="title">{r.member.name}</td>
+                    <td className="px-4 py-2.5" data-cell="meta">
                       {r.leaveType.name}
                       {!r.leaveType.paid && <span className="text-xs text-muted"> · unpaid</span>}
                     </td>
-                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">{leaveDates(r)}</td>
-                    <td className="num px-4 py-2.5 text-right">{r.days}</td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 text-muted" data-cell="meta">{leaveDates(r)}</td>
+                    <td className="num px-4 py-2.5 text-right" data-cell="status" data-after={r.days === 1 ? "day" : "days"}>{r.days}</td>
+                    <td className="px-4 py-2.5" data-cell="amount">
                       <LeaveStatus r={r} />
                     </td>
                   </tr>
@@ -182,7 +182,7 @@ function Balances() {
   }
   return (
     <Card className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="card-table w-full min-w-[640px] text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
             <th className="px-4 py-2.5 font-medium">Person · {year}</th>
@@ -197,18 +197,20 @@ function Balances() {
         <tbody>
           {balances.data.rows.map((row) => (
             <tr key={row.member.id} className="border-b border-line last:border-0">
-              <td className="px-4 py-2.5 font-medium">{row.member.name}</td>
+              <td className="px-4 py-2.5 font-medium" data-cell="title">{row.member.name}</td>
               {row.balances.map((b) => (
-                <td key={b.leaveType.id} className="num px-4 py-2.5 text-right">
-                  {b.available === null ? (
-                    b.used
-                  ) : (
-                    <>
-                      <span className={cn("font-medium", b.available <= 0 && "text-red-700")}>{b.available}</span>
-                      <span className="text-muted"> / {b.quota + b.carried}</span>
-                    </>
-                  )}
-                  {b.pending > 0 && <span className="block text-[11px] text-amber-700">{b.pending} pending</span>}
+                <td key={b.leaveType.id} className="num px-4 py-2.5 text-right" data-label={`${b.leaveType.name} ${b.available === null ? "taken" : "left"}`}>
+                  <div>
+                    {b.available === null ? (
+                      b.used
+                    ) : (
+                      <>
+                        <span className={cn("font-medium", b.available <= 0 && "text-red-700")}>{b.available}</span>
+                        <span className="text-muted"> / {b.quota + b.carried}</span>
+                      </>
+                    )}
+                    {b.pending > 0 && <span className="block text-[11px] text-amber-700">{b.pending} pending</span>}
+                  </div>
                 </td>
               ))}
             </tr>

@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Phones: narrower than md, on a screen. (A4 paper is narrower than md too, and prints the desktop layout.) */
+@custom-variant phone {
+  @media screen and (width < 48rem) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono-face), ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -208,6 +215,89 @@ body {
   }
 }
 
+/* A table whose rows turn into cards on phones; from 48rem up it is an ordinary table. Each cell says its place:
+   data-cell="title" and "amount" on the first line, "meta" and "status" under them, "check" before and "menu" after,
+   "side" for an amount with more under it, "wide" for a control across the card, or data-label="Paid" for a line with its own label. data-before and data-after
+   add a word the column's heading says on wide screens. Cells that say nothing are left out on phones, so a card holds
+   only what people look for. Outside the layers, to win over the cells' own padding utilities. */
+@media screen and (width < 48rem) {
+  .card-table { display: block; min-width: 0; }
+  .card-table > :is(tbody, tfoot) { display: block; }
+  .card-table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .card-table > :is(tbody, tfoot) > tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-auto-flow: row dense;
+    align-items: baseline;
+    row-gap: 0.1875rem;
+    padding: 0.75rem 1rem;
+    /* A row under another one sets --indent. */
+    padding-left: calc(1rem + var(--indent, 0px));
+  }
+  /* :where, so what a place says below wins. */
+  :where(.card-table > :is(tbody, tfoot) > tr) > :where(td, th):where([data-cell], [data-label]) {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    text-align: left;
+  }
+  .card-table > :is(tbody, tfoot) > tr > :is(td, th):not([data-cell], [data-label], [colspan]) { display: none; }
+  /* A row that is one message across the table, such as "Nothing matches", keeps its own look. */
+  .card-table > * > tr:has(> [colspan]:not([data-cell], [data-label], :empty)) { display: block; padding: 0; }
+  .card-table > * > tr > [colspan]:not([data-cell], [data-label]) { display: block; }
+  .card-table > * > tr > td:empty { display: none; }
+
+  /* Where the table has no box around it, its rows start at the edge. */
+  .card-table-flush > :is(tbody, tfoot) > tr { padding-inline: 0; }
+
+  .card-table [data-cell="title"] { grid-area: 1 / 2; font-size: 0.9375rem; white-space: normal; overflow-wrap: anywhere; }
+  .card-table > * > tr:not(:has(> :is([data-cell="amount"], [data-cell="side"]))) > [data-cell="title"] { grid-column-end: 4; }
+  .card-table [data-cell="meta"] { grid-column: 2; font-size: 0.8125rem; color: var(--color-muted); overflow-wrap: anywhere; }
+  .card-table > * > tr > :is([data-cell="amount"], [data-cell="status"], [data-cell="side"]) { grid-column: 3; padding-left: 0.75rem; text-align: right; }
+  .card-table > * > tr > [data-cell="amount"] { grid-row: 1; font-size: 0.9375rem; }
+  .card-table > * > tr > [data-cell="side"] { grid-row: 1 / span 3; font-size: 0.9375rem; }
+  .card-table > * > tr > [data-cell="status"] { font-size: 0.8125rem; }
+  .card-table > * > tr > [data-cell="check"] { grid-area: 1 / 1 / span 2; align-self: start; padding: 0.125rem 0.75rem 0 0; }
+  .card-table > * > tr > [data-cell="menu"] { grid-area: 1 / 4 / span 2; align-self: start; margin: -0.5rem -0.75rem 0 0.25rem; }
+  .card-table [data-cell="wide"] { grid-column: 2 / 4; order: 2; margin-top: 0.375rem; }
+  .card-table > * > tr > [data-label] {
+    display: flex;
+    grid-column: 2 / 4;
+    order: 1;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.8125rem;
+    text-align: right;
+  }
+  .card-table [data-before]::before { content: attr(data-before) " "; }
+  .card-table [data-after]::after { content: " " attr(data-after); }
+  .card-table [data-label]::before { content: attr(data-label); flex-shrink: 0; color: var(--color-muted); font-weight: 400; }
+}
+
+/* In two-column forms, a picker with long names (party, project, cost code) takes the whole line on phones. */
+@media screen and (width < 48rem) {
+  .grid-cols-2 > :has(> [role="combobox"], > div > [role="combobox"]) { grid-column: 1 / -1; }
+}
+
+/* Filters inside the phone's Filters sheet: one to a line, each as wide as the sheet. */
+.filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.875rem 0.75rem; }
+.filter-fields > * { grid-column: 1 / -1; width: 100%; min-width: 0; max-width: none; }
+.filter-fields > .half { grid-column: span 1; }
+.filter-fields :is(input:not([type="checkbox"], [type="radio"]), select, [role="combobox"]) { width: 100%; max-width: none; }
+
+/* Fingers need more room than a pointer. */
+@media screen and (width < 48rem), (pointer: coarse) {
+  input:is([type="checkbox"], [type="radio"]) { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+}
+
 /* ---- Motion: one easing curve; short and purposeful ---- */
 @keyframes drawer-in {
   from {
@@ -239,6 +329,16 @@ body {
     opacity: 1;
   }
 }
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -260,8 +360,15 @@ body {
 .drawer-enter {
   animation: drawer-in 260ms var(--ease-out);
 }
-.pop-enter {
+.pop-enter,
+.dialog-enter {
   animation: pop-in 200ms var(--ease-out);
+}
+.sheet-enter {
+  animation: sheet-in 220ms var(--ease-out);
+}
+@media screen and (width < 48rem) {
+  .dialog-enter { animation: sheet-in 220ms var(--ease-out); }
 }
 .menu-enter {
   animation: menu-in 160ms var(--ease-out);
@@ -281,6 +388,8 @@ body {
 
   .drawer-enter,
   .pop-enter,
+  .dialog-enter,
+  .sheet-enter,
   .menu-enter,
   .fade-enter,
   .page-enter {
@@ -314,7 +423,13 @@ body {
     padding-bottom: var(--shortcut-height);
   }
   html:has(.mobile-nav) { scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
-  .mobile-nav { padding-bottom: env(safe-area-inset-bottom); }
+  .mobile-nav { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* A phone held sideways: keep clear of the notch. */
+  .workspace > :is(header, main) {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+  .workspace-sidebar { padding-left: env(safe-area-inset-left); }
 }
 @media (max-width: 40rem) {
   input:not([type="checkbox"],[type="radio"],[type="file"]), textarea, select { font-size: 1rem; }

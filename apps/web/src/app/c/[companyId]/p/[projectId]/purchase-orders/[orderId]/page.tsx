@@ -66,7 +66,7 @@ function OrderView() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href={`/c/${companyId}/p/${projectId}/purchase-orders`} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft className="h-3.5 w-3.5" /> All purchase orders</Link>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 phone:w-full phone:[&>button]:grow">
           {running && approved && canReceive && left.length > 0 && <Button onClick={() => setOpen("receive")}><PackageCheck className="h-4 w-4" /> Receive goods</Button>}
           {running && canEdit && <Button variant="secondary" onClick={() => setOpen("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
           <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print or save as PDF</Button>
@@ -80,7 +80,7 @@ function OrderView() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-line bg-white px-5 py-3.5 text-sm shadow-xs">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-line bg-white px-5 py-3.5 text-sm shadow-xs phone:px-4">
         <OrderBadge order={o} done={o.received >= 100} />
         <span className="text-muted">Received <strong className="num text-text">{Math.round(o.received)}%</strong></span>
         {o.billed !== null && <span className="text-muted">Billed before GST <strong className="num text-text">{formatINR(o.billed, true)}</strong></span>}

@@ -8,8 +8,10 @@ import { ArrowLeft, Download, FileBarChart2, Printer } from "lucide-react";
 import { reportRangePreset, type ReportCatalogueItem, type ReportResult } from "@offsite/shared";
 import { ApiError, downloadFile } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { Card, EmptyState, ErrorState, PageHeader, Spinner } from "@/components/ui/misc";
@@ -96,6 +98,7 @@ function ReportView({ info }: { info: ReportCatalogueItem }) {
           <>
             <Button
               variant="secondary"
+              className="phone:px-2.5 phone:text-[13px]"
               disabled={!report.data || missing.length > 0}
               loading={downloading}
               onClick={async () => {
@@ -111,7 +114,7 @@ function ReportView({ info }: { info: ReportCatalogueItem }) {
             >
               {!downloading && <Download className="h-4 w-4" />} Download Excel
             </Button>
-            <Button variant="secondary" disabled={!report.data || missing.length > 0} onClick={() => window.print()}>
+            <Button variant="secondary" className="phone:px-2.5 phone:text-[13px]" disabled={!report.data || missing.length > 0} onClick={() => window.print()}>
               <Printer className="h-4 w-4" /> Print / Save as PDF
             </Button>
           </>
@@ -144,6 +147,7 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
   const parties = useParties();
   const accounts = useAccountOptions();
   const people = useDirectory();
+  const phone = useIsPhone();
   const from = value("from");
   const to = value("to");
   const preset = PRESETS.find(([p]) => {
@@ -151,101 +155,118 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
     return r.from === from && r.to === to;
   })?.[0];
 
+  const pickers = {
+    project: !projects.error && (
+      <Labeled key="project" label="Project">
+        <Select className="w-56" value={value("projectId")} onChange={(e) => set({ projectId: e.target.value })}>
+          <option value="">All projects</option>
+          {projects.data?.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </Select>
+      </Labeled>
+    ),
+    party: (
+      <Labeled key="party" label="Party">
+        <SearchSelect
+          className="w-56"
+          aria-label="Party"
+          value={value("partyId")}
+          onChange={(v) => set({ partyId: v })}
+          placeholder={info.required.includes("party") ? "Pick a party" : "All parties"}
+          searchPlaceholder="Search parties"
+          options={[
+            { value: "", label: info.required.includes("party") ? "Pick a party" : "All parties" },
+            ...(parties.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+          ]}
+        />
+      </Labeled>
+    ),
+    account: (
+      <Labeled key="account" label="Account">
+        <Select className="w-52" value={value("accountId")} onChange={(e) => set({ accountId: e.target.value })}>
+          <option value="">{info.required.includes("account") ? "Pick an account" : "All accounts"}</option>
+          {accounts.data?.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </Select>
+      </Labeled>
+    ),
+    member: (
+      <Labeled key="member" label="Person">
+        <Select className="w-52" value={value("memberId")} onChange={(e) => set({ memberId: e.target.value })}>
+          <option value="">Everyone</option>
+          {people.data?.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </Select>
+      </Labeled>
+    ),
+  };
+  const shown = (["project", "party", "account", "member"] as const).filter(has);
+  // On a phone, a filter the report can't run without stays in view instead of behind the Filters button.
+  const inView = phone ? shown.filter((f) => (info.required as string[]).includes(f)) : [];
+  const optional = shown.filter((f) => !(info.required as string[]).includes(f));
+  const rest = shown.filter((f) => !inView.includes(f));
+
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
-      {has("dateRange") && (
-        <>
-          <Labeled label="Period">
-            <Select
-              className="w-48"
-              value={preset ?? "custom"}
-              onChange={(e) => e.target.value !== "custom" && set(reportRangePreset(e.target.value as (typeof PRESETS)[number][0]))}
-            >
-              {PRESETS.map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-              <option value="custom">Custom</option>
-            </Select>
+    <div className="mb-4 phone:space-y-3">
+      {inView.length > 0 && <div className="filter-fields">{inView.map((f) => pickers[f])}</div>}
+      <FilterBar
+        className="gap-3"
+        count={optional.filter((f) => value(`${f}Id`)).length}
+        onClear={optional.length ? () => set(Object.fromEntries(optional.map((f) => [`${f}Id`, ""]))) : undefined}
+        phoneClear
+      >
+        {has("dateRange") && (
+          <>
+            <Labeled label="Period">
+              <Select
+                className="w-48"
+                value={preset ?? "custom"}
+                onChange={(e) => e.target.value !== "custom" && set(reportRangePreset(e.target.value as (typeof PRESETS)[number][0]))}
+              >
+                {PRESETS.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+                <option value="custom">Custom</option>
+              </Select>
+            </Labeled>
+            <Labeled label="From" className="half">
+              <Input type="date" className="w-40" value={from} max={to || undefined} onChange={(e) => e.target.value && set({ from: e.target.value })} />
+            </Labeled>
+            <Labeled label="To" className="half">
+              <Input type="date" className="w-40" value={to} min={from || undefined} onChange={(e) => e.target.value && set({ to: e.target.value })} />
+            </Labeled>
+          </>
+        )}
+        {has("asOf") && (
+          <Labeled label="As of">
+            <Input type="date" className="w-40" value={to} onChange={(e) => e.target.value && set({ to: e.target.value })} />
           </Labeled>
-          <Labeled label="From">
-            <Input type="date" className="w-40" value={from} max={to || undefined} onChange={(e) => e.target.value && set({ from: e.target.value })} />
+        )}
+        {has("month") && (
+          <Labeled label="Month">
+            <Input type="month" className="w-44" value={value("month")} onChange={(e) => e.target.value && set({ month: e.target.value })} />
           </Labeled>
-          <Labeled label="To">
-            <Input type="date" className="w-40" value={to} min={from || undefined} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-          </Labeled>
-        </>
-      )}
-      {has("asOf") && (
-        <Labeled label="As of">
-          <Input type="date" className="w-40" value={to} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-        </Labeled>
-      )}
-      {has("month") && (
-        <Labeled label="Month">
-          <Input type="month" className="w-44" value={value("month")} onChange={(e) => e.target.value && set({ month: e.target.value })} />
-        </Labeled>
-      )}
-      {has("project") && !projects.error && (
-        <Labeled label="Project">
-          <Select className="w-56" value={value("projectId")} onChange={(e) => set({ projectId: e.target.value })}>
-            <option value="">All projects</option>
-            {projects.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Labeled>
-      )}
-      {has("party") && (
-        <Labeled label="Party">
-          <SearchSelect
-            className="w-56"
-            aria-label="Party"
-            value={value("partyId")}
-            onChange={(v) => set({ partyId: v })}
-            placeholder={info.required.includes("party") ? "Pick a party" : "All parties"}
-            searchPlaceholder="Search parties"
-            options={[
-              { value: "", label: info.required.includes("party") ? "Pick a party" : "All parties" },
-              ...(parties.data ?? []).map((p) => ({ value: p.id, label: p.name })),
-            ]}
-          />
-        </Labeled>
-      )}
-      {has("account") && (
-        <Labeled label="Account">
-          <Select className="w-52" value={value("accountId")} onChange={(e) => set({ accountId: e.target.value })}>
-            <option value="">{info.required.includes("account") ? "Pick an account" : "All accounts"}</option>
-            {accounts.data?.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
-        </Labeled>
-      )}
-      {has("member") && (
-        <Labeled label="Person">
-          <Select className="w-52" value={value("memberId")} onChange={(e) => set({ memberId: e.target.value })}>
-            <option value="">Everyone</option>
-            {people.data?.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </Select>
-        </Labeled>
-      )}
+        )}
+        {rest.map((f) => pickers[f])}
+      </FilterBar>
     </div>
   );
 }
 
-function Labeled({ label, children }: { label: string; children: React.ReactElement<{ "aria-label"?: string }> }) {
+function Labeled({ label, className, children }: { label: string; className?: string; children: React.ReactElement<{ "aria-label"?: string }> }) {
   return (
-    <label className="block">
+    <label className={cn("block", className)}>
       <span className="mb-1 block text-xs font-medium text-muted">{label}</span>
       {children}
     </label>
@@ -282,7 +303,7 @@ function ReportBody({ result: r, refreshing }: { result: ReportResult; refreshin
             <table className={cn("w-full", dense ? "text-xs" : "text-sm")}>
               <thead>
                 <tr className="text-left text-xs text-muted">
-                  {r.columns.map((c) => (
+                  {r.columns.map((c, i) => (
                     <th
                       key={c.key}
                       scope="col"
@@ -290,6 +311,7 @@ function ReportBody({ result: r, refreshing }: { result: ReportResult; refreshin
                         "sticky top-0 z-10 whitespace-nowrap border-b border-line bg-white py-2 font-medium",
                         dense ? "px-1.5" : "px-3",
                         isNumeric(c.type) && "text-right",
+                        i === 0 && "phone:left-0 phone:z-20",
                       )}
                     >
                       {c.label}
@@ -300,7 +322,7 @@ function ReportBody({ result: r, refreshing }: { result: ReportResult; refreshin
               <tbody>
                 {r.rows.map((row, i) => (
                   <tr key={i} className="border-b border-line last:border-0 hover:bg-surface/60">
-                    {r.columns.map((c) => (
+                    {r.columns.map((c, j) => (
                       <td
                         key={c.key}
                         className={cn(
@@ -308,7 +330,9 @@ function ReportBody({ result: r, refreshing }: { result: ReportResult; refreshin
                           dense ? "px-1.5" : "px-3",
                           isNumeric(c.type) && "num whitespace-nowrap text-right",
                           c.type === "date" && "whitespace-nowrap",
+                          c.type === "text" && !dense && "phone:min-w-32",
                           c.type === "text" && String(row[c.key] ?? "").startsWith("  ") && "pl-6",
+                          j === 0 && "phone:sticky phone:left-0 phone:max-w-36 phone:border-r phone:border-line phone:bg-white",
                         )}
                       >
                         {formatCell(c.type, row[c.key])}
@@ -321,7 +345,7 @@ function ReportBody({ result: r, refreshing }: { result: ReportResult; refreshin
                 <tfoot>
                   <tr className="border-t-2 border-line bg-surface/60 font-semibold">
                     {r.columns.map((c, i) => (
-                      <td key={c.key} className={cn("py-2", dense ? "px-1.5" : "px-3", isNumeric(c.type) && "num whitespace-nowrap text-right")}>
+                      <td key={c.key} className={cn("py-2", dense ? "px-1.5" : "px-3", isNumeric(c.type) && "num whitespace-nowrap text-right", i === 0 && "phone:sticky phone:left-0 phone:bg-surface")}>
                         {i === 0 && !totalsLabelled ? "Total" : formatCell(c.type, r.totals![c.key])}
                       </td>
                     ))}

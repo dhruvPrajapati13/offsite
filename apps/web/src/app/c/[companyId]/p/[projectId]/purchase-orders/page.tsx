@@ -44,7 +44,7 @@ function PurchaseOrders() {
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={segItem(tab === k)}>{label}</button>
           ))}
         </div>
-        {canCreate && <Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New purchase order</Button>}
+        {canCreate && <Button className="phone:w-full" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New purchase order</Button>}
       </div>
       {money && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -63,13 +63,13 @@ function PurchaseOrders() {
           <ul className="divide-y divide-line">
             {rows.map((o) => (
               <li key={o.id}>
-                <Link href={`${base}/${o.id}`} className="grid gap-3 px-5 py-4 hover:bg-surface/70 sm:grid-cols-[1fr_auto_auto] sm:items-center">
-                  <div className="min-w-0">
+                <Link href={`${base}/${o.id}`} className="grid gap-3 px-5 py-4 hover:bg-surface/70 phone:grid-cols-[1fr_auto] phone:items-end phone:gap-2 phone:px-4 phone:py-3 md:grid-cols-[1fr_auto_auto] md:items-center">
+                  <div className="min-w-0 phone:col-span-2">
                     <p className="flex flex-wrap items-center gap-2 font-medium">{o.vendor.name} <OrderBadge order={o} done={o.received >= 100} /></p>
                     <p className="mt-0.5 text-xs text-muted">{o.number} · {formatDate(o.date)} · {o.itemCount} item{o.itemCount === 1 ? "" : "s"}{o.deliveryDate ? ` · deliver by ${formatDate(o.deliveryDate)}` : ""}</p>
                   </div>
                   <div className="text-xs text-muted">Received<ProgressBar value={o.received} /></div>
-                  {o.total !== null && <p className="num font-semibold sm:w-36 sm:text-right">{formatINR(o.total)}</p>}
+                  {o.total !== null && <p className="num font-semibold md:w-36 md:text-right">{formatINR(o.total)}</p>}
                 </Link>
               </li>
             ))}

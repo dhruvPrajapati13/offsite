@@ -76,7 +76,7 @@ export function NotificationBell() {
               </button>
             )}
           </div>
-          <ul className="max-h-[26rem] overflow-y-auto">
+          <ul className="max-h-[min(26rem,65dvh)] overflow-y-auto">
             {!data?.items.length && <li className="px-4 py-10 text-center text-sm text-muted">You’re all caught up.</li>}
             {data?.items.map((n) => {
               const Icon = ICONS[n.type] ?? Bell;

@@ -6,6 +6,7 @@ import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/overlay";
@@ -45,6 +46,7 @@ export function TransactionDetailDrawer({
   const query = useTransaction(scope, transactionId);
   const costCodes = useMasters("cost-codes");
   const canEdit = usePermission(moneyModule(scope), "edit");
+  const phone = useIsPhone();
   const canDeleteTx = useCanDeleteTransaction(scope);
   const [confirm, setConfirm] = useState(false);
   const [requesting, setRequesting] = useState(false);
@@ -178,7 +180,7 @@ export function TransactionDetailDrawer({
 
             {t.items.length > 0 && (
               <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full text-sm">
+                <table className="card-table w-full text-sm">
                   <thead>
                     <tr className="border-b border-line text-left text-xs text-muted">
                       <th className="px-3 py-2 font-medium">Item</th>
@@ -191,16 +193,17 @@ export function TransactionDetailDrawer({
                   <tbody>
                     {t.items.map((i) => (
                       <tr key={i.id} className="border-b border-line last:border-0">
-                        <td className="px-3 py-2">{i.description}</td>
-                        <td className="num px-3 py-2 text-right">
+                        <td data-cell="title" className="px-3 py-2">{i.description}</td>
+                        <td data-cell="meta" className="num px-3 py-2 text-right">
                           {i.quantity} {i.unit}
+                          {phone && ` × ${formatINR(i.rate, true)}${i.discount ? ` −${i.discount}%` : ""}`}
                         </td>
                         <td className="num px-3 py-2 text-right">
                           {formatINR(i.rate, true)}
                           {!!i.discount && <span className="block text-xs text-muted">−{i.discount}%</span>}
                         </td>
-                        {perLineGst && <td className="num px-3 py-2 text-right">{i.gstRate ?? 0}%</td>}
-                        <td className="num px-3 py-2 text-right">{formatINR(i.amount, true)}</td>
+                        {perLineGst && <td data-cell="status" data-before="GST" className="num px-3 py-2 text-right">{i.gstRate ?? 0}%</td>}
+                        <td data-cell="amount" className="num px-3 py-2 text-right">{formatINR(i.amount, true)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -208,7 +211,7 @@ export function TransactionDetailDrawer({
               </div>
             )}
 
-            <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3">
+            <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3 phone:max-w-none">
               <Total label="Subtotal">{formatINR(t.subtotal, true)}</Total>
               {t.igst > 0 && <Total label={perLineGst ? "IGST" : `IGST (${t.gstRate}%)`}>{formatINR(t.igst, true)}</Total>}
               {perLineGst && (t.cgst > 0 || t.sgst > 0) && (
@@ -236,7 +239,7 @@ export function TransactionDetailDrawer({
                   <Total label={sale ? "Received" : "Settled amount"}>
                     {formatINR(t.billPayment.settled, true)}
                     {canSettle && (
-                      <button type="button" onClick={() => setSettling(true)} className="ml-2 font-medium text-brand-700 hover:underline" aria-label="View settled amount">
+                      <button type="button" onClick={() => setSettling(true)} className="ml-2 font-medium text-brand-700 hover:underline phone:-my-2 phone:py-2" aria-label="View settled amount">
                         View
                       </button>
                     )}
@@ -251,7 +254,7 @@ export function TransactionDetailDrawer({
             </dl>
 
             {t.billPayment && t.billPayment.balanceDue > 0 && t.party && t.approvalStatus !== "rejected" && canRequest && (
-              <div className="ml-auto flex max-w-xs flex-col gap-2">
+              <div className="ml-auto flex max-w-xs flex-col gap-2 phone:max-w-none">
                 {onPayOut && (
                   <Button onClick={() => onPayOut(t)}>
                     <Plus className="h-4 w-4" /> {sale ? "Payment in" : "Payment out"}

@@ -177,7 +177,7 @@ function TodoForm({ open, onClose, projectId, todo, taskId, onSaved }: Props) {
                             clear();
                             setRepeat((r) => ({ ...r, days: on ? r.days.filter((d) => d !== value) : [...r.days, value] }));
                           }}
-                          className={cn("num h-8 rounded-md border text-xs", on ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-muted hover:bg-surface")}
+                          className={cn("num h-8 rounded-md border text-xs phone:h-10", on ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-muted hover:bg-surface")}
                         >
                           {label}
                         </button>

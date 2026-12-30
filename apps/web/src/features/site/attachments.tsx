@@ -102,7 +102,7 @@ export function AttachmentList({ files, onRemove, size = "md" }: { files: FileDt
   if (!files.length) return null;
   const box = size === "sm" ? "h-12 w-12" : "h-16 w-16";
   return (
-    <ul className="flex flex-wrap gap-2">
+    <ul className="flex flex-wrap gap-2 phone:gap-3">
       {files.map((f) => (
         <li key={f.id} className="group relative">
           <a href={f.url} target="_blank" rel="noreferrer" title={f.name} className="block">
@@ -120,7 +120,7 @@ export function AttachmentList({ files, onRemove, size = "md" }: { files: FileDt
               type="button"
               onClick={() => onRemove(f.id)}
               aria-label={`Remove ${f.name}`}
-              className="absolute -right-1.5 -top-1.5 rounded-full border border-line bg-white p-0.5 text-muted shadow-sm hover:text-red-700"
+              className="absolute -right-1.5 -top-1.5 rounded-full border border-line bg-white p-0.5 text-muted shadow-sm hover:text-red-700 phone:-right-2.5 phone:-top-2.5 phone:p-1.5"
             >
               <X className="h-3 w-3" />
             </button>

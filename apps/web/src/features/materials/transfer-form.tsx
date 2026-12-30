@@ -108,14 +108,14 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
           </Labelled>
           <Labelled label="Date">
             <div className="relative">
-              <CalendarDays className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" aria-hidden />
-              <Input type="date" className="pl-9" value={date} onChange={(e) => setDate(e.target.value)} />
+              <CalendarDays className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted phone:hidden" aria-hidden />
+              <Input type="date" className="pl-9 phone:pl-3" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
           </Labelled>
-          <Labelled label="From">
+          <Labelled label="From" className="phone:col-span-2">
             <Input value={projectName} disabled />
           </Labelled>
-          <Labelled label="To">
+          <Labelled label="To" className="phone:col-span-2">
             <Select value={toProjectId} onChange={(e) => setTo(e.target.value)} aria-invalid={!!err.get("toProjectId")}>
               <option value="">Select project</option>
               {projects.data
@@ -148,7 +148,7 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
             </div>
             {lines.map((l, i) => (
               <div key={l.material.id} className="rounded-lg border border-line p-3">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <p className="text-sm font-medium">
                     {l.material.name} <span className="text-xs font-normal text-muted">· {fmtQty(stock.get(l.material.id) ?? 0)} {l.material.unit} in stock</span>
                   </p>
@@ -159,12 +159,14 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-[1fr_1fr_90px_90px] gap-2">
-                  <QtyInput value={l.quantity} onChange={(v) => update(i, { quantity: v })} unit={l.material.unit} error={err.get(`lines.${i}.quantity`)} />
-                  <Labelled label="Unit rate (₹)" className="-mt-5">
+                <div className="grid gap-2 phone:grid-cols-3 md:grid-cols-[1fr_1fr_90px_90px]">
+                  <div className="phone:col-span-3">
+                    <QtyInput value={l.quantity} onChange={(v) => update(i, { quantity: v })} unit={l.material.unit} error={err.get(`lines.${i}.quantity`)} />
+                  </div>
+                  <Labelled label="Unit rate (₹)" className="md:-mt-5">
                     <Input inputMode="decimal" value={l.rate} onChange={(e) => update(i, { rate: e.target.value })} placeholder="0" />
                   </Labelled>
-                  <Labelled label="Tax %" className="-mt-5">
+                  <Labelled label="Tax %" className="md:-mt-5">
                     <Select value={l.gstRate} onChange={(e) => update(i, { gstRate: Number(e.target.value) })}>
                       {GST_RATES.map((r) => (
                         <option key={r} value={r}>
@@ -173,7 +175,7 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
                       ))}
                     </Select>
                   </Labelled>
-                  <Labelled label="Discount %" className="-mt-5">
+                  <Labelled label="Discount %" className="md:-mt-5">
                     <Input inputMode="decimal" value={l.discount} onChange={(e) => update(i, { discount: e.target.value })} placeholder="0" />
                   </Labelled>
                 </div>
@@ -194,7 +196,7 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-3 gap-3 phone:grid-cols-2">
           <Labelled label="Reference no.">
             <Input value={reference} onChange={(e) => setReference(e.target.value)} />
           </Labelled>

@@ -241,18 +241,18 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
     <Drawer open={!!account} onClose={onClose} title={account ? `${account.name} statement` : "Statement"} width="max-w-3xl">
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-muted">
+          <label className="text-xs text-muted phone:w-0 phone:grow">
             <span className="mb-1 block">From</span>
-            <Input type="date" className="w-40" value={range.from} max={range.to || undefined} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+            <Input type="date" className="w-40 phone:w-full" value={range.from} max={range.to || undefined} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
           </label>
-          <label className="text-xs text-muted">
+          <label className="text-xs text-muted phone:w-0 phone:grow">
             <span className="mb-1 block">To</span>
-            <Input type="date" className="w-40" value={range.to} min={range.from || undefined} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+            <Input type="date" className="w-40 phone:w-full" value={range.to} min={range.from || undefined} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
           </label>
-          <Button variant="ghost" onClick={() => setRange({ from: "", to: "" })}>
+          <Button variant="ghost" className="phone:ml-auto" onClick={() => setRange({ from: "", to: "" })}>
             All time
           </Button>
-          <Button variant="secondary" className="ml-auto" onClick={exportXlsx} loading={exporting} disabled={!s}>
+          <Button variant="secondary" className="ml-auto phone:ml-0" onClick={exportXlsx} loading={exporting} disabled={!s}>
             <Download className="h-4 w-4" /> Export
           </Button>
         </div>
@@ -276,7 +276,7 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
               <EmptyState title="Nothing moved in this period" />
             ) : (
               <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full text-sm">
+                <table className="card-table w-full text-sm">
                   <thead>
                     <tr className="border-b border-line text-left text-xs text-muted">
                       <th className="px-3 py-2 font-medium">Date</th>
@@ -289,14 +289,14 @@ export function StatementDrawer({ account, onClose }: { account: AccountRow | nu
                   <tbody>
                     {s.entries.map((e) => (
                       <tr key={`${e.kind}-${e.id}`} className="border-b border-line last:border-0">
-                        <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
-                        <td className="px-3 py-2">
-                          <p className="max-w-72 truncate">{e.description}</p>
+                        <td data-cell="meta" className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
+                        <td data-cell="title" className="px-3 py-2">
+                          <p className="max-w-72 truncate phone:max-w-none phone:whitespace-normal">{e.description}</p>
                           {(e.projectName || e.reference) && <p className="text-xs text-muted">{[e.projectName, e.reference].filter(Boolean).join(" · ")}</p>}
                         </td>
-                        <td className="num px-3 py-2 text-right text-emerald-700">{e.moneyIn ? formatINR(e.moneyIn, true) : ""}</td>
-                        <td className="num px-3 py-2 text-right">{e.moneyOut ? formatINR(e.moneyOut, true) : ""}</td>
-                        <td className={cn("num px-3 py-2 text-right", e.balance < 0 && "text-red-700")}>{formatINR(e.balance, true)}</td>
+                        <td data-cell={e.moneyIn ? "amount" : undefined} data-before="+" className="num px-3 py-2 text-right text-emerald-700">{e.moneyIn ? formatINR(e.moneyIn, true) : ""}</td>
+                        <td data-cell={e.moneyOut ? "amount" : undefined} data-before="−" className="num px-3 py-2 text-right">{e.moneyOut ? formatINR(e.moneyOut, true) : ""}</td>
+                        <td data-cell="status" data-before="Balance" className={cn("num px-3 py-2 text-right", e.balance < 0 && "text-red-700")}>{formatINR(e.balance, true)}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -101,8 +101,8 @@ function UsageForm({ open, onClose, projectId, type, initial = [] }: Parameters<
         <div className="flex items-center justify-between">
           <Badge tone="red">{used ? "Used" : "Wastage"}</Badge>
           <div className="relative w-44">
-            <CalendarDays className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" aria-hidden />
-            <Input type="date" className="pl-9" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+            <CalendarDays className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted phone:hidden" aria-hidden />
+            <Input type="date" className="pl-9 phone:pl-3" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
           </div>
         </div>
 

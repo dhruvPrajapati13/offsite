@@ -67,7 +67,7 @@ function Accounts() {
           )}
         </p>
         {canCreate && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={() => setTransfer({})} disabled={list.length < 2}>
               <ArrowLeftRight className="h-4 w-4" /> Transfer
             </Button>
@@ -91,7 +91,7 @@ function Accounts() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {list.map((a) => (
-            <Card key={a.id} className="p-5">
+            <Card key={a.id} className="p-5 phone:p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="rounded-lg bg-surface p-2 text-muted">{a.type === "cash" ? <Banknote className="h-4 w-4" /> : <Landmark className="h-4 w-4" />}</span>
@@ -111,7 +111,7 @@ function Accounts() {
                   ]}
                 />
               </div>
-              <p className={cn("num mt-4 text-2xl font-semibold tracking-tight", a.balance < 0 && "text-red-700")}>{formatINR(a.balance, true)}</p>
+              <p className={cn("num mt-4 text-2xl font-semibold tracking-tight phone:mt-2.5", a.balance < 0 && "text-red-700")}>{formatINR(a.balance, true)}</p>
               <p className="mt-1 text-xs text-muted">
                 Opening {formatINR(a.openingBalance)} · <span className="text-emerald-700">in {formatINR(a.moneyIn)}</span> ·{" "}
                 <span className="text-red-700">out {formatINR(a.moneyOut)}</span>
@@ -122,7 +122,7 @@ function Accounts() {
                 </p>
               )}
               {(a.holderName || a.upiId || a.iban) && <p className="mt-2 text-xs text-muted">{[a.holderName, a.upiId && `UPI ${a.upiId}`, a.iban && `IBAN ${a.iban}`].filter(Boolean).join(" · ")}</p>}
-              <button onClick={() => setStatementOf(a)} className="mt-3 text-xs font-medium text-brand-700 hover:underline">
+              <button onClick={() => setStatementOf(a)} className="mt-3 text-xs font-medium text-brand-700 hover:underline phone:-mb-2 phone:mt-1 phone:py-2.5 phone:text-[13px]">
                 View statement
               </button>
             </Card>
@@ -134,12 +134,12 @@ function Accounts() {
         <Card>
           <h2 className="border-b border-line px-4 py-3 text-sm font-semibold">Transfers</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Date</th>
                   <th className="px-4 py-2.5 font-medium">From → To</th>
-                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">Reference</th>
+                  <th className="px-4 py-2.5 font-medium">Reference</th>
                   <th className="px-4 py-2.5 text-right font-medium">Amount</th>
                   <th className="w-12" />
                 </tr>
@@ -147,14 +147,14 @@ function Accounts() {
               <tbody>
                 {transfers.data!.map((t) => (
                   <tr key={t.id} className="border-b border-line last:border-0">
-                    <td className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(t.date)}</td>
-                    <td className="px-4 py-2.5">
+                    <td data-cell="meta" className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(t.date)}</td>
+                    <td data-cell="title" className="px-4 py-2.5">
                       {t.from.name} → {t.to.name}
                       {t.notes && <p className="text-xs text-muted">{t.notes}</p>}
                     </td>
-                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">{t.reference ?? "—"}</td>
-                    <td className="num px-4 py-2.5 text-right">{formatINR(t.amount, true)}</td>
-                    <td className="px-2">
+                    <td data-cell={t.reference ? "meta" : undefined} className="px-4 py-2.5 text-muted">{t.reference ?? "—"}</td>
+                    <td data-cell="amount" className="num px-4 py-2.5 text-right">{formatINR(t.amount, true)}</td>
+                    <td data-cell="menu" className="px-2">
                       <RowMenu items={[{ label: "Delete", danger: true, onClick: () => setToDelete({ kind: "transfer", row: t }), hidden: !canDelete }]} />
                     </td>
                   </tr>

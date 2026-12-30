@@ -39,11 +39,11 @@ export function RegisterView() {
         <Button variant="secondary" size="icon" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <p className="min-w-36 text-center text-sm font-medium">{formatMonth(month)}</p>
+        <p className="min-w-36 text-center text-sm font-medium phone:min-w-0 phone:flex-1">{formatMonth(month)}</p>
         <Button variant="secondary" size="icon" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth()} aria-label="Next month">
           <ChevronRight className="h-4 w-4" />
         </Button>
-        <Button variant="secondary" className="ml-auto" onClick={exportXlsx} loading={exporting}>
+        <Button variant="secondary" className="ml-auto phone:w-full" onClick={exportXlsx} loading={exporting}>
           <Download className="h-4 w-4" /> Export muster roll
         </Button>
       </div>
@@ -59,7 +59,7 @@ export function RegisterView() {
           <table className="text-xs">
             <thead>
               <tr className="border-b border-line text-muted">
-                <th className="sticky left-0 z-10 min-w-44 bg-white px-3 py-2 text-left font-medium">Person</th>
+                <th className="sticky left-0 z-10 min-w-44 bg-white px-3 py-2 text-left font-medium phone:min-w-28">Person</th>
                 {reg.data.days.map((d) => (
                   <th
                     key={d.date}
@@ -80,7 +80,7 @@ export function RegisterView() {
             <tbody>
               {reg.data.rows.map((r) => (
                 <tr key={r.member.id} className="border-b border-line last:border-0">
-                  <td className="sticky left-0 z-10 bg-white px-3 py-1.5">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-1.5 phone:max-w-28 phone:border-r phone:border-line">
                     <p className="truncate text-sm font-medium">{r.member.name}</p>
                     {r.member.designation && <p className="truncate text-muted">{r.member.designation}</p>}
                   </td>

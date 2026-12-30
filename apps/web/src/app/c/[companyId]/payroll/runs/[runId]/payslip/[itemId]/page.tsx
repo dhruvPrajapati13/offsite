@@ -49,7 +49,7 @@ export default function PayslipPage() {
         </Button>
       </div>
 
-      <article id="payslip" className="rounded-xl border border-line bg-white p-8 text-sm text-text shadow-xs">
+      <article id="payslip" className="rounded-xl border border-line bg-white p-8 phone:p-4 text-sm text-text shadow-xs">
         <header className="flex items-start justify-between gap-6 border-b border-line pb-5">
           <div className="flex items-start gap-3">
             {s.company.logoUrl && <img src={s.company.logoUrl} alt="" className="h-12 w-12 rounded object-contain" />}
@@ -66,7 +66,7 @@ export default function PayslipPage() {
           </div>
         </header>
 
-        <section className="grid grid-cols-2 gap-x-8 gap-y-1.5 border-b border-line py-5 text-[13px]">
+        <section className="grid grid-cols-2 gap-x-8 gap-y-1.5 phone:grid-cols-1 border-b border-line py-5 text-[13px]">
           <Detail label="Name">{e.name}</Detail>
           <Detail label="Designation">{e.designation ?? "—"}</Detail>
           <Detail label="Department">{e.department ?? "—"}</Detail>
@@ -101,7 +101,7 @@ export default function PayslipPage() {
           {s.overtimeHours > 0 && <p className="mt-2 text-xs text-muted">Overtime: {s.overtimeHours} hours</p>}
         </section>
 
-        <table className="mt-5 w-full border border-line text-[13px]">
+        <table className="mt-5 w-full border border-line text-[13px] phone:text-[11px] phone:[&_td]:px-1.5 phone:[&_th]:px-1.5">
           <thead>
             <tr className="bg-surface text-left text-xs text-muted">
               <th className="px-3 py-2 font-medium">Earnings</th>
@@ -133,7 +133,7 @@ export default function PayslipPage() {
             <p className="text-xs text-muted">Net pay</p>
             <p className="num text-2xl font-semibold text-brand-700">{formatINR(s.net, true)}</p>
           </div>
-          <p className="max-w-md text-right text-xs italic text-text/80">{amountInWords(s.net)}</p>
+          <p className="max-w-md text-right text-xs phone:text-left italic text-text/80">{amountInWords(s.net)}</p>
         </section>
 
         <p className="mt-6 text-center text-[11px] text-muted">This is a computer-generated payslip and needs no signature.</p>

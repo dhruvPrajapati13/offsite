@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { BarChart3 } from "lucide-react";
 import { formatDate, formatINR } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { Field, Input } from "@/components/ui/form";
 import { Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { localIso, shiftIso, useAttendanceSummary } from "./api";
@@ -13,6 +14,7 @@ const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 export function AttendanceSummaryView({ projectId }: { projectId: string }) {
   const today = localIso();
+  const phone = useIsPhone();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
 
@@ -33,10 +35,10 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="From" className="w-40">
+        <Field label="From" className="w-40 phone:w-0 phone:flex-1">
           {(p) => <Input {...p} type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} />}
         </Field>
-        <Field label="To" className="w-40" error={rangeError ?? undefined}>
+        <Field label="To" className="w-40 phone:w-0 phone:flex-1" error={rangeError ?? undefined}>
           {(p) => <Input {...p} type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} />}
         </Field>
       </div>
@@ -53,7 +55,7 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-3 phone:gap-2">
             <Total label="Man-days" value={fmtNum(data.totals.manDays)} />
             <Total label="Overtime hours" value={fmtNum(data.totals.overtimeHours)} />
             <Total label="Wages earned" value={formatINR(data.totals.wages)} />
@@ -80,7 +82,7 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
 
           <Card className="overflow-x-auto">
             <h3 className="px-4 pt-4 text-sm font-semibold">By labour contractor</h3>
-            <table className="mt-2 w-full text-sm">
+            <table className="card-table mt-2 w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2 font-medium">Contractor</th>
@@ -92,10 +94,10 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
               <tbody>
                 {data.contractors.map((c) => (
                   <tr key={c.id ?? "direct"} className="border-b border-line last:border-0">
-                    <td className="px-4 py-2.5">{c.name}</td>
-                    <td className="num px-4 py-2.5 text-right">{c.workers}</td>
-                    <td className="num px-4 py-2.5 text-right">{fmtNum(c.manDays)}</td>
-                    <td className="num px-4 py-2.5 text-right font-medium">{formatINR(c.wages)}</td>
+                    <td data-cell="title" className="px-4 py-2.5">{c.name}</td>
+                    <td data-cell="meta" data-before="Workers" className="num px-4 py-2.5 text-right">{c.workers}</td>
+                    <td data-cell="status" data-after="man-days" className="num px-4 py-2.5 text-right">{fmtNum(c.manDays)}</td>
+                    <td data-cell="amount" className="num px-4 py-2.5 text-right font-medium">{formatINR(c.wages)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -104,7 +106,7 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
 
           <Card className="overflow-x-auto">
             <h3 className="px-4 pt-4 text-sm font-semibold">By worker</h3>
-            <table className="mt-2 w-full min-w-[560px] text-sm">
+            <table className="card-table mt-2 w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2 font-medium">Worker</th>
@@ -118,15 +120,20 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
               <tbody>
                 {data.workers.map((w) => (
                   <tr key={w.worker.id} className="border-b border-line last:border-0">
-                    <td className="px-4 py-2.5">
+                    <td data-cell="title" className="px-4 py-2.5">
                       <p className="font-medium">{w.worker.name}</p>
                       <p className="text-xs text-muted">{[w.worker.trade, w.worker.contractor?.name ?? "Direct"].filter(Boolean).join(" · ")}</p>
+                      {phone && (
+                        <p className="num mt-0.5 text-[13px] text-text-2">
+                          {w.present} present · {w.halfDay} half day · {w.absent} absent
+                        </p>
+                      )}
                     </td>
                     <td className="num px-3 py-2.5 text-right">{w.present}</td>
                     <td className="num px-3 py-2.5 text-right">{w.halfDay}</td>
                     <td className="num px-3 py-2.5 text-right">{w.absent}</td>
-                    <td className="num px-3 py-2.5 text-right">{fmtNum(w.overtimeHours)}</td>
-                    <td className="num px-4 py-2.5 text-right font-medium">{formatINR(w.wages)}</td>
+                    <td data-cell={w.overtimeHours ? "meta" : undefined} data-after="hours of overtime" className="num px-3 py-2.5 text-right">{fmtNum(w.overtimeHours)}</td>
+                    <td data-cell="amount" className="num px-4 py-2.5 text-right font-medium">{formatINR(w.wages)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -140,9 +147,9 @@ export function AttendanceSummaryView({ projectId }: { projectId: string }) {
 
 function Total({ label, value }: { label: string; value: string }) {
   return (
-    <Card className="p-4">
+    <Card className="p-4 phone:p-3">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className="num mt-1 text-lg font-semibold">{value}</p>
+      <p className="num mt-1 text-lg font-semibold phone:text-[15px]">{value}</p>
     </Card>
   );
 }

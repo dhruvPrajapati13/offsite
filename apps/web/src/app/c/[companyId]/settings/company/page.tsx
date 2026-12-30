@@ -108,7 +108,7 @@ function ProfileForm({ profile }: { profile: CompanyProfile }) {
         </fieldset>
         {canEdit && (
           <div className="sm:col-span-2">
-            <Button type="submit" loading={isSubmitting} disabled={!isDirty}>
+            <Button type="submit" className="phone:w-full" loading={isSubmitting} disabled={!isDirty}>
               Save details
             </Button>
           </div>

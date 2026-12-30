@@ -33,9 +33,9 @@ export function TeamSetup() {
 
 function Section({ title, description, action, children }: { title: string; description: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <Card className="p-5">
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
+    <Card className="p-5 phone:p-4">
+      <div className="mb-4 flex items-start justify-between gap-3 phone:flex-wrap">
+        <div className="phone:min-w-0 phone:flex-[1_1_9rem]">
           <h2 className="text-sm font-semibold">{title}</h2>
           <p className="mt-0.5 text-xs text-muted">{description}</p>
         </div>
@@ -74,7 +74,7 @@ function WeekOffs() {
             aria-pressed={days.includes(d)}
             onClick={() => toggle(d)}
             className={cn(
-              "rounded-full border px-3 py-1 text-[13px] disabled:cursor-not-allowed",
+              "rounded-full border px-3 py-1 text-[13px] disabled:cursor-not-allowed phone:py-2",
               days.includes(d) ? "border-brand-300 bg-brand-50 font-medium text-brand-700" : "border-line bg-white text-text hover:bg-surface",
             )}
           >
@@ -379,8 +379,8 @@ function Holidays() {
           {holidays.data.map((h) => (
             <li key={h.id} className={cn("flex items-center justify-between gap-3 py-2", h.date < localIso() && "text-muted")}>
               <div className="flex items-center gap-3">
-                <span className="num w-28 shrink-0">{formatDate(h.date)}</span>
-                <span className="w-10 text-xs text-muted">{WEEKDAY_LABELS[h.weekday].slice(0, 3)}</span>
+                <span className="num w-28 shrink-0 phone:w-24">{formatDate(h.date)}</span>
+                <span className="w-10 text-xs text-muted phone:w-7">{WEEKDAY_LABELS[h.weekday].slice(0, 3)}</span>
                 <span className="font-medium text-text">{h.name}</span>
               </div>
               {canEdit && <RowMenu items={[{ label: "Delete", danger: true, onClick: () => setRemoving(h) }]} />}

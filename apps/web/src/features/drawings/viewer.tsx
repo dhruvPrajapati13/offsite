@@ -9,10 +9,12 @@ import { DRAWING_CATEGORIES, DRAWING_CATEGORY_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
+import { PdfPreview } from "@/components/common/pdf-preview";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
-import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
+import { ConfirmDialog, Dialog, Sheet } from "@/components/ui/overlay";
 import { Badge, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import {
   drawingsPath,
@@ -38,6 +40,7 @@ export function DrawingViewer({ projectId, drawingId, onClose }: { projectId: st
 function Viewer({ projectId, drawingId, onClose }: { projectId: string; drawingId: string; onClose: () => void }) {
   const companyId = useCompanyId();
   const qc = useQueryClient();
+  const phone = useIsPhone();
   const invalidate = useInvalidateDrawings(projectId);
   const canEdit = usePermission("project", "edit");
   const canDelete = usePermission("project", "delete");
@@ -168,7 +171,7 @@ function Viewer({ projectId, drawingId, onClose }: { projectId: string; drawingI
           <div className="relative flex min-h-[45vh] flex-1 flex-col bg-surface">
             {isImage && (
               <div className="flex items-center justify-between gap-2 border-b border-line bg-white px-4 py-2 text-xs text-muted">
-                <span>{pinMode ? "Click on the drawing to drop a pin" : `${pinned.length} pinned comment${pinned.length === 1 ? "" : "s"}`}</span>
+                <span>{pinMode ? `${phone ? "Tap" : "Click on"} the drawing to drop a pin` : `${pinned.length} pinned comment${pinned.length === 1 ? "" : "s"}`}</span>
                 <Button
                   size="sm"
                   variant={pinMode ? "primary" : "secondary"}
@@ -205,7 +208,7 @@ function Viewer({ projectId, drawingId, onClose }: { projectId: string; drawingI
                   }}
                 />
               ) : isPdf ? (
-                <iframe src={file.url} title={d.name} className="h-[70vh] w-full rounded-md border border-line bg-white lg:h-full" />
+                <PdfPreview url={file.url} name={d.name} className="h-[70vh] w-full rounded-md border border-line bg-white lg:h-full" />
               ) : (
                 <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted">
                   <FileIcon className="h-8 w-8" />
@@ -418,6 +421,7 @@ function PinnedImage({
   onSubmitDraft: (text: string) => Promise<boolean>;
 }) {
   const img = useRef<HTMLImageElement>(null);
+  const phone = useIsPhone();
   return (
     <div className="relative inline-block max-w-full select-none">
       <img
@@ -440,7 +444,7 @@ function PinnedImage({
           title={`${c.number}. ${c.body}`}
           aria-label={`Comment ${c.number}: ${c.body}`}
           className={cn(
-            "absolute flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white px-1 text-[11px] font-semibold text-white shadow-md",
+            "absolute flex h-6 min-w-6 phone:h-8 phone:min-w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white px-1 text-[11px] font-semibold text-white shadow-md",
             c.resolved ? "bg-slate-400 opacity-60" : "bg-amber-500",
             activeComment === c.id && "ring-2 ring-brand-500 ring-offset-1",
           )}
@@ -456,16 +460,22 @@ function PinnedImage({
             style={{ left: `${draftPin.x * 100}%`, top: `${draftPin.y * 100}%` }}
             aria-hidden
           />
-          <div
-            className="absolute z-10 w-64 rounded-lg border border-line bg-white p-2 shadow-xl"
-            style={{
-              left: `${draftPin.x * 100}%`,
-              top: `${draftPin.y * 100}%`,
-              transform: `translate(${draftPin.x > 0.6 ? "-100%" : "12px"}, ${draftPin.y > 0.7 ? "calc(-100% - 12px)" : "12px"})`,
-            }}
-          >
-            <PinComposer onCancel={onCancelDraft} onSubmit={onSubmitDraft} />
-          </div>
+          {phone ? (
+            <Sheet open onClose={onCancelDraft} title="Comment on this spot">
+              <PinComposer onCancel={onCancelDraft} onSubmit={onSubmitDraft} />
+            </Sheet>
+          ) : (
+            <div
+              className="absolute z-10 w-64 rounded-lg border border-line bg-white p-2 shadow-xl"
+              style={{
+                left: `${draftPin.x * 100}%`,
+                top: `${draftPin.y * 100}%`,
+                transform: `translate(${draftPin.x > 0.6 ? "-100%" : "12px"}, ${draftPin.y > 0.7 ? "calc(-100% - 12px)" : "12px"})`,
+              }}
+            >
+              <PinComposer onCancel={onCancelDraft} onSubmit={onSubmitDraft} />
+            </div>
+          )}
         </>
       )}
     </div>

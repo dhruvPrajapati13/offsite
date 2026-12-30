@@ -117,8 +117,12 @@ test("sign up, create a project, upload a file, add a limited member who sees on
   await expect(m.getByRole("link", { name: "Design", exact: true })).toBeVisible();
   await expect(m.getByRole("link", { name: "BOQ" })).toHaveCount(0);
   await m.setViewportSize({ width: 390, height: 844 });
-  await expect(m.getByLabel("Project section", { exact: true })).toBeVisible();
-  await expect(m.locator('option[value="boq"]')).toHaveCount(0);
+  await m.getByRole("button", { name: /^Project section/ }).click();
+  const sections = m.getByRole("navigation", { name: "Project sections" });
+  await expect(sections.getByRole("link", { name: "Design", exact: true })).toBeVisible();
+  await expect(sections.getByRole("link", { name: "BOQ" })).toHaveCount(0);
+  await m.keyboard.press("Escape");
+  await expect(sections).toBeHidden();
   await expect(m.getByRole("navigation", { name: "Shortcuts" }).getByRole("link", { name: restricted })).toHaveCount(0);
   await m.goto(m.url().replace(/\/dashboard$/, "/boq"));
 await expect(m.getByText("You don't have access to this")).toBeVisible();

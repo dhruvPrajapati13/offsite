@@ -8,6 +8,7 @@ import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
@@ -44,6 +45,7 @@ import type { PaymentPrefill } from "./transaction-form";
 export function TransactionsView({ scope }: { scope: TxScope }) {
   const companyId = useCompanyId();
   const company = !("projectId" in scope);
+  const phone = useIsPhone();
   const canView = usePermission(moneyModule(scope), "view");
   const canCreate = usePermission(moneyModule(scope), "create");
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY_FILTERS);
@@ -81,9 +83,9 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   return (
     <div className="space-y-5">
       {data?.summary && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 phone:grid-cols-6 phone:gap-2 phone:*:col-span-2 phone:[&>:nth-child(n+4)]:col-span-3 lg:grid-cols-5">
           <Stat label="Money in" value={data.summary.moneyIn} tone="text-emerald-700" />
-          <Stat label="Money out" value={data.summary.moneyOut} hint="Petty cash counts when given, not when spent" />
+          <Stat label="Money out" value={data.summary.moneyOut} hint="Petty cash counts when given, not when spent" hintOnPhone={false} />
           <Stat label="Net" value={data.summary.net} tone={data.summary.net >= 0 ? "text-money-in" : "text-red-700"} />
           <Stat label="Purchases" value={data.summary.purchases} hint={`Input GST ${formatINRShort(data.summary.inputGst)}`} />
           <Stat
@@ -94,9 +96,11 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <TransactionFilterBar scope={scope} filters={filters} onChange={setFilters} />
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2">
+        <div className="phone:grow">
+          <TransactionFilterBar scope={scope} filters={filters} onChange={setFilters} />
+        </div>
+        <div className="ml-auto flex flex-wrap justify-end gap-2 phone:contents phone:*:grow">
           {canView && (
             <Button variant="secondary" onClick={exportXlsx} loading={exporting}>
               <Download className="h-4 w-4" /> Export
@@ -137,7 +141,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Date</th>
@@ -146,7 +150,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                   <th className="px-4 py-2.5 font-medium">Party</th>
                   <th className="hidden px-4 py-2.5 font-medium md:table-cell">Reference</th>
                   <th className="px-4 py-2.5 text-right font-medium">Amount</th>
-                  <th className="hidden w-12 px-2 py-2.5 sm:table-cell" aria-label="Attachments" />
+                  <th className="w-12 px-2 py-2.5" aria-label="Attachments" />
                   {canDelete && <th className="w-10 px-1 py-2.5" aria-label="Actions" />}
                 </tr>
               </thead>
@@ -162,8 +166,11 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                       t.approvalStatus === "rejected" && "opacity-60",
                     )}
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(t.date)}</td>
-                    <td className="px-4 py-2.5">
+                    <td data-cell="meta" className="whitespace-nowrap px-4 py-2.5 text-muted phone:order-1 phone:truncate">
+                      {formatDate(t.date)}
+                      {phone && company && ` · ${t.project?.name ?? "Company (office)"}`}
+                    </td>
+                    <td data-cell="meta" className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge tone={TYPE_TONE[shownType(t)]}>{entryLabel(t)}</Badge>
                         <ApprovalBadge status={t.approvalStatus} waitingOn={t.waitingOn} />
@@ -172,7 +179,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                     {company && (
                       <td className="hidden max-w-48 truncate px-4 py-2.5 lg:table-cell">{t.project?.name ?? <span className="text-muted">Company (office)</span>}</td>
                     )}
-                    <td className="max-w-56 truncate px-4 py-2.5">
+                    <td data-cell="title" className="max-w-56 truncate px-4 py-2.5 phone:font-medium">
                       {t.type === "party_payment" ? `${t.chargedTo?.name ?? "—"} → ${t.party?.name ?? "—"}` : (t.myType ? t.createdByName ?? "Company (office)" : t.party?.name) ?? (
                         <>
                           {t.otherParty && OTHER_PARTY_LABEL}
@@ -184,7 +191,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                       {t.number ?? t.reference ?? "—"}
                       {t.number && t.reference && <span className="block text-xs">{t.reference}</span>}
                     </td>
-                    <td className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(shownType(t)))}>
+                    <td data-cell="side" className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(shownType(t)))}>
                       {formatINR(t.total, true)}
                       {t.billPayment && t.approvalStatus !== "rejected" ? (
                         <Badge tone={BILL_STATUS_TONE[t.billPayment.status]} className="mt-1 block w-fit ml-auto">
@@ -198,7 +205,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
                         </span>
                       ) : null}
                     </td>
-                    <td className="hidden px-2 py-2.5 text-xs text-muted sm:table-cell">
+                    <td className="px-2 py-2.5 text-xs text-muted">
                       {t.attachmentCount > 0 && (
                         <span className="inline-flex items-center gap-0.5" title={`${t.attachmentCount} attachment(s)`}>
                           <Paperclip className="h-3.5 w-3.5" /> {t.attachmentCount}
@@ -304,14 +311,14 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   );
 }
 
-function Stat({ label, value, tone, hint }: { label: string; value: number; tone?: string; hint?: string }) {
+function Stat({ label, value, tone, hint, hintOnPhone = true }: { label: string; value: number; tone?: string; hint?: string; hintOnPhone?: boolean }) {
   return (
-    <Card className="p-4 lg:p-5">
+    <Card className="p-4 phone:px-3 phone:py-2.5 lg:p-5">
       <p className="text-[13px] text-muted">{label}</p>
-      <p className={cn("num mt-2 text-2xl font-semibold tracking-[-0.015em]", tone)} title={formatINR(value, true)}>
+      <p className={cn("num mt-2 text-2xl font-semibold tracking-[-0.015em] phone:mt-0.5 phone:text-lg", tone)} title={formatINR(value, true)}>
         {formatINRShort(value)}
       </p>
-      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      {hint && <p className={cn("mt-1 text-xs text-muted phone:mt-0.5 phone:text-[11px]", !hintOnPhone && "phone:hidden")}>{hint}</p>}
     </Card>
   );
 }

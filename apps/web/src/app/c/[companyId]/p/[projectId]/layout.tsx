@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { toast } from "sonner";
 import {
   ArrowLeft, CalendarCheck, ClipboardList, Files, Hammer, Handshake, HardHat, ListTodo, LayoutDashboard,
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
 import { Badge, ErrorState } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
+import { SectionSheet } from "@/components/layout/section-sheet";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
 import { useProjectPrefetch } from "@/features/projects/prefetch";
 import { statusTone } from "@/features/projects/status";
@@ -46,7 +47,6 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
 function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
-  const router = useRouter();
   const pathname = usePathname();
   const project = useProject(projectId);
   const tabs = useProjectTabs();
@@ -64,18 +64,18 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const section = pathname.slice(base.length + 1).split("/")[0];
 
   return (
-    <div className="-mx-4 -mt-6 lg:-mx-8 lg:-mt-8">
-      <div className="@container border-b border-line bg-white px-4 pt-4 lg:px-8 lg:pt-6 print:hidden">
-        <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text lg:hidden">
+    <div className="-mx-4 -mt-6 phone:-mt-4 lg:-mx-8 lg:-mt-8">
+      <div className="@container border-b border-line bg-white px-4 pt-4 phone:relative lg:px-8 lg:pt-6 print:hidden">
+        <Link href={`/c/${companyId}/projects`} className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-text phone:-mt-1 phone:mb-2 phone:py-1.5 lg:hidden">
           <ArrowLeft className="h-3.5 w-3.5" /> All projects
         </Link>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <div className="rounded-2xl bg-brand-50 p-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 phone:gap-x-2">
+          <div className="rounded-2xl bg-brand-50 p-1 phone:hidden">
             {p ? <ProjectIllustration category={p.category} className="size-14 mix-blend-multiply brightness-110 sm:size-18" /> : <div className="size-14 sm:size-18" />}
           </div>
           {p ? (
             <>
-              <div className="min-w-0 flex-1 basis-44">
+              <div className="min-w-0 flex-1 basis-44 phone:basis-full">
                 <h1 className="text-xl font-semibold tracking-tight wrap-anywhere lg:text-[1.7rem]">{p.name}</h1>
                 <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                   {p.code && <span className="code-stamp">{p.code}</span>}
@@ -86,10 +86,11 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
                   )}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              {/* On a phone, beside "All projects", so a long name keeps the whole line. */}
+              <div className="flex items-center gap-2 phone:absolute phone:top-1.5 phone:right-4 phone:gap-0">
                 <button
                   onClick={() => pin.mutate({ id: p.id, pinned: p.pinned })}
-                  className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50", p.pinned ? "text-brand-600" : "text-muted")}
+                  className={cn("rounded-lg p-2 transition-colors hover:bg-ink-50 phone:p-3", p.pinned ? "text-brand-600" : "text-muted")}
                   aria-label={p.pinned ? "Unpin project" : "Pin project"}
                   title={p.pinned ? "Unpin" : "Pin to top of the list"}
                 >
@@ -98,7 +99,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
                 {canEdit ? (
                   <Select
                     aria-label="Project status"
-                    className="w-36"
+                    className="w-36 phone:w-32"
                     value={p.status}
                     onChange={(e) =>
                       setStatus.mutate(
@@ -122,14 +123,14 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
             <HeaderPlaceholder />
           )}
         </div>
-        <Select
-          aria-label="Project section"
-          className="my-4 w-full border-brand-200 bg-brand-50 font-semibold text-brand-700 @min-[51rem]:hidden"
-          value={section}
-          onChange={(e) => router.push(`${base}/${e.target.value}`)}
-        >
-          {tabs.map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}
-        </Select>
+        <SectionSheet
+          title="Project"
+          sections={tabs.map((t) => ({ ...t, icon: sectionIcons[t.slug] }))}
+          current={section}
+          href={(slug) => `${base}/${slug}`}
+          linkProps={(slug) => prefetch(projectId, slug)}
+          className="my-4 phone:my-3 @min-[51rem]:hidden"
+        />
         <nav className="-mx-2 -mb-px mt-5 hidden gap-1 overflow-x-auto @min-[51rem]:flex" aria-label="Project sections">
           {tabs.map((t) => {
             const href = `${base}/${t.slug}`;
@@ -153,7 +154,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
-      <div className="px-4 py-6 lg:px-8 lg:py-8">{children}</div>
+      <div className="px-4 py-6 phone:py-4 lg:px-8 lg:py-8">{children}</div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { INVOICE_KIND_LABELS, PROFORMA_STATUS_LABELS, type BoqDetail, type BoqIt
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { RequirePermission } from "@/components/common/guard";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
@@ -87,7 +88,7 @@ function Boq() {
             <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">{boq.title} <BoqStatusBadge boq={boq} /></h2>
             <p className="mt-0.5 text-sm text-muted">{boq.number} · {formatDate(boq.date)} · {boq.client?.name ?? "No client yet"}{boq.discountPct ? ` · ${boq.discountPct}% discount` : ""}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 phone:w-full phone:[&>button]:grow">
             {draft && canAgree && (
               <Button
                 disabled={!boq.items.length}
@@ -126,14 +127,14 @@ function Boq() {
           {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={segItem(tab === k)}>{label}</button>)}
         </div>
         {tab === "items" && draft && canEdit && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={() => setOpen({ section: { name: "" } })}>Add section</Button>
             <Button onClick={() => setOpen({ item: null })}><Plus className="h-4 w-4" /> Add item</Button>
           </div>
         )}
-        {tab === "milestones" && canEdit && <Button onClick={() => setOpen({ milestone: undefined })}><Plus className="h-4 w-4" /> Add milestone</Button>}
+        {tab === "milestones" && canEdit && <Button className="phone:w-full" onClick={() => setOpen({ milestone: undefined })}><Plus className="h-4 w-4" /> Add milestone</Button>}
         {tab === "bills" && canBill && !draft && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={() => setOpen({ bill: boq.milestones.length && !t.workDone ? "milestone" : "ra", proforma: true })}>Proforma</Button>
             {boq.milestones.length > 0 && <Button variant="secondary" onClick={() => setOpen({ bill: "milestone", proforma: false })}>Milestone bill</Button>}
             <Button onClick={() => setOpen({ bill: "ra", proforma: false })}><Plus className="h-4 w-4" /> RA bill</Button>
@@ -180,6 +181,7 @@ function Items({ boq, canEdit, onImport, onEdit, onWork, onSection, onDelete, on
   boq: BoqDetail; canEdit: boolean; onImport: () => void; onEdit: (i: BoqItemView) => void; onWork: (id: string) => void; onSection: (s: { id: string; name: string }) => void; onDelete: (i: BoqItemView) => void; onDeleteSection: (s: { id: string; name: string }) => void;
 }) {
   const draft = boq.status === "draft";
+  const phone = useIsPhone();
   if (!boq.items.length && !boq.sections.length) {
     return (
       <Card>
@@ -194,7 +196,7 @@ function Items({ boq, canEdit, onImport, onEdit, onWork, onSection, onDelete, on
   return (
     <Card>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[960px] text-sm">
+        <table className="card-table w-full min-w-[960px] text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs text-muted">
               <th className="w-10 px-4 py-2.5 font-medium">#</th>
@@ -213,32 +215,32 @@ function Items({ boq, canEdit, onImport, onEdit, onWork, onSection, onDelete, on
               <Fragment key={s.id}>
                 {s.name && (
                   <tr className="border-b border-line bg-surface/70">
-                    <td colSpan={5} className="px-4 py-2 font-semibold">{s.name}</td>
-                    <td className="num px-3 py-2 text-right font-semibold">{formatINR(items.reduce((n, i) => n + i.amount, 0))}</td>
+                    <td data-cell="title" colSpan={5} className="px-4 py-2 font-semibold">{s.name}</td>
+                    <td data-cell="amount" className="num px-3 py-2 text-right font-semibold">{formatINR(items.reduce((n, i) => n + i.amount, 0))}</td>
                     <td colSpan={2} />
-                    <td className="pr-2 text-right">{s.id && draft && canEdit && <RowMenu label={`${s.name} actions`} items={[{ label: "Rename", onClick: () => onSection(s) }, { label: "Remove section", danger: true, onClick: () => onDeleteSection(s) }]} />}</td>
+                    <td data-cell="menu" className="pr-2 text-right">{s.id && draft && canEdit && <RowMenu label={`${s.name} actions`} items={[{ label: "Rename", onClick: () => onSection(s) }, { label: "Remove section", danger: true, onClick: () => onDeleteSection(s) }]} />}</td>
                   </tr>
                 )}
                 {items.map((i) => (
                   <tr key={i.id} className="border-b border-line align-top last:border-0">
                     <td className="num px-4 py-3 text-muted">{numbers.get(i.id)}</td>
-                    <td className="max-w-80 px-3 py-3">
+                    <td data-cell="title" className="max-w-80 px-3 py-3">
                       <span className="font-medium">{i.name}</span>
                       <span className="block text-xs text-muted">{[i.code, i.hsn && `HSN ${i.hsn}`, `${i.gstRate}% GST`].filter(Boolean).join(" · ")}</span>
                       {i.description && <span className="mt-0.5 line-clamp-2 text-xs text-muted">{i.description}</span>}
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-muted">{[i.nos, i.length, i.width, i.height].some((d) => d !== null) ? [i.nos, i.length, i.width, i.height].map((d) => (d === null ? "–" : fmtQty(d))).join(" × ") : "—"}</td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-right">{fmtQty(i.quantity)} {i.unit}</td>
+                    <td data-cell={[i.nos, i.length, i.width, i.height].some((d) => d !== null) ? "meta" : undefined} className="num whitespace-nowrap px-3 py-3 text-muted">{[i.nos, i.length, i.width, i.height].some((d) => d !== null) ? [i.nos, i.length, i.width, i.height].map((d) => (d === null ? "–" : fmtQty(d))).join(" × ") : "—"}</td>
+                    <td data-cell="meta" className="num whitespace-nowrap px-3 py-3 text-right phone:-order-1">{fmtQty(i.quantity)} {i.unit}{phone && ` × ${formatINR(i.saleRate, true)}`}</td>
                     <td className="num whitespace-nowrap px-3 py-3 text-right">{formatINR(i.saleRate, true)}<span className="block text-xs text-muted">cost {formatINR(i.unitCost, true)}</span></td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-right font-medium">{formatINR(i.amount)}</td>
-                    <td className="px-3 py-3">
-                      <button type="button" onClick={() => onWork(i.id)} className="text-left hover:underline" aria-label={`Work done on ${i.name}`}>
+                    <td data-cell="amount" className="num whitespace-nowrap px-3 py-3 text-right font-medium">{formatINR(i.amount)}</td>
+                    <td data-cell="wide" className="px-3 py-3">
+                      <button type="button" onClick={() => onWork(i.id)} className="text-left hover:underline phone:flex phone:w-full phone:items-center phone:justify-between phone:gap-3 phone:py-2" aria-label={`Work done on ${i.name}`}>
                         <ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} />
                         <span className="text-xs text-brand-700">{i.links.length ? `${i.links.length} task${i.links.length === 1 ? "" : "s"}` : i.measured ? `${fmtQty(i.doneQty)} ${i.unit} measured` : "Link tasks or measure"}</span>
                       </button>
                     </td>
-                    <td className="num whitespace-nowrap px-3 py-3 text-right">{i.billedQty ? `${fmtQty(i.billedQty)} ${i.unit}` : "—"}</td>
-                    <td className="py-2 pr-2 text-right"><RowMenu label={`${i.name} actions`} items={[{ label: "Work done", onClick: () => onWork(i.id) }, { label: "Edit", hidden: !draft || !canEdit, onClick: () => onEdit(i) }, { label: "Delete", danger: true, hidden: !draft || !canEdit, onClick: () => onDelete(i) }]} /></td>
+                    <td data-cell={i.billedQty ? "status" : undefined} data-after="billed" className="num whitespace-nowrap px-3 py-3 text-right">{i.billedQty ? `${fmtQty(i.billedQty)} ${i.unit}` : "—"}</td>
+                    <td data-cell="menu" className="py-2 pr-2 text-right"><RowMenu label={`${i.name} actions`} items={[{ label: "Work done", onClick: () => onWork(i.id) }, { label: "Edit", hidden: !draft || !canEdit, onClick: () => onEdit(i) }, { label: "Delete", danger: true, hidden: !draft || !canEdit, onClick: () => onDelete(i) }]} /></td>
                   </tr>
                 ))}
               </Fragment>
@@ -246,8 +248,8 @@ function Items({ boq, canEdit, onImport, onEdit, onWork, onSection, onDelete, on
           </tbody>
           <tfoot>
             <tr className="border-t border-line-strong font-semibold">
-              <td colSpan={5} className="px-4 py-3">Total before GST{boq.discountPct ? `, after ${boq.discountPct}% discount` : ""}</td>
-              <td className="num px-3 py-3 text-right">{formatINR(boq.totals.value)}</td>
+              <td data-cell="title" colSpan={5} className="px-4 py-3">Total before GST{boq.discountPct ? `, after ${boq.discountPct}% discount` : ""}</td>
+              <td data-cell="amount" className="num px-3 py-3 text-right">{formatINR(boq.totals.value)}</td>
               <td colSpan={3} />
             </tr>
           </tfoot>

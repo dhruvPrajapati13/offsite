@@ -35,7 +35,7 @@ export default function AdvancesPage() {
           {outstanding > 0 && <span className="text-text"> Outstanding: {formatINR(outstanding)}</span>}
         </p>
         {canCreate && (
-          <Button onClick={() => setAdding(true)}>
+          <Button className="phone:w-full" onClick={() => setAdding(true)}>
             <Plus className="h-4 w-4" /> Give advance
           </Button>
         )}
@@ -50,7 +50,7 @@ export default function AdvancesPage() {
             Advances you give are recorded as money out in Finance and recovered through payroll.
           </EmptyState>
         ) : (
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="card-table w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Person</th>
@@ -65,16 +65,16 @@ export default function AdvancesPage() {
             <tbody>
               {advances.data.map((a) => (
                 <tr key={a.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5" data-cell="title">
                     <p className="font-medium">{a.name}</p>
                     {(a.note || a.account) && <p className="text-xs text-muted">{[a.note, a.account].filter(Boolean).join(" · ")}</p>}
                   </td>
-                  <td className="px-4 py-2.5 text-muted">{formatDate(a.date)}</td>
-                  <td className="num px-4 py-2.5 text-right">{formatINR(a.amount)}</td>
-                  <td className="num px-4 py-2.5 text-right text-muted">{formatINR(a.monthlyRecovery)}</td>
+                  <td className="px-4 py-2.5 text-muted" data-cell="meta">{formatDate(a.date)}</td>
+                  <td className="num px-4 py-2.5 text-right phone:text-muted" data-cell="status" data-before="of">{formatINR(a.amount)}</td>
+                  <td className="num px-4 py-2.5 text-right text-muted" data-cell={a.outstanding > 0 ? "meta" : undefined} data-after="a month">{formatINR(a.monthlyRecovery)}</td>
                   <td className="num px-4 py-2.5 text-right text-muted">{formatINR(a.recovered)}</td>
-                  <td className="num px-4 py-2.5 text-right font-medium">{a.outstanding > 0 ? formatINR(a.outstanding) : <Badge tone="green">Recovered</Badge>}</td>
-                  <td className="pr-2">
+                  <td className="num px-4 py-2.5 text-right font-medium" data-cell="amount">{a.outstanding > 0 ? formatINR(a.outstanding) : <Badge tone="green">Recovered</Badge>}</td>
+                  <td className="pr-2" data-cell="menu">
                     <RowMenu items={[{ label: "Delete", danger: true, onClick: () => setRemoving(a), hidden: !canDelete || a.recovered > 0 }]} />
                   </td>
                 </tr>

@@ -44,7 +44,7 @@ export default function DesignPage() {
             </Chip>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 phone:w-full phone:flex-wrap phone:gap-2 phone:[&>button]:grow">
           {pending > 0 && <span className="text-xs text-amber-700">{pending} awaiting review</span>}
           {canEdit && (
             <Button onClick={() => setUploading(true)}>
@@ -104,7 +104,7 @@ function Chip({ active, onClick, count, children }: { active: boolean; onClick: 
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        "rounded-full border px-3 py-1 text-xs font-medium",
+        "rounded-full border px-3 py-1 text-xs font-medium phone:py-2 phone:text-[13px]",
         active ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-muted hover:text-text",
       )}
     >

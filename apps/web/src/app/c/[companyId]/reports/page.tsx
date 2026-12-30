@@ -48,7 +48,7 @@ function Reports() {
         title="Reports"
         description="View reports, export to Excel or print as PDF."
         actions={!!catalogue.data?.length && (
-          <div className="relative w-72 max-w-full">
+          <div className="relative w-72 max-w-full phone:w-full">
             <Search className="pointer-events-none absolute top-3 left-3 size-4 text-muted" aria-hidden />
             <Input
               aria-label="Search reports"
@@ -58,7 +58,7 @@ function Reports() {
               onChange={(event) => setSearch(event.target.value)}
             />
             {search && (
-              <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute top-1 right-1 rounded-md p-2 text-muted hover:bg-surface">
+              <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute top-1 right-1 rounded-md p-2 phone:p-2.5 text-muted hover:bg-surface">
                 <X size={16} />
               </button>
             )}
@@ -120,7 +120,7 @@ function ReportRow({ report: r }: { report: ReportCatalogueItem }) {
         <p className="text-sm font-medium group-hover:text-brand-700">{r.title}</p>
         <p className="mt-0.5 text-xs leading-5 text-muted">{r.description}</p>
       </Link>
-      <Link href={href} className="rounded-md p-2 text-muted hover:bg-surface hover:text-text" aria-label={`View ${r.title}`} title="View">
+      <Link href={href} className="rounded-md p-2 text-muted hover:bg-surface hover:text-text phone:hidden" aria-label={`View ${r.title}`} title="View">
         <Eye className="h-4 w-4" />
       </Link>
       <Button

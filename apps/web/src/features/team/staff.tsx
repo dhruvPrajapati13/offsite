@@ -32,12 +32,12 @@ export function StaffDirectory() {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <div className="relative w-full sm:w-72">
+      <div className="mb-4 flex flex-wrap gap-2 phone:flex-nowrap">
+        <div className="relative w-full phone:min-w-0 phone:flex-1 md:w-72">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <Input aria-label="Search staff" placeholder="Search by name, role or designation" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <Select aria-label="Staff type" className="w-40" value={type} onChange={(e) => setType(e.target.value)}>
+        <Select aria-label="Staff type" className="w-40 phone:w-32 phone:shrink-0" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All staff</option>
           {STAFF_TYPES.map((t) => (
             <option key={t} value={t}>
@@ -54,7 +54,7 @@ export function StaffDirectory() {
         ) : !rows.length ? (
           <EmptyState title="No one matches">Add people from Settings › Team & access.</EmptyState>
         ) : (
-          <table className="w-full text-sm">
+          <table className="card-table w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Person</th>
@@ -67,7 +67,7 @@ export function StaffDirectory() {
             <tbody>
               {rows.map((s) => (
                 <tr key={s.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5" data-cell="title">
                     <div className="flex items-center gap-2.5">
                       <Avatar name={s.name} size="sm" color="#334155" />
                       <div className="min-w-0">
@@ -85,7 +85,7 @@ export function StaffDirectory() {
                   <td className="hidden px-4 py-2.5 text-muted lg:table-cell">
                     {s.branch?.name ?? "—"} · {formatDate(s.joiningDate)}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 phone:ml-9.5 phone:flex phone:flex-wrap phone:items-center phone:gap-x-2" data-cell="meta">
                     <StatusChip status={s.today.status} />
                     <p className="mt-0.5 text-xs text-muted">
                       {s.today.project?.name ?? (s.today.status ? "Office" : "")}
@@ -93,7 +93,7 @@ export function StaffDirectory() {
                       {s.today.punchOut ? `, out ${formatTime(s.today.punchOut)}` : ""}
                     </p>
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-4 py-2.5 text-right" data-cell="menu">
                     {canEdit && (
                       <Button variant="ghost" size="sm" onClick={() => setEditing(s)}>
                         Edit

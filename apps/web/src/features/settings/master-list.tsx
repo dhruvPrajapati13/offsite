@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
@@ -75,7 +76,7 @@ export function MasterList({
 
   return (
     <Card>
-      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 phone:px-4">
         <div>
           <h2 className="text-sm font-semibold">{title}</h2>
           <p className="mt-0.5 text-xs text-muted">{description}</p>
@@ -93,12 +94,21 @@ export function MasterList({
       ) : (
         <ul className="divide-y divide-line">
           {list.data.map((row) => (
-            <li key={row.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
-              {fields.map((f, i) => (
-                <span key={f.key} className={i === 0 ? `${f.width ?? "flex-1"} font-medium` : `${f.width ?? "flex-1"} text-muted truncate`}>
-                  {(f.pick ? list.data.find((r) => r.id === row[f.key])?.name : row[f.key]) || "—"}
-                </span>
-              ))}
+            <li key={row.id} className="flex items-center gap-3 px-5 py-2.5 text-sm phone:px-4 phone:py-1.5">
+              {/* On a phone the first two sit side by side and the rest go under them, when filled in. */}
+              <div className="contents phone:flex phone:min-w-0 phone:flex-1 phone:flex-wrap phone:gap-x-3">
+                {fields.map((f, i) => {
+                  const value = f.pick ? list.data.find((r) => r.id === row[f.key])?.name : row[f.key];
+                  return (
+                    <span
+                      key={f.key}
+                      className={cn(f.width ?? "flex-1", i === 0 ? "font-medium" : "truncate text-muted", i === 1 && "phone:text-text", i > 1 && (value ? "phone:w-full phone:flex-none phone:text-xs" : "phone:hidden"))}
+                    >
+                      {value || "—"}
+                    </span>
+                  );
+                })}
+              </div>
               {canEdit && (
                 <RowMenu
                   items={[

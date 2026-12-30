@@ -65,12 +65,17 @@ export function SearchSelect({
   function place() {
     const r = trigger.current?.getBoundingClientRect();
     if (!r) return;
-    const below = window.innerHeight - r.bottom - 8;
-    const above = r.top - 8;
+    // The part of the screen a phone's keyboard leaves free.
+    const view = window.visualViewport;
+    const viewTop = view?.offsetTop ?? 0;
+    const below = viewTop + (view?.height ?? window.innerHeight) - r.bottom - 8;
+    const above = r.top - viewTop - 8;
     const up = below < 260 && above > below;
+    const screen = document.documentElement.clientWidth;
+    const width = Math.min(Math.max(r.width, 260), screen - 16);
     setPos({
-      left: r.left,
-      width: Math.max(r.width, 260),
+      left: Math.max(8, Math.min(r.left, screen - width - 8)),
+      width,
       maxHeight: Math.min(360, up ? above : below),
       ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
     });
@@ -97,6 +102,7 @@ export function SearchSelect({
     if (!open) return;
     const onMove = () => place();
     window.addEventListener("resize", onMove);
+    window.visualViewport?.addEventListener("resize", onMove);
     window.addEventListener("scroll", onMove, true);
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
@@ -105,6 +111,7 @@ export function SearchSelect({
     document.addEventListener("mousedown", onDown);
     return () => {
       window.removeEventListener("resize", onMove);
+      window.visualViewport?.removeEventListener("resize", onMove);
       window.removeEventListener("scroll", onMove, true);
       document.removeEventListener("mousedown", onDown);
     };
@@ -195,7 +202,7 @@ export function SearchSelect({
                 aria-label={searchPlaceholder}
                 aria-controls={listId}
                 aria-activedescendant={listId && filtered[active] ? `${listId}-${active}` : undefined}
-                className="h-8 w-full rounded-md bg-surface pl-8 pr-2 text-sm placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                className="h-8 w-full rounded-md bg-surface phone:h-10 pl-8 pr-2 text-sm placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </div>
             <ul ref={list} id={listId} role="listbox" className="flex-1 overflow-y-auto p-1">
@@ -213,7 +220,7 @@ export function SearchSelect({
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => pick(o.value)}
                       className={cn(
-                        "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm",
+                        "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm phone:py-3",
                         i === active ? "bg-ink-50" : "",
                         !o.value && "text-muted",
                       )}

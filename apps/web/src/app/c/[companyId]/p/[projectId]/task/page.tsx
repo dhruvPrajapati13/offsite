@@ -1,16 +1,18 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ChevronDown, ChevronRight, GanttChart, Link2, List, ListChecks, Plus, RefreshCw } from "lucide-react";
 import { TASK_STATUS_LABELS, TASK_STATUSES, type TaskStatus } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatDate } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { useOpenParam } from "@/lib/use-open-param";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { Avatar, Badge, Card, EmptyState, ErrorState, ProgressBar, RowMenu, Spinner, segItem, segTrack } from "@/components/ui/misc";
@@ -36,6 +38,7 @@ function ProjectTasks() {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
   const canEdit = usePermission("project", "edit");
   const canDelete = usePermission("project", "delete");
+  const phone = useIsPhone();
   const list = useTasks(projectId);
   const invalidate = useInvalidateTasks(projectId);
   const [view, setView] = useState<"list" | "timeline">("list");
@@ -109,7 +112,7 @@ function ProjectTasks() {
         <Badge tone={meta.tone}>{meta.label}</Badge>
         {t.delayDays > 0 && <Badge tone="red">{t.delayDays}d late</Badge>}
         {t.readyToComplete && canEdit && (
-          <button onClick={() => setStatus({ task: t, initial: "completed" })} className="text-xs font-medium text-brand-700 hover:underline">
+          <button onClick={() => setStatus({ task: t, initial: "completed" })} className="text-xs font-medium text-brand-700 hover:underline phone:py-2">
             Mark completed
           </button>
         )}
@@ -134,7 +137,7 @@ function ProjectTasks() {
             </>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 phone:w-full phone:*:grow">
           <div className={segTrack} role="tablist" aria-label="View">
             {(
               [
@@ -142,7 +145,7 @@ function ProjectTasks() {
                 ["timeline", "Timeline", <GanttChart key="g" className="h-3.5 w-3.5" />],
               ] as const
             ).map(([key, label, icon]) => (
-              <button key={key} role="tab" aria-selected={view === key} onClick={() => setView(key)} className={segItem(view === key)}>
+              <button key={key} role="tab" aria-selected={view === key} onClick={() => setView(key)} className={segItem(view === key, "phone:grow")}>
                 {icon} {label}
               </button>
             ))}
@@ -161,26 +164,32 @@ function ProjectTasks() {
       </div>
 
       {tasks.length > 0 && (
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:flex">
-          <Input aria-label="Search tasks" placeholder="Search tasks" className="col-span-2 sm:w-64" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
-          <Select aria-label="Status" className="sm:w-44" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value }))}>
-            <option value="">Any status</option>
-            <option value="late">Late</option>
-            {TASK_STATUSES.map((x) => (
-              <option key={x} value={x}>
-                {TASK_STATUS_LABELS[x]}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="Assigned to" className="sm:w-44" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
-            <option value="">Anyone</option>
-            <option value="none">Unassigned</option>
-            {people.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
+        <div className="mb-3">
+          <FilterBar
+            search={<Input aria-label="Search tasks" placeholder="Search tasks" className="w-64" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />}
+            count={[filter.status, filter.person].filter(Boolean).length}
+            onClear={() => setFilter((f) => ({ ...NO_FILTER, search: f.search }))}
+            phoneClear
+          >
+            <Select aria-label="Status" className="w-44" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value }))}>
+              <option value="">Any status</option>
+              <option value="late">Late</option>
+              {TASK_STATUSES.map((x) => (
+                <option key={x} value={x}>
+                  {TASK_STATUS_LABELS[x]}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="Assigned to" className="w-44" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
+              <option value="">Anyone</option>
+              <option value="none">Unassigned</option>
+              {people.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </FilterBar>
         </div>
       )}
 
@@ -209,26 +218,26 @@ function ProjectTasks() {
           <TaskTimeline tasks={visible} all={found} calendar={calendarOf(list.data)} onOpen={(t) => setOpenId(t.id)} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Task</th>
-                  <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Assigned to</th>
-                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">Schedule</th>
-                  <th className="hidden px-4 py-2.5 font-medium sm:table-cell">Progress</th>
-                  <th className="hidden px-4 py-2.5 font-medium sm:table-cell">Status</th>
+                  <th className="px-4 py-2.5 font-medium max-lg:hidden">Assigned to</th>
+                  <th className="px-4 py-2.5 font-medium">Schedule</th>
+                  <th className="px-4 py-2.5 font-medium">Progress</th>
+                  <th className="px-4 py-2.5 font-medium">Status</th>
                   <th className="w-12" />
                 </tr>
               </thead>
               <tbody>
                 {visible.map((t) => (
-                  <tr key={t.id} className={cn("border-b border-line last:border-0 hover:bg-surface/70", t.isGroup && "bg-surface/40")}>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-1.5" style={{ paddingLeft: (t.level - 1) * 16 }}>
+                  <tr key={t.id} className={cn("border-b border-line last:border-0 hover:bg-surface/70", t.isGroup && "bg-surface/40")} style={{ "--indent": `${(t.level - 1) * 16}px` } as CSSProperties}>
+                    <td data-cell="title" className="px-4 py-2.5">
+                      <div className="flex items-center gap-1.5 md:pl-(--indent)">
                         {t.isGroup && !filtering && (
                           <button
                             onClick={() => toggleGroup(t.id)}
-                            className="rounded p-0.5 text-muted hover:bg-surface hover:text-text"
+                            className="rounded p-0.5 text-muted hover:bg-surface hover:text-text phone:-my-2 phone:-ml-2 phone:p-2"
                             aria-label={collapsed.has(t.id) ? `Expand ${t.name}` : `Collapse ${t.name}`}
                             aria-expanded={!collapsed.has(t.id)}
                           >
@@ -238,32 +247,31 @@ function ProjectTasks() {
                         <button onClick={() => setOpenId(t.id)} className={cn("text-left hover:text-brand-700", t.isGroup && "font-semibold", t.status === "cancelled" && "text-muted line-through")}>
                           {t.name}
                         </button>
-                        {t.dependencies.length > 0 && <LinkMark task={t} />}
+                        {t.dependencies.length > 0 && !(phone && t.dependencyConflict) && <LinkMark task={t} />}
                       </div>
-                      <div className="mt-1 sm:hidden" style={{ paddingLeft: (t.level - 1) * 16 }}>
-                        {statusCell(t)}
-                        <div className="mt-1.5">
-                          <ProgressBar value={t.progress} />
-                        </div>
-                      </div>
+                      {phone && t.dependencyConflict && (
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-800">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden /> {linkNote(t)}
+                        </p>
+                      )}
                     </td>
-                    <td className="hidden px-4 py-2.5 lg:table-cell">
+                    <td data-cell={t.assignee ? "status" : undefined} className="px-4 py-2.5 md:max-lg:hidden">
                       {t.assignee ? (
                         <span className="flex items-center gap-2">
                           <Avatar name={t.assignee.name} size="sm" color="#334155" />
-                          <span className="truncate">{t.assignee.name}</span>
+                          <span className="truncate phone:max-w-28">{t.assignee.name}</span>
                         </span>
                       ) : (
                         <span className="text-muted">—</span>
                       )}
                     </td>
-                    <td className="hidden whitespace-nowrap px-4 py-2.5 md:table-cell">
+                    <td data-cell="meta" className="whitespace-nowrap px-4 py-2.5">
                       {formatDate(t.startDate)} – {formatDate(t.endDate)}
                       <span className="block text-xs text-muted">
                         {t.workingDays} working {t.workingDays === 1 ? "day" : "days"}
                       </span>
                     </td>
-                    <td className="hidden px-4 py-2.5 sm:table-cell">
+                    <td data-cell="status" className="px-4 py-2.5 phone:-order-1">
                       <ProgressBar value={t.progress} />
                       {!t.isGroup && (
                         <span className="num block text-xs text-muted">
@@ -271,8 +279,8 @@ function ProjectTasks() {
                         </span>
                       )}
                     </td>
-                    <td className="hidden px-4 py-2.5 sm:table-cell">{statusCell(t)}</td>
-                    <td className="px-2">{menu(t)}</td>
+                    <td data-cell="meta" className="px-4 py-2.5 phone:-order-1">{statusCell(t)}</td>
+                    <td data-cell="menu" className="px-2">{menu(t)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -304,8 +312,11 @@ function ProjectTasks() {
   );
 }
 
+const linkNote = (t: Task) =>
+  t.dependencyConflict ? `Planned before ${formatDate(t.earliestStart)}, the first day its links allow` : `Starts ${t.dependencies.map(linkText).join(", ")}`;
+
 function LinkMark({ task: t }: { task: Task }) {
-  const text = t.dependencyConflict ? `Planned before ${formatDate(t.earliestStart)}, the first day its links allow` : `Starts ${t.dependencies.map(linkText).join(", ")}`;
+  const text = linkNote(t);
   const Icon = t.dependencyConflict ? AlertTriangle : Link2;
   return (
     <span className={cn("inline-flex shrink-0", t.dependencyConflict ? "text-amber-accent" : "text-muted")} title={text}>

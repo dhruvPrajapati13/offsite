@@ -702,8 +702,8 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
                       </Button>
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[560px] text-sm">
-                        <thead>
+                      <table className="w-full min-w-[560px] text-sm phone:block phone:min-w-0">
+                        <thead className="phone:hidden">
                           <tr className="text-left text-xs text-muted">
                             <th className="pb-1.5 font-medium">Description</th>
                             <th className="w-20 pb-1.5 font-medium">Qty</th>
@@ -713,28 +713,28 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
                             <th className="w-8" />
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="phone:block phone:space-y-2.5">
                           {items.fields.map((f, i) => {
                             const e = errors.items?.[i];
                             return (
-                              <tr key={f.id} className="align-top">
-                                <td className="py-1 pr-2">
+                              <tr key={f.id} className={cn("align-top", ITEM_CARD)}>
+                                <td data-top="Description" className="py-1 pr-2 phone:col-span-3">
                                   <Input aria-label={`Item ${i + 1} description`} aria-invalid={!!e?.description} {...r(`items.${i}.description`)} />
                                   {e?.description && <p className="mt-0.5 text-xs text-red-600">{e.description.message}</p>}
                                 </td>
-                                <td className="py-1 pr-2">
+                                <td data-top="Qty" className="py-1 pr-2">
                                   <Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" aria-invalid={!!e?.quantity} {...r(`items.${i}.quantity`)} />
                                   {e?.quantity && <p className="mt-0.5 text-xs text-red-600">{e.quantity.message}</p>}
                                 </td>
-                                <td className="py-1 pr-2">
+                                <td data-top="Unit" className="py-1 pr-2">
                                   <Input aria-label={`Item ${i + 1} unit`} {...r(`items.${i}.unit`)} />
                                 </td>
-                                <td className="py-1 pr-2">
+                                <td data-top="Rate (₹)" className="py-1 pr-2">
                                   <Input aria-label={`Item ${i + 1} rate`} inputMode="decimal" aria-invalid={!!e?.rate} {...r(`items.${i}.rate`)} />
                                   {e?.rate && <p className="mt-0.5 text-xs text-red-600">{e.rate.message}</p>}
                                 </td>
-                                <td className="num py-1 pt-2 text-right">{formatINR(totals.items[i]?.amount ?? 0, true)}</td>
-                                <td className="py-1 pl-1">
+                                <td className="num py-1 pt-2 text-right phone:col-span-2 phone:self-center phone:text-left phone:font-medium phone:before:font-normal phone:before:text-muted phone:before:content-['Amount_']">{formatINR(totals.items[i]?.amount ?? 0, true)}</td>
+                                <td className="py-1 pl-1 phone:text-right">
                                   <Button variant="ghost" size="icon" onClick={() => items.remove(i)} aria-label={`Remove item ${i + 1}`} disabled={items.fields.length === 1}>
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -828,6 +828,10 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
     </>
   );
 }
+
+/** On phones each item is a small form: the description on its own line, then quantity, unit and rate with their labels. */
+const ITEM_CARD =
+  "phone:grid phone:grid-cols-3 phone:gap-2 phone:rounded-lg phone:border phone:border-line phone:p-3 phone:*:p-0 phone:*:data-top:before:mb-1 phone:*:data-top:before:block phone:*:data-top:before:text-xs phone:*:data-top:before:text-muted phone:*:data-top:before:content-[attr(data-top)]";
 
 function TotalRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
