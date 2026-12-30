@@ -70,7 +70,7 @@ export default function PayrollRunPage() {
             {r.paidAt ? ` · paid ${formatDate(r.paidAt)}${r.account ? ` from ${r.account.name}` : ""}` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 phone:w-full phone:*:grow">
           <Button variant="secondary" onClick={() => downloadFile(`${base}/export`, `salary-register-${r.month}.xlsx`)}>
             <Download className="h-4 w-4" /> Salary register
           </Button>
@@ -97,7 +97,7 @@ export default function PayrollRunPage() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 phone:grid-cols-2 phone:gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Gross pay (with overtime)" value={formatINR(totals.gross)} />
         <Stat label="Deductions and TDS" value={formatINR(round2(totals.deductions))} />
         <Stat label="Advance recovered" value={formatINR(round2(totals.advance))} />
@@ -106,7 +106,7 @@ export default function PayrollRunPage() {
 
       <div className="space-y-5">
         <Card className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="card-table w-full min-w-[860px] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Person</th>
@@ -142,7 +142,7 @@ export default function PayrollRunPage() {
             </tbody>
             <tfoot>
               <tr className="border-t border-line bg-surface/60 font-medium">
-                <td className="px-4 py-2.5">Total</td>
+                <td className="px-4 py-2.5" data-cell="title">Total</td>
                 <td />
                 <td className="num px-3 py-2.5 text-right">{formatINR(round2(r.items.reduce((s, i) => s + i.gross, 0)))}</td>
                 <td className="num px-3 py-2.5 text-right">{formatINR(round2(r.items.reduce((s, i) => s + i.overtimePay, 0)))}</td>
@@ -150,7 +150,7 @@ export default function PayrollRunPage() {
                 <td className="num px-3 py-2.5 text-right">{formatINR(round2(r.items.reduce((s, i) => s + i.tds, 0)))}</td>
                 <td className="num px-3 py-2.5 text-right">{formatINR(round2(totals.advance))}</td>
                 <td className="num px-3 py-2.5 text-right">{formatINR(round2(r.items.reduce((s, i) => s + i.adjustment, 0)))}</td>
-                <td className="num px-4 py-2.5 text-right">{formatINR(r.totalNet)}</td>
+                <td className="num px-4 py-2.5 text-right" data-cell="amount">{formatINR(r.totalNet)}</td>
                 <td />
               </tr>
             </tfoot>
@@ -214,9 +214,9 @@ export default function PayrollRunPage() {
 
 function Stat({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
-    <Card className="px-4 py-3.5">
+    <Card className="px-4 py-3.5 phone:px-3 phone:py-2.5">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={cn("num mt-1 text-xl tracking-tight", strong ? "font-semibold text-brand-700" : "font-semibold")}>{value}</p>
+      <p className={cn("num mt-1 text-xl tracking-tight phone:text-lg", strong ? "font-semibold text-brand-700" : "font-semibold")}>{value}</p>
     </Card>
   );
 }
@@ -243,8 +243,8 @@ function ItemRow({
   const breakdown = `Present ${i.presentDays}, half days ${i.halfDays}, paid leave ${i.paidLeaveDays}, week-offs ${i.weekOffDays}, holidays ${i.holidayDays}, unpaid leave ${i.unpaidLeaveDays}, absent ${i.absentDays}`;
   return (
     <tr className="border-b border-line last:border-0 hover:bg-surface/50">
-      <td className="px-4 py-2.5">
-        <button onClick={onOpen} className="text-left hover:text-brand-700">
+      <td className="px-4 py-2.5" data-cell="title">
+        <button onClick={onOpen} className="text-left hover:text-brand-700 phone:block phone:w-full">
           <span className="block font-medium">{i.name}</span>
           <span className="block text-xs text-muted">
             {i.designation ? `${i.designation} · ` : ""}
@@ -252,28 +252,30 @@ function ItemRow({
           </span>
         </button>
       </td>
-      <td className="num px-3 py-2.5 text-right" title={breakdown}>
-        {i.payableDays}
-        <span className="text-xs text-muted"> / {i.daysInMonth}</span>
-        {i.absentDays + i.unpaidLeaveDays > 0 && <span className="block text-[11px] text-red-700">{i.absentDays + i.unpaidLeaveDays} unpaid</span>}
+      <td className="num px-3 py-2.5 text-right" title={breakdown} data-label="Payable days">
+        <div>
+          {i.payableDays}
+          <span className="text-xs text-muted"> / {i.daysInMonth}</span>
+          {i.absentDays + i.unpaidLeaveDays > 0 && <span className="block text-[11px] text-red-700">{i.absentDays + i.unpaidLeaveDays} unpaid</span>}
+        </div>
       </td>
       <td className="num px-3 py-2.5 text-right">{formatINR(i.gross)}</td>
       <td className="num px-3 py-2.5 text-right text-muted">{i.overtimePay ? formatINR(i.overtimePay) : "—"}</td>
       <td className="num px-3 py-2.5 text-right text-muted">{formatINR(i.totalDeductions)}</td>
-      <td className="px-3 py-2 text-right">
+      <td className="px-3 py-2 text-right" data-label={editable || i.tds ? "TDS" : undefined}>
         {editable ? (
-          <Input aria-label={`TDS for ${i.name}`} inputMode="decimal" className="num h-8 w-24 text-right" placeholder="0" value={tds} onChange={(e) => setTds(e.target.value)} onBlur={save} />
+          <Input aria-label={`TDS for ${i.name}`} inputMode="decimal" className="num h-8 w-24 text-right phone:h-10 phone:w-32" placeholder="0" value={tds} onChange={(e) => setTds(e.target.value)} onBlur={save} />
         ) : (
           <span className="num text-muted">{i.tds ? formatINR(i.tds) : "—"}</span>
         )}
       </td>
       <td className="num px-3 py-2.5 text-right text-muted">{i.advanceRecovery ? formatINR(i.advanceRecovery) : "—"}</td>
-      <td className="px-3 py-2 text-right">
+      <td className="px-3 py-2 text-right" data-label={editable || i.adjustment ? "Adjustment" : undefined}>
         {editable ? (
           <Input
             aria-label={`Adjustment for ${i.name}`}
             inputMode="decimal"
-            className="num h-8 w-24 text-right"
+            className="num h-8 w-24 text-right phone:h-10 phone:w-32"
             placeholder="0"
             value={adjustment}
             onChange={(e) => setAdjustment(e.target.value)}
@@ -283,10 +285,10 @@ function ItemRow({
           <span className={cn("num", i.adjustment < 0 ? "text-red-700" : "text-muted")}>{i.adjustment ? formatINR(i.adjustment) : "—"}</span>
         )}
       </td>
-      <td className="num px-4 py-2.5 text-right font-semibold">{formatINR(i.net)}</td>
-      <td className="pr-3">
+      <td className="num px-4 py-2.5 text-right font-semibold" data-cell="amount">{formatINR(i.net)}</td>
+      <td className="pr-3" data-cell="menu">
         {payslipHref && (
-          <Link href={payslipHref} className="inline-flex rounded-md p-1.5 text-muted hover:bg-surface hover:text-text" aria-label={`Payslip for ${i.name}`} title="Payslip">
+          <Link href={payslipHref} className="inline-flex rounded-md p-1.5 text-muted hover:bg-surface hover:text-text phone:p-3" aria-label={`Payslip for ${i.name}`} title="Payslip">
             <FileText className="h-4 w-4" />
           </Link>
         )}

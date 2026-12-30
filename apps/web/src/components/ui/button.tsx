@@ -14,9 +14,9 @@ const variants: Record<Variant, string> = {
   "outline-danger": "border border-red-200 text-red-700 bg-white shadow-xs hover:bg-red-50",
 };
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px] gap-1.5",
+  sm: "h-8 px-3 text-[13px] gap-1.5 phone:h-10",
   md: "h-10 px-4 text-sm gap-2",
-  icon: "h-8 w-8 justify-center",
+  icon: "h-8 w-8 justify-center phone:size-10",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -35,7 +35,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center rounded-[10px] font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55 [&_svg]:shrink-0",
+        "inline-flex items-center rounded-[10px] font-semibold whitespace-nowrap phone:justify-center transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55 [&_svg]:shrink-0",
         variants[variant],
         sizes[size],
         className,

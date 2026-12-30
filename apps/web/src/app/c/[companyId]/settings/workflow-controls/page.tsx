@@ -59,29 +59,29 @@ function ControlsForm({ saved }: { saved: WorkflowControls }) {
 
   return (
     <div className="space-y-5">
-      <Card className="p-5">
+      <Card className="p-5 phone:p-4">
         <h2 className="text-sm font-semibold">Limits</h2>
         <p className="mt-1 text-sm text-muted">“Needs approval” saves the entry and sends it through your approval rules, or to an Admin if no rule fits.</p>
         <div className="mt-4 divide-y divide-line">
           {LIMITS.map((l) => (
             <div key={l.key} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
               <label htmlFor={l.key} className="min-w-52 flex-1 text-sm font-medium">{l.label}<span className="block text-xs font-normal text-muted">{l.hint}</span></label>
-              <Select id={l.key} className="w-44" value={v[l.key]} onChange={(e) => setV({ ...v, [l.key]: e.target.value })}>{l.modes.map((m) => <option key={m} value={m}>{LIMIT_MODE_LABELS[m]}</option>)}</Select>
+              <Select id={l.key} className="w-44 phone:w-full" value={v[l.key]} onChange={(e) => setV({ ...v, [l.key]: e.target.value })}>{l.modes.map((m) => <option key={m} value={m}>{LIMIT_MODE_LABELS[m]}</option>)}</Select>
             </div>
           ))}
         </div>
       </Card>
-      <Card className="p-5">
+      <Card className="p-5 phone:p-4">
         <h2 className="text-sm font-semibold">Always ask for</h2>
         <div className="mt-4 space-y-4">{REQUIRED.map((r) => <Checkbox key={r.key} label={r.label} description={r.hint} checked={v[r.key]} onChange={(e) => setV({ ...v, [r.key]: e.target.checked })} />)}</div>
       </Card>
-      <Card className="p-5">
+      <Card className="p-5 phone:p-4">
         <h2 className="text-sm font-semibold">Old entries</h2>
         <Field label="Lock entries older than (days)" className="mt-4 max-w-xs" error={err.get("backdateDays")} hint="Only Admins can add, change or delete older ones. Leave empty for no limit.">
           {(p) => <Input {...p} inputMode="numeric" value={v.backdateDays} onChange={(e) => setV({ ...v, backdateDays: e.target.value })} placeholder="No limit" />}
         </Field>
       </Card>
-      <Button onClick={save} loading={saving}>Save controls</Button>
+      <Button className="phone:w-full" onClick={save} loading={saving}>Save controls</Button>
     </div>
   );
 }

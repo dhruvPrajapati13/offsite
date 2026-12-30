@@ -1,30 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Select } from "@/components/ui/form";
+import { SectionSheet } from "./section-sheet";
 
 type Section = { slug: string; label: string; icon: LucideIcon };
 
 export function SectionLinks({ title, base, sections }: { title: string; base: string; sections: Section[] }) {
   const pathname = usePathname();
-  const router = useRouter();
   const slug = pathname.slice(base.length + 1).split("/")[0];
   const current = sections.find((s) => s.slug === slug) ?? sections.find((s) => !s.slug);
   const path = (slug: string) => slug ? `${base}/${slug}` : base;
 
   return (
-    <nav className="@container mb-6" aria-label={`${title} sections`}>
-      <Select
-        className="w-full font-medium text-brand-700 @min-[43rem]:hidden"
-        aria-label={`${title} section`}
-        value={current?.slug ?? ""}
-        onChange={(event) => router.push(path(event.target.value))}
-      >
-        {!current && <option value="" disabled>Choose section</option>}
-        {sections.map((s) => <option key={s.slug} value={s.slug}>{s.label}</option>)}
-      </Select>
+    <nav className="@container mb-6 phone:mb-4" aria-label={`${title} sections`}>
+      <SectionSheet title={title} sections={sections} current={current?.slug} href={path} className="@min-[43rem]:hidden" />
       <div className="hidden flex-wrap gap-1 rounded-2xl border border-line bg-white p-1.5 shadow-xs @min-[43rem]:flex">
         {sections.map(({ slug, label, icon: Icon }) => (
           <Link

@@ -89,8 +89,8 @@ function OrderView() {
             <h2 className="mt-1.5 flex flex-wrap items-center gap-2 text-lg font-semibold">{o.title} <OrderBadge order={o} /></h2>
             <p className="text-xs text-muted">{o.party.name} · {o.number} · {formatDate(o.date)}{o.startDate || o.endDate ? ` · ${o.startDate ? formatDate(o.startDate) : "…"} to ${o.endDate ? formatDate(o.endDate) : "…"}` : ""}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {live && mayCreate && finCreate && money && <Button onClick={() => setOpen({ kind: "bill" })}><Plus className="h-4 w-4" /> Record bill</Button>}
+          <div className="flex flex-wrap items-center gap-2 phone:w-full phone:[&>button]:grow">
+            {live && mayCreate && finCreate && money && <Button className="phone:w-full" onClick={() => setOpen({ kind: "bill" })}><Plus className="h-4 w-4" /> Record bill</Button>}
             {o.status === "open" && canEdit && <Button variant="secondary" onClick={() => setOpen({ kind: "edit" })}><Pencil className="h-4 w-4" /> Edit</Button>}
             <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
             <RowMenu
@@ -122,34 +122,26 @@ function OrderView() {
         {tab === "work" && (
           <>
             <Card className="overflow-x-auto">
-              <table className="w-full text-sm sm:min-w-[720px]">
+              <table className="card-table w-full text-sm md:min-w-[720px]">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-4 py-2.5 font-medium">Item</th>
                     <th className="px-3 py-2.5 text-right font-medium">Order</th>
-                    <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Measured</th>
-                    <th className="hidden px-3 py-2.5 font-medium sm:table-cell">Progress</th>
-                    {money && <><th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Billed</th><th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Rate</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></>}
-                    {live && o.canMeasure && <th className="hidden w-28 sm:table-cell" />}
+                    <th className="px-3 py-2.5 text-right font-medium">Measured</th>
+                    <th className="px-3 py-2.5 font-medium">Progress</th>
+                    {money && <><th className="px-3 py-2.5 text-right font-medium">Billed</th><th className="px-3 py-2.5 text-right font-medium">Rate</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></>}
+                    {live && o.canMeasure && <th className="w-28" />}
                   </tr>
                 </thead>
                 <tbody>
                   {o.items.map((i) => (
                     <tr key={i.id} className="border-b border-line last:border-0">
-                      <td className="px-4 py-3">
-                        {i.description}
-                        {/* On a phone, what is done and the button sit under the item, not off to the side. */}
-                        <div className="mt-1.5 space-y-2 sm:hidden">
-                          <p className="text-xs text-muted">{fmtQty(i.doneQty)} {i.unit} measured</p>
-                          <ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} />
-                          {live && o.canMeasure && <Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button>}
-                        </div>
-                      </td>
-                      <td className="num whitespace-nowrap px-3 py-3 text-right">{fmtQty(i.quantity)} {i.unit}</td>
-                      <td className={`num hidden px-3 py-3 text-right font-medium sm:table-cell ${i.doneQty > i.quantity ? "text-amber-700" : ""}`}>{fmtQty(i.doneQty)}</td>
-                      <td className="hidden px-3 py-3 sm:table-cell"><ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} /></td>
-                      {money && <><td className="num hidden px-3 py-3 text-right sm:table-cell">{fmtQty(i.billedQty)}</td><td className="num hidden px-3 py-3 text-right sm:table-cell">{formatINR(i.rate, true)}</td><td className="num px-4 py-3 text-right">{formatINR(i.amount, true)}</td></>}
-                      {live && o.canMeasure && <td className="hidden px-3 py-3 text-right sm:table-cell"><Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button></td>}
+                      <td data-cell="title" className="px-4 py-3">{i.description}</td>
+                      <td data-cell="meta" data-before="Ordered" className="num whitespace-nowrap px-3 py-3 text-right">{fmtQty(i.quantity)} {i.unit}</td>
+                      <td data-cell="status" data-after="measured" className={`num px-3 py-3 text-right font-medium ${i.doneQty > i.quantity ? "text-amber-700" : ""}`}>{fmtQty(i.doneQty)}</td>
+                      <td data-cell="meta" className="px-3 py-3"><ProgressBar value={i.quantity ? (i.doneQty / i.quantity) * 100 : 0} /></td>
+                      {money && <><td className="num px-3 py-3 text-right">{fmtQty(i.billedQty)}</td><td className="num px-3 py-3 text-right">{formatINR(i.rate, true)}</td><td data-cell="amount" className="num px-4 py-3 text-right">{formatINR(i.amount, true)}</td></>}
+                      {live && o.canMeasure && <td data-cell="status" className="px-3 py-3 text-right"><Button size="sm" variant="secondary" aria-label={`Measure ${i.description}`} onClick={() => setOpen({ kind: "measure", item: i })}><Ruler className="h-3.5 w-3.5" /> Measure</Button></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -163,7 +155,7 @@ function OrderView() {
                     <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
                       <span className="min-w-0 flex-1">{itemName(m.itemId)?.description}<span className="block text-xs text-muted">{formatDate(m.date)}{m.by ? ` · ${m.by}` : ""}{m.note ? ` · ${m.note}` : ""}</span></span>
                       <span className="num font-medium">{m.quantity > 0 ? "+" : ""}{fmtQty(m.quantity)} {itemName(m.itemId)?.unit}</span>
-                      {o.canMeasure && o.status === "open" && <button type="button" className="text-xs text-muted hover:text-red-700" onClick={() => setOpen({ kind: "unmeasure", id: m.id })}>Remove</button>}
+                      {o.canMeasure && o.status === "open" && <button type="button" className="text-xs text-muted hover:text-red-700 phone:-my-2 phone:py-3" onClick={() => setOpen({ kind: "unmeasure", id: m.id })}>Remove</button>}
                     </li>
                   ))}
                 </ul>

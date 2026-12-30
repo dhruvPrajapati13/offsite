@@ -33,6 +33,14 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Finance and Settings open on their first section. Redirecting from a page instead runs after it has rendered, and
+  // pulls back anyone who has already picked another section.
+  async redirects() {
+    return [
+      { source: "/c/:companyId/finance", destination: "/c/:companyId/finance/parties", permanent: false },
+      { source: "/c/:companyId/settings", destination: "/c/:companyId/settings/company", permanent: false },
+    ];
+  },
   // The browser tests build into their own folder, so they never disturb a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   // The browser talks only to this app; /api/* is proxied to the NestJS API,

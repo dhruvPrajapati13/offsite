@@ -153,7 +153,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
           <Labelled label="Purchase invoice date">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Labelled>
-          <Labelled label="Party name">
+          <Labelled label="Party name" className="phone:order-first phone:col-span-2">
             <PartySelect value={partyId} onChange={setPartyId} required placeholder="Select vendor" error={err.get("partyId")} />
           </Labelled>
         </div>
@@ -183,12 +183,12 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-semibold">{formatINR(base.lines[i]?.amount ?? 0, true)}</span>
-                    <button type="button" className="text-xs text-muted hover:text-red-700" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>
+                    <button type="button" className="text-xs text-muted hover:text-red-700 phone:py-2" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>
                       Remove
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-[1fr_1fr_90px_90px] gap-2">
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_1fr_90px_90px]">
                   <Labelled label={`Quantity (${l.material.unit})`}>
                     <Input inputMode="decimal" value={l.quantity} onChange={(e) => update(i, { quantity: e.target.value })} aria-invalid={!!err.get(`lines.${i}.quantity`)} />
                   </Labelled>
@@ -251,7 +251,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
             </div>
             <p className="text-lg font-semibold">{formatINR(net, true)}</p>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2 phone:grid-cols-2">
             <Labelled label="Paid amount (₹)">
               <Input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" />
             </Labelled>
@@ -284,7 +284,7 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Labelled label="Cost code">
+          <Labelled label="Cost code" className="phone:col-span-2">
             <Select value={costCodeId} onChange={(e) => setCostCode(e.target.value)}>
               <option value="">Select cost code</option>
               {costCodes.data?.map((c) => (

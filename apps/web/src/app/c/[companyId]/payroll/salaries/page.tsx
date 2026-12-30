@@ -39,12 +39,12 @@ export default function SalarySetupPage() {
             Add people in Settings › Team & access first.
           </EmptyState>
         ) : (
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="card-table w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Person</th>
                 <th className="px-4 py-2.5 font-medium">Pay</th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">Template</th>
+                <th className="px-4 py-2.5 font-medium">Template</th>
                 <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Bank</th>
                 <th className="hidden px-4 py-2.5 font-medium lg:table-cell">PAN / UAN</th>
                 <th className="px-4 py-2.5 text-right font-medium">Advance due</th>
@@ -54,11 +54,11 @@ export default function SalarySetupPage() {
             <tbody>
               {staff.data.map((s) => (
                 <tr key={s.memberId} className="border-b border-line last:border-0 hover:bg-surface/50">
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5" data-cell="title">
                     <p className="font-medium">{s.name}</p>
                     <p className="text-xs text-muted">{s.designation ?? s.roleName}</p>
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5" data-cell="side">
                     {s.configured ? (
                       <>
                         <p className="num">{s.wageType === "daily" ? `${formatINR(s.dailyRate)}/day` : `${formatINR(s.monthlySalary)}/month`}</p>
@@ -68,7 +68,7 @@ export default function SalarySetupPage() {
                       <Badge tone="amber">Not set up</Badge>
                     )}
                   </td>
-                  <td className="hidden px-4 py-2.5 text-muted md:table-cell">{s.salaryTemplate?.name ?? "Default"}</td>
+                  <td className="px-4 py-2.5 text-muted" data-cell={s.configured ? "meta" : undefined} data-before="Template:">{s.salaryTemplate?.name ?? "Default"}</td>
                   <td className="hidden px-4 py-2.5 text-muted lg:table-cell">
                     {s.bankName ? (
                       <>
@@ -83,8 +83,8 @@ export default function SalarySetupPage() {
                     {s.pan ?? "—"}
                     {s.uan && <span className="block">{s.uan}</span>}
                   </td>
-                  <td className="num px-4 py-2.5 text-right">{s.advanceOutstanding ? formatINR(s.advanceOutstanding) : "—"}</td>
-                  <td className="pr-3">
+                  <td className="num px-4 py-2.5 text-right" data-label={s.advanceOutstanding ? "Advance due" : undefined}>{s.advanceOutstanding ? formatINR(s.advanceOutstanding) : "—"}</td>
+                  <td className="pr-3" data-cell="menu">
                     {canEdit && (
                       <Button variant="ghost" size="icon" onClick={() => setEditing(s)} aria-label={`Edit pay for ${s.name}`}>
                         <Pencil className="h-4 w-4" />

@@ -62,17 +62,17 @@ export default function TeamPage() {
 
   return (
     <Card>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 phone:px-4">
         <div>
           <h2 className="text-sm font-semibold">Team & access</h2>
           <p className="mt-0.5 text-xs text-muted">
             {profile.data ? `${profile.data.seatsUsed} of ${profile.data.seatLimit} seats used${invitations.data?.length ? ` · ${invitations.data.length} invited` : ""}` : "People in your company and what they can open"}
           </p>
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
+        <div className="flex w-full gap-2 md:w-auto">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <Input aria-label="Search members" placeholder="Search" className="w-full pl-9 sm:w-52" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Input aria-label="Search members" placeholder="Search" className="w-full pl-9 md:w-52" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {canEdit && (
             <Button onClick={() => setDrawer("new")}>
@@ -88,7 +88,7 @@ export default function TeamPage() {
         <ErrorState error={members.error} onRetry={() => members.refetch()} />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="card-table w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-5 py-2.5 font-medium">Name</th>
@@ -101,7 +101,7 @@ export default function TeamPage() {
             <tbody>
               {rows.map((m) => (
                 <tr key={m.id} className="border-b border-line last:border-0">
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-3" data-cell="title">
                     <div className="flex items-center gap-3">
                       <Avatar name={m.name} size="sm" color="#334155" />
                       <div className="min-w-0">
@@ -112,14 +112,14 @@ export default function TeamPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 phone:ml-10 phone:mt-1" data-cell="meta">
                     <Badge tone={m.role.isAdmin ? "brand" : "neutral"}>{m.role.name}</Badge>
                   </td>
-                  <td className="px-4 py-3 text-[13px] text-muted">
+                  <td className="px-4 py-3 text-[13px] text-muted" data-cell="status">
                     {accessLabel(m)}
                   </td>
                   <td className="hidden px-4 py-3 text-[13px] text-muted md:table-cell">{formatDate(m.joinedAt)}</td>
-                  <td className="px-2">
+                  <td className="px-2" data-cell="menu">
                     {canEdit && (
                       <RowMenu
                         items={[
@@ -224,10 +224,10 @@ function PendingInvites({ invitations, canEdit, onChanged }: { invitations: Pend
   if (!invitations.length) return null;
   return (
     <section aria-label="Pending invites" className="border-b border-line bg-surface/60">
-      <h3 className="px-5 pt-4 pb-1 text-xs font-medium text-muted">Pending invites</h3>
+      <h3 className="px-5 phone:px-4 pt-4 pb-1 text-xs font-medium text-muted">Pending invites</h3>
       <ul>
         {invitations.map((i) => (
-          <li key={i.id} className="flex items-center gap-3 border-b border-line py-3 pr-2 pl-5 last:border-0">
+          <li key={i.id} className="flex items-center gap-3 border-b border-line py-3 pr-2 pl-5 phone:pl-4 last:border-0">
             <Avatar name={i.name} size="sm" color="#94a3b8" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{i.name}</p>
@@ -367,7 +367,7 @@ function MemberDrawer({
           {(p) => <Input {...p} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
         </Field>
         {isNew ? (
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 phone:grid-cols-1">
             <Field label="Email" required error={errors.email}>
               {(p) => <Input {...p} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}
             </Field>

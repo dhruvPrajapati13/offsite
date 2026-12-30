@@ -84,13 +84,13 @@ export function ProformaFormDrawer({ projectId, proforma: p0, onClose, onSaved }
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Items</h3>
           {items.map((item, i) => (
-            <div key={i} className="grid grid-cols-2 gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_90px_90px_120px_110px_auto] sm:items-center sm:border-0 sm:p-0">
-              <Input className="col-span-2 sm:col-span-1" aria-label={`Item ${i + 1}`} placeholder="Work or item" value={item.description} aria-invalid={!!err.get(`items.${i}.description`)} onChange={(e) => change(i, { description: e.target.value })} />
-              <Input aria-label={`Quantity ${i + 1}`} inputMode="decimal" placeholder="Qty" value={item.quantity} aria-invalid={!!err.get(`items.${i}.quantity`)} onChange={(e) => change(i, { quantity: e.target.value })} />
-              <Input aria-label={`Unit ${i + 1}`} placeholder="Unit" value={item.unit} onChange={(e) => change(i, { unit: e.target.value })} />
-              <Input aria-label={`Rate ${i + 1}`} inputMode="decimal" placeholder="Rate (₹)" value={item.rate} aria-invalid={!!err.get(`items.${i}.rate`)} onChange={(e) => change(i, { rate: e.target.value })} />
-              <span className="num self-center text-right">{formatINR(totals.items[i]?.amount ?? 0, true)}</span>
-              <Button variant="ghost" size="icon" aria-label={`Remove item ${i + 1}`} disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></Button>
+            <div key={i} className="grid grid-cols-6 gap-2 rounded-lg border border-line p-3 md:grid-cols-[1fr_90px_90px_120px_110px_auto] md:items-center md:border-0 md:p-0">
+              <Input className="phone:col-span-6" aria-label={`Item ${i + 1}`} placeholder="Work or item" value={item.description} aria-invalid={!!err.get(`items.${i}.description`)} onChange={(e) => change(i, { description: e.target.value })} />
+              <Input className="phone:col-span-2" aria-label={`Quantity ${i + 1}`} inputMode="decimal" placeholder="Qty" value={item.quantity} aria-invalid={!!err.get(`items.${i}.quantity`)} onChange={(e) => change(i, { quantity: e.target.value })} />
+              <Input className="phone:col-span-2" aria-label={`Unit ${i + 1}`} placeholder="Unit" value={item.unit} onChange={(e) => change(i, { unit: e.target.value })} />
+              <Input className="phone:col-span-2" aria-label={`Rate ${i + 1}`} inputMode="decimal" placeholder="Rate (₹)" value={item.rate} aria-invalid={!!err.get(`items.${i}.rate`)} onChange={(e) => change(i, { rate: e.target.value })} />
+              <span className="num self-center text-right phone:col-span-5 phone:text-left phone:font-medium">{formatINR(totals.items[i]?.amount ?? 0, true)}</span>
+              <Button variant="ghost" size="icon" className="phone:justify-self-end" aria-label={`Remove item ${i + 1}`} disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
           <Button variant="secondary" size="sm" onClick={() => setItems((xs) => [...xs, EMPTY])}><Plus className="h-3.5 w-3.5" /> Add item</Button>

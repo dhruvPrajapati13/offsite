@@ -54,7 +54,8 @@ test("party with full details, then payment out and in from its ledger", async (
   const pay = page.getByRole("dialog", { name: "Payment out" });
   await expect(pay.getByText("Demo Tower")).toBeVisible();
   await expect(pay.getByLabel("Payment number", { exact: false }).first()).toHaveValue("PAY-1");
-  await expect(pay.getByLabel("Party name")).toHaveValue("Sumit");
+  // A list to pick from until the parties load, then the party's name.
+  await expect(pay.getByRole("textbox", { name: "Party name" })).toHaveValue("Sumit");
   await expect(pay.getByRole("radio", { name: "Petty cash" })).toBeChecked();
   await expect(pay.getByRole("radio", { name: "Cash", exact: true })).not.toBeChecked();
   await pay.getByLabel(/Amount/).fill("1200");

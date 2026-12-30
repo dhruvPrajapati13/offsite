@@ -79,7 +79,7 @@ function BillView() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href={back} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft className="h-3.5 w-3.5" /> Back to {boq.data.number}</Link>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 phone:w-full phone:[&>button]:grow">
           {!proforma && b.approvalStatus === "approved" && b.dueNow > 0 && canBill && <Button onClick={() => setOpen("receive")}><Plus className="h-4 w-4" /> Payment in</Button>}
           {proforma && b.status === "open" && canBill && <Button onClick={() => setOpen("convert")}>Convert to invoice</Button>}
           {proforma && b.invoiceId && <Link href={`${back}/bill/${b.invoiceId}`} className="text-sm font-medium text-brand-700 hover:underline">Open the invoice</Link>}

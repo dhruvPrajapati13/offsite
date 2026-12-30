@@ -7,6 +7,7 @@ import { addDaysIso } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Checkbox, Input, Select } from "@/components/ui/form";
 import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { todayIso } from "@/features/tasks/api";
@@ -58,7 +59,7 @@ function ProjectTodos() {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4 phone:w-full phone:justify-between">
           <div className={segTrack} role="tablist" aria-label="Filter to-dos">
             {STATUS_TABS.map((t) => (
               <button key={t.key} role="tab" aria-selected={status === t.key} onClick={() => setStatus(t.key)} className={segItem(status === t.key)}>
@@ -69,41 +70,47 @@ function ProjectTodos() {
           <Checkbox label="My to-dos" checked={mine} onChange={(e) => setMine(e.target.checked)} />
         </div>
         {canEdit && (
-          <Button onClick={() => setCreating(true)}>
+          <Button className="phone:w-full" onClick={() => setCreating(true)}>
             <Plus className="h-4 w-4" /> New to-do
           </Button>
         )}
       </div>
 
       {(all.length > 0 || filter !== NO_FILTER) && (
-        <div className="mb-3 grid grid-cols-2 gap-2 sm:flex">
-          <Input aria-label="Search to-dos" placeholder="Search to-dos" className="sm:w-56" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
-          <Select aria-label="Due" className="sm:w-40" value={filter.due} onChange={(e) => setFilter((f) => ({ ...f, due: e.target.value as keyof typeof DUE }))}>
-            {Object.entries(DUE).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="Assigned to" className="sm:w-40" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
-            <option value="">Anyone</option>
-            <option value="none">Unassigned</option>
-            {people.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-          {!!types.data?.length && (
-            <Select aria-label="Type" className="sm:w-40" value={filter.type} onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value }))}>
-              <option value="">Any type</option>
-              {types.data.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+        <div className="mb-3">
+          <FilterBar
+            search={<Input aria-label="Search to-dos" placeholder="Search to-dos" className="w-56" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />}
+            count={[filter.due, filter.person, filter.type].filter(Boolean).length}
+            onClear={() => setFilter((f) => ({ ...NO_FILTER, search: f.search }))}
+            phoneClear
+          >
+            <Select aria-label="Due" className="w-40" value={filter.due} onChange={(e) => setFilter((f) => ({ ...f, due: e.target.value as keyof typeof DUE }))}>
+              {Object.entries(DUE).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
                 </option>
               ))}
             </Select>
-          )}
+            <Select aria-label="Assigned to" className="w-40" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
+              <option value="">Anyone</option>
+              <option value="none">Unassigned</option>
+              {people.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+            {!!types.data?.length && (
+              <Select aria-label="Type" className="w-40" value={filter.type} onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value }))}>
+                <option value="">Any type</option>
+                {types.data.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FilterBar>
         </div>
       )}
 

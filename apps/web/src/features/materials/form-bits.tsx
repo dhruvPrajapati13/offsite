@@ -107,7 +107,7 @@ export function OptionalField({
 }) {
   if (!shown) {
     return (
-      <button type="button" onClick={onShow} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:underline">
+      <button type="button" onClick={onShow} className="inline-flex items-center gap-1 phone:flex phone:py-1.5 text-[13px] font-medium text-brand-600 hover:underline">
         <Plus className="h-3.5 w-3.5" /> {label}
       </button>
     );

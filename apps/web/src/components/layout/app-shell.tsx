@@ -122,7 +122,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
           <PanelLeft className="size-[18px]" />
         </button>
         <span aria-hidden className="hidden h-5 w-px bg-line lg:block" />
-        <button className="-ml-2 rounded-md p-2 text-muted hover:text-text lg:hidden" aria-expanded={mobileOpen} aria-controls="workspace-navigation" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+        <button className="-ml-2 rounded-md p-2 text-muted hover:text-text phone:p-2.5 lg:hidden" aria-expanded={mobileOpen} aria-controls="workspace-navigation" onClick={() => setMobileOpen(true)} aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
@@ -134,7 +134,7 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
         <NotificationBell />
       </header>
 
-      <main inert={mobileOpen} key={pathname.split("/").slice(0, 4).join("/")} className="page-enter mx-auto max-w-[1600px] px-4 py-6 lg:px-8 lg:py-8">
+      <main inert={mobileOpen} key={pathname.split("/").slice(0, 4).join("/")} className="page-enter mx-auto max-w-[1600px] px-4 py-6 phone:py-4 lg:px-8 lg:py-8">
         {children}
       </main>
       <nav inert={mobileOpen} aria-label="Shortcuts" className="mobile-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-white/95 shadow-[0_-6px_20px_rgb(17_34_63/0.04)] backdrop-blur-lg lg:hidden">
@@ -143,10 +143,18 @@ export function AppShell({ company, children }: { company: MeCompany; children: 
             key={href}
             href={`${base}/${href}`}
             aria-current={activePage(href) ? "page" : undefined}
-            className="flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-muted aria-[current=page]:font-semibold aria-[current=page]:text-brand-600"
+            className="relative flex min-w-0 flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-muted aria-[current=page]:font-semibold aria-[current=page]:text-brand-600"
           >
             <Icon size={20} strokeWidth={activePage(href) ? 2.25 : 1.75} />
             {href === "team-schedule" ? "Team" : label}
+            {href === "approvals" && !!approvals.data?.pending && (
+              <span
+                className="num absolute top-1 left-1/2 ml-1 min-w-[18px] rounded-full bg-brand-600 px-1 text-center text-[10px] leading-[18px] font-semibold text-white"
+                aria-label={`${approvals.data.pending} waiting`}
+              >
+                {approvals.data.pending > 99 ? "99+" : approvals.data.pending}
+              </span>
+            )}
           </Link>
         ))}
         <button onClick={() => setMobileOpen(true)} aria-controls="workspace-navigation" className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium text-muted">

@@ -86,7 +86,7 @@ function Editor({ scope, title, options, onClose }: { scope: TxScope; title: str
     >
       <div className="space-y-5 text-sm">
         <p className="text-muted">Tick the payments and notes that belong to this {bill.type === "purchase" ? "bill" : "invoice"}. No money moves: what you untick goes back to the party’s account as an advance.</p>
-        <dl className="grid grid-cols-3 gap-3 rounded-lg bg-surface px-4 py-3">
+        <dl className="grid grid-cols-3 gap-3 rounded-lg bg-surface px-4 py-3 phone:gap-2 phone:px-3 phone:text-[13px]">
           <Figure label="Total">{formatINR(bill.total, true)}</Figure>
           <Figure label="Settled">{formatINR(settled, true)}</Figure>
           <Figure label={due < 0 ? "Over by" : "Balance due"} tone={due < 0 ? "text-red-700" : due > 0 ? "text-amber-700" : "text-emerald-700"}>{formatINR(Math.abs(due), true)}</Figure>
@@ -115,7 +115,7 @@ function Editor({ scope, title, options, onClose }: { scope: TxScope; title: str
                   </label>
                   {on && (
                     <span className="w-36 max-sm:w-full max-sm:pl-7">
-                      <Input aria-label={`Amount from ${label}`} inputMode="decimal" className="h-9 text-right" value={amounts[p.id]} disabled={p.locked || p.whole} aria-invalid={!!errorFor(p.id) || toNum(amounts[p.id]) > p.available + (p.locked ? p.amount : 0)} onChange={(e) => { err.clear(); setAmounts((a) => ({ ...a, [p.id]: e.target.value })); }} />
+                      <Input aria-label={`Amount from ${label}`} inputMode="decimal" className="h-9 text-right phone:h-10" value={amounts[p.id]} disabled={p.locked || p.whole} aria-invalid={!!errorFor(p.id) || toNum(amounts[p.id]) > p.available + (p.locked ? p.amount : 0)} onChange={(e) => { err.clear(); setAmounts((a) => ({ ...a, [p.id]: e.target.value })); }} />
                       {errorFor(p.id) && <span className="mt-0.5 block text-xs text-red-600">{errorFor(p.id)}</span>}
                     </span>
                   )}

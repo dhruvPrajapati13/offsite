@@ -20,8 +20,10 @@ import {
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
@@ -78,6 +80,7 @@ function Parties() {
   const companyId = useCompanyId();
   const canCreate = usePermission("companyFinance", "create");
   const canEdit = usePermission("companyFinance", "edit");
+  const phone = useIsPhone();
   const q = useCompanyParties();
   /** A party type, or "role:<id>" for staff with that role. */
   const [type, setType] = useState("");
@@ -132,12 +135,19 @@ function Parties() {
   const toPartyForm = (p: CompanyParty): Party => ({ ...p, openingBalance: p.openingBalance, memberId: p.member?.id ?? null });
 
   const narrow = !!selected;
-  const filters = (
-    <div className={cn("gap-2", narrow ? "grid grid-cols-2" : "flex flex-wrap items-center")}>
-      <div className={cn("relative", narrow && "col-span-2")}>
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
-        <Input className={cn("pl-8", narrow ? "w-full" : "w-60")} placeholder="Search parties" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search parties" />
-      </div>
+  const clear = () => {
+    setType("");
+    setStatus("");
+    setSearch("");
+  };
+  const searchBox = (
+    <div className={cn("relative", narrow && "col-span-2")}>
+      <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
+      <Input className={cn("pl-8", narrow || phone ? "w-full" : "w-60")} placeholder="Search parties" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search parties" />
+    </div>
+  );
+  const fields = (
+    <>
       <Select className={narrow ? "w-full" : "w-40"} value={status} onChange={(e) => setStatus(e.target.value as PartyStatus | "")} aria-label="Payment type">
         <option value="">Payment type</option>
         {PARTY_STATUSES.map((s) => (
@@ -170,26 +180,36 @@ function Parties() {
           <option value="all">All</option>
         </Select>
       )}
-      {(type || status || search) && (
-        <Button
-          variant="ghost"
-          className={cn(narrow && "col-span-2")}
-          onClick={() => {
-            setType("");
-            setStatus("");
-            setSearch("");
-          }}
-        >
+      {!phone && (type || status || search) && (
+        <Button variant="ghost" className={cn(narrow && "col-span-2")} onClick={clear}>
           Clear
         </Button>
       )}
+    </>
+  );
+  const filters = narrow ? (
+    <div className="grid grid-cols-2 gap-2">
+      {searchBox}
+      {fields}
     </div>
+  ) : (
+    <FilterBar
+      search={searchBox}
+      count={[type, status, activity !== "active"].filter(Boolean).length}
+      onClear={() => {
+        clear();
+        setActivity("active");
+      }}
+      phoneClear
+    >
+      {fields}
+    </FilterBar>
   );
 
   return (
     <div className="space-y-4">
       {!selected && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 phone:grid-cols-2 phone:gap-2 md:grid-cols-2 xl:grid-cols-4">
           {CARDS.map((c) => {
             const active = status === c.status;
             const Icon = c.icon;
@@ -200,7 +220,7 @@ function Parties() {
                 aria-pressed={active}
                 onClick={() => setStatus(active ? "" : c.status)}
                 className={cn(
-                  "rounded-xl px-4 py-3.5 text-left ring-1 ring-inset transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+                  "rounded-xl px-4 py-3.5 phone:px-3 phone:py-2.5 text-left ring-1 ring-inset transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
                   c.className,
                   active && "ring-2 ring-brand-500",
                 )}
@@ -208,7 +228,7 @@ function Parties() {
                 <span className={cn("flex items-center gap-1.5 text-[13px] font-medium", c.tone)}>
                   <Icon className="h-4 w-4" aria-hidden /> {PARTY_STATUS_LABELS[c.status]}
                 </span>
-                <span className="num mt-1 block text-xl font-semibold tracking-[-0.01em]">{q.data ? formatINR(totals[c.status], true) : "—"}</span>
+                <span className="num mt-1 block text-xl font-semibold tracking-[-0.01em] phone:text-base">{q.data ? formatINR(totals[c.status], true) : "—"}</span>
               </button>
             );
           })}
@@ -218,7 +238,7 @@ function Parties() {
       {!selected && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           {filters}
-          <div className="flex gap-2">
+          <div className="flex gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={exportXlsx} loading={exporting}>
               <Download className="h-4 w-4" /> Export
             </Button>
@@ -284,7 +304,7 @@ function Parties() {
             </EmptyState>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="card-table w-full text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-4 py-2.5 font-medium">Party details</th>
@@ -303,11 +323,11 @@ function Parties() {
                       onClick={() => setSelectedId(p.id)}
                       onKeyDown={(e) => e.key === "Enter" && setSelectedId(p.id)}
                     >
-                      <td className="px-4 py-2.5">
+                      <td data-cell="title" className="px-4 py-2.5">
                         <div className="flex items-center gap-3">
                           <Avatar name={p.name} color={TYPE_COLOR[p.type]} />
                           <div className="min-w-0">
-                            <p className="truncate font-medium">
+                            <p className="truncate font-medium phone:whitespace-normal">
                               {p.name}
                               {!p.active && <span className="ml-1.5 text-xs font-normal text-muted">(inactive)</span>}
                             </p>
@@ -323,14 +343,14 @@ function Parties() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td data-cell="meta" className="px-4 py-2.5 phone:ml-12">
                         <Badge tone={TYPE_TONE[p.type]}>{partyTypeLabel(p)}</Badge>
                       </td>
-                      <td className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(Math.abs(p.balance), true)}</td>
-                      <td className="px-4 py-2.5">
+                      <td data-cell="amount" className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(Math.abs(p.balance), true)}</td>
+                      <td data-cell="status" className="px-4 py-2.5">
                         <Badge tone={STATUS_TONE[p.status]}>{PARTY_STATUS_LABELS[p.status]}</Badge>
                       </td>
-                      <td className="px-2" onClick={(e) => e.stopPropagation()}>
+                      <td data-cell="menu" className="px-2" onClick={(e) => e.stopPropagation()}>
                         <RowMenu
                           items={[
                             { label: "Open ledger", onClick: () => setSelectedId(p.id) },
@@ -409,8 +429,8 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
 
   return (
     <Card className="flex min-h-[520px] flex-col overflow-hidden">
-      <div className="flex flex-wrap items-start gap-3 border-b border-line px-4 py-4 sm:px-5">
-        <button type="button" onClick={onBack} className="mt-2 rounded-md p-1 text-muted hover:bg-surface hover:text-text" aria-label="Back to all parties">
+      <div className="flex flex-wrap items-start gap-3 border-b border-line px-4 py-4 phone:gap-x-2 phone:gap-y-2 phone:py-3 md:px-5">
+        <button type="button" onClick={onBack} className="mt-2 rounded-md p-1 text-muted hover:bg-surface hover:text-text phone:-ml-2.5 phone:mt-0 phone:p-3" aria-label="Back to all parties">
           <ArrowLeft className="h-4 w-4" />
         </button>
         <Avatar name={party.name} color={TYPE_COLOR[party.type]} size="lg" />
@@ -429,7 +449,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
               ))}
           </div>
         </div>
-        <div className="text-right">
+        <div className="text-right phone:order-last phone:flex phone:w-full phone:items-baseline phone:justify-between">
           <p className="num text-xl font-semibold tracking-[-0.01em]">{formatINR(Math.abs(data?.balance ?? party.balance), true)}</p>
           <p className={cn("text-xs font-medium", balanceTone(data?.status ?? party.status))}>{PARTY_STATUS_LABELS[data?.status ?? party.status]}</p>
         </div>
@@ -505,7 +525,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
       )}
 
       {canCreate && (
-        <div className="flex flex-wrap gap-2 border-t border-line bg-surface/40 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap gap-2 border-t border-line bg-surface/40 px-4 py-3 phone:*:grow sm:px-5">
           {actionsFor(party.type).map((a) => (
             <Button
               key={a.label}
@@ -582,7 +602,7 @@ function LedgerRow({ entry: e, onOpen }: { entry: LedgerEntry; onOpen: () => voi
           : null;
   return (
     <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-start gap-4 border-b border-line px-5 py-3 text-left last:border-0 hover:bg-surface/70" title={`Open · ${formatDate(e.date)}`}>
+      <button type="button" onClick={onOpen} className="flex w-full items-start gap-4 border-b border-line px-5 py-3 phone:gap-3 phone:px-4 text-left last:border-0 hover:bg-surface/70" title={`Open · ${formatDate(e.date)}`}>
         <span className="w-12 shrink-0 border-r border-line pr-3 text-center leading-tight">
           <span className="block text-base font-semibold">{d.getDate()}</span>
           <span className="block text-xs text-muted">{d.toLocaleString("en-IN", { month: "short" })}</span>

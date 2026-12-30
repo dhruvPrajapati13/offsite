@@ -28,9 +28,9 @@ export function GstSelect({ value, onChange, ...rest }: { value: string; onChang
 
 export function Figure({ label, value, hint, tone, children }: { label: string; value: string; hint?: string; tone?: "red"; children?: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 shadow-xs">
+    <div className="rounded-2xl border border-line bg-white p-4 shadow-xs phone:px-3 phone:py-2.5">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={cn("num mt-1.5 text-xl font-semibold tracking-tight", tone === "red" && "text-red-700")}>{value}</p>
+      <p className={cn("num mt-1.5 text-xl font-semibold tracking-tight phone:mt-0.5 phone:text-lg", tone === "red" && "text-red-700")}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
       {children}
     </div>

@@ -19,7 +19,7 @@ export function PrintSheet({ title, number, meta, signature, printOnly, children
   return (
     <>
       <style>{PRINT_CSS}</style>
-      <article id="bill" className={cn("rounded-xl border border-line bg-white p-5 text-sm text-text shadow-xs sm:p-8", printOnly && "hidden print:block")}>
+      <article id="bill" className={cn("rounded-xl border border-line bg-white p-5 text-sm text-text shadow-xs phone:p-4 sm:p-8", printOnly && "hidden print:block")}>
         <header className="flex flex-wrap items-start justify-between gap-6 border-b border-line pb-5">
           <div className="flex items-start gap-3">
             {company?.logoUrl && <img src={company.logoUrl} alt="" className="h-12 w-12 rounded object-contain" />}

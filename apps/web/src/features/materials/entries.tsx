@@ -32,7 +32,7 @@ export function RecentEntries({ projectId, onOpen }: { projectId: string; onOpen
   return (
     <Card>
       <div className="flex items-center justify-between border-b border-line p-3">
-        <Select className="w-48" value={type} onChange={(e) => setType(e.target.value as MaterialEntryType | "")} aria-label="Entry type">
+        <Select className="w-48 phone:w-full" value={type} onChange={(e) => setType(e.target.value as MaterialEntryType | "")} aria-label="Entry type">
           <option value="">All entries</option>
           {MATERIAL_ENTRY_TYPES.map((t) => (
             <option key={t} value={t}>
@@ -68,7 +68,7 @@ export function RecentEntries({ projectId, onOpen }: { projectId: string; onOpen
                     </span>
                     {e.counterpart && <span className="block truncate text-xs text-muted">{e.counterpart}</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-muted">{e.createdByName}</span>
+                  <span className="shrink-0 text-xs text-muted phone:hidden">{e.createdByName}</span>
                 </button>
               </li>
             );

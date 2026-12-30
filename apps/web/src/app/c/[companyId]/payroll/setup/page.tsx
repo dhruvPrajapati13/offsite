@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
@@ -42,7 +43,7 @@ export default function SalaryTemplatesPage() {
           A template splits a salary into earnings (the first is the basic) and works out deductions such as PF and ESI. TDS is entered per person in each run.
         </p>
         {canEdit && (
-          <Button onClick={() => setEditing("new")}>
+          <Button className="phone:w-full" onClick={() => setEditing("new")}>
             <Plus className="h-4 w-4" /> New template
           </Button>
         )}
@@ -142,6 +143,12 @@ function TemplateSummary({ components: c }: { components: TemplateComponents }) 
   );
 }
 
+/** One earning or deduction on a phone: the name with its remove button, then its boxes two to a line. */
+const PHONE_ROW = "phone:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] phone:rounded-lg phone:border phone:border-line phone:p-2.5";
+const PHONE_REMOVE = "phone:col-start-3 phone:row-start-1";
+/** A box whose column heading isn't shown on phones says it above itself. */
+const PHONE_LABEL = "phone:before:mb-1 phone:before:block phone:before:text-[11px] phone:before:text-muted phone:before:content-[attr(data-top)]";
+
 function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null; onClose: () => void }) {
   const { companyId } = useParams<{ companyId: string }>();
   const invalidate = useInvalidatePayroll();
@@ -200,7 +207,7 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
     >
       <form onSubmit={onSubmit} className="space-y-6" noValidate>
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Template name" required error={errors.name?.message} className="min-w-64 flex-1">
+          <Field label="Template name" required error={errors.name?.message} className="min-w-64 flex-1 phone:min-w-0 phone:basis-full">
             {(p) => <Input {...p} placeholder="e.g. Site staff" {...r("name")} />}
           </Field>
           <div className="pb-2">
@@ -222,8 +229,8 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
           <p className="mb-2 text-xs text-muted">The first earning is the basic. One earning can take the rest of the gross.</p>
           <div className="space-y-2">
             {earnings.fields.map((f, i) => (
-              <div key={f.id} className="grid grid-cols-[1fr_150px_100px_32px] items-start gap-2">
-                <Input aria-label={`Earning ${i + 1} name`} placeholder="Name" {...r(`components.earnings.${i}.name`)} />
+              <div key={f.id} className={cn("grid grid-cols-[1fr_150px_100px_32px] items-start gap-2", PHONE_ROW)}>
+                <Input aria-label={`Earning ${i + 1} name`} placeholder="Name" className="phone:col-span-2" {...r(`components.earnings.${i}.name`)} />
                 <Select aria-label={`Earning ${i + 1} type`} {...r(`components.earnings.${i}.type`)}>
                   {EARNING_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -235,10 +242,10 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
                   aria-label={`Earning ${i + 1} value`}
                   inputMode="decimal"
                   readOnly={watched?.earnings?.[i]?.type === "remainder"}
-                  className={watched?.earnings?.[i]?.type === "remainder" ? "bg-surface text-muted" : undefined}
+                  className={cn("phone:col-span-2", watched?.earnings?.[i]?.type === "remainder" && "bg-surface text-muted")}
                   {...r(`components.earnings.${i}.value`)}
                 />
-                <Button variant="ghost" size="icon" onClick={() => earnings.remove(i)} aria-label={`Remove earning ${i + 1}`} disabled={earnings.fields.length === 1}>
+                <Button variant="ghost" size="icon" className={PHONE_REMOVE} onClick={() => earnings.remove(i)} aria-label={`Remove earning ${i + 1}`} disabled={earnings.fields.length === 1}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
@@ -258,7 +265,7 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
           </div>
           <div className="space-y-2">
             {deductions.fields.length > 0 && (
-              <div className="grid grid-cols-[1fr_130px_80px_110px_110px_32px] gap-2 text-[11px] text-muted">
+              <div className="grid grid-cols-[1fr_130px_80px_110px_110px_32px] gap-2 text-[11px] text-muted phone:hidden">
                 <span>Name</span>
                 <span>Type</span>
                 <span>Value</span>
@@ -268,8 +275,8 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
               </div>
             )}
             {deductions.fields.map((f, i) => (
-              <div key={f.id} className="grid grid-cols-[1fr_130px_80px_110px_110px_32px] items-start gap-2">
-                <Input aria-label={`Deduction ${i + 1} name`} placeholder="Name" {...r(`components.deductions.${i}.name`)} />
+              <div key={f.id} className={cn("grid grid-cols-[1fr_130px_80px_110px_110px_32px] items-start gap-2", PHONE_ROW)}>
+                <Input aria-label={`Deduction ${i + 1} name`} placeholder="Name" className="phone:col-span-2" {...r(`components.deductions.${i}.name`)} />
                 <Select aria-label={`Deduction ${i + 1} type`} {...r(`components.deductions.${i}.type`)}>
                   {DEDUCTION_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -277,10 +284,14 @@ function TemplateDrawer({ template, onClose }: { template: SalaryTemplate | null
                     </option>
                   ))}
                 </Select>
-                <Input aria-label={`Deduction ${i + 1} value`} inputMode="decimal" {...r(`components.deductions.${i}.value`)} />
-                <Input aria-label={`Deduction ${i + 1} base cap`} inputMode="decimal" placeholder="No cap" {...r(`components.deductions.${i}.baseCap`)} />
-                <Input aria-label={`Deduction ${i + 1} gross limit`} inputMode="decimal" placeholder="Always" {...r(`components.deductions.${i}.maxGross`)} />
-                <Button variant="ghost" size="icon" onClick={() => deductions.remove(i)} aria-label={`Remove deduction ${i + 1}`}>
+                <Input aria-label={`Deduction ${i + 1} value`} inputMode="decimal" className="phone:col-span-2" {...r(`components.deductions.${i}.value`)} />
+                <div className={PHONE_LABEL} data-top="Base up to ₹">
+                  <Input aria-label={`Deduction ${i + 1} base cap`} inputMode="decimal" placeholder="No cap" {...r(`components.deductions.${i}.baseCap`)} />
+                </div>
+                <div className={cn(PHONE_LABEL, "phone:col-span-2")} data-top="Only if gross ≤ ₹">
+                  <Input aria-label={`Deduction ${i + 1} gross limit`} inputMode="decimal" placeholder="Always" {...r(`components.deductions.${i}.maxGross`)} />
+                </div>
+                <Button variant="ghost" size="icon" className={PHONE_REMOVE} onClick={() => deductions.remove(i)} aria-label={`Remove deduction ${i + 1}`}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>

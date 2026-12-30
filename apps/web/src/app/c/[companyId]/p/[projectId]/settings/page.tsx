@@ -29,8 +29,8 @@ export default function ProjectSettings() {
   if (!p) return <Spinner label="Loading settings" />;
 
   return (
-    <div className="grid max-w-5xl gap-5 lg:grid-cols-2">
-      <Card className="p-5">
+    <div className="grid max-w-5xl grid-cols-1 gap-5 lg:grid-cols-2">
+      <Card className="p-5 phone:p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Project details</h2>
           {canEdit && (
@@ -56,8 +56,8 @@ export default function ProjectSettings() {
         </dl>
       </Card>
 
-      <Card className="p-5">
-        <div className="flex items-center justify-between">
+      <Card className="p-5 phone:p-4">
+        <div className="flex items-center justify-between phone:gap-3">
           <div>
             <h2 className="text-sm font-semibold">Team & access</h2>
             <p className="mt-0.5 text-xs text-muted">People who can see this project. Admins and members with access to all projects always can.</p>

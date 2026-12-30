@@ -87,7 +87,7 @@ export function DecisionBox({ request, onDone }: { request: ApprovalRequestView;
   return (
     <div className="space-y-2">
       <Textarea rows={2} placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Approval comment" />
-      <div className="flex gap-2">
+      <div className="flex gap-2 phone:*:grow">
         <Button size="sm" onClick={() => act("approve")} loading={decide.isPending && decide.variables?.decision === "approve"}>
           <Check className="h-3.5 w-3.5" /> Approve
         </Button>

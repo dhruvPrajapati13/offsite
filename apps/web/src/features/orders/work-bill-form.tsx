@@ -85,7 +85,7 @@ export function WorkBillFormDrawer({ projectId, order, bill, onClose }: { projec
           </div>
           {err.get("lines") && <p className="text-xs text-red-600">{err.get("lines")}</p>}
           <div className="overflow-x-auto rounded-lg border border-line">
-            <table className="w-full min-w-[680px]">
+            <table className="card-table w-full min-w-[680px]">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-3 py-2 font-medium">Item</th>
@@ -102,15 +102,17 @@ export function WorkBillFormDrawer({ projectId, order, bill, onClose }: { projec
                   const problem = err.get(`lines.${lines.findIndex((l) => l.itemId === item.id)}.quantity`);
                   return (
                     <tr key={item.id} className="border-b border-line align-top last:border-0">
-                      <td className="px-3 py-2.5">{item.description}<span className="block text-xs text-muted">{formatINR(item.rate, true)} per {item.unit} · {item.gstRate}% GST</span></td>
-                      <td className="px-3 py-2">
-                        <Input aria-label={`Quantity of ${item.description}`} inputMode="decimal" className="h-9 text-right" value={qty[item.id] ?? ""} aria-invalid={!!problem || q > left} onChange={(e) => { err.clear(); setQty((x) => ({ ...x, [item.id]: e.target.value })); }} />
-                        <span className={`mt-0.5 block text-xs ${q > left || problem ? "text-red-600" : "text-muted"}`}>{problem ?? `${fmtQty(left)} ${item.unit} measured, not billed`}</span>
+                      <td data-cell="title" className="px-3 py-2.5">{item.description}<span className="block text-xs text-muted">{formatINR(item.rate, true)} per {item.unit} · {item.gstRate}% GST</span></td>
+                      <td data-label="This bill" className="px-3 py-2">
+                        <div>
+                          <Input aria-label={`Quantity of ${item.description}`} inputMode="decimal" className="h-9 text-right phone:h-10 phone:w-32" value={qty[item.id] ?? ""} aria-invalid={!!problem || q > left} onChange={(e) => { err.clear(); setQty((x) => ({ ...x, [item.id]: e.target.value })); }} />
+                          <span className={`mt-0.5 block text-xs ${q > left || problem ? "text-red-600" : "text-muted"}`}>{problem ?? `${fmtQty(left)} ${item.unit} measured, not billed`}</span>
+                        </div>
                       </td>
                       <td className="num px-3 py-2.5 text-right">{fmtQty(item.quantity)}</td>
-                      <td className="num px-3 py-2.5 text-right">{fmtQty(item.doneQty)}</td>
-                      <td className="num px-3 py-2.5 text-right">{fmtQty(previous)}</td>
-                      <td className="num px-3 py-2.5 text-right">{formatINR(boqAmount(q, item.rate ?? 0, 0), true)}</td>
+                      <td data-cell="meta" data-before="Measured" className="num px-3 py-2.5 text-right">{fmtQty(item.doneQty)}</td>
+                      <td data-cell={previous ? "status" : undefined} data-after="billed before" className="num px-3 py-2.5 text-right">{fmtQty(previous)}</td>
+                      <td data-cell="amount" className="num px-3 py-2.5 text-right">{formatINR(boqAmount(q, item.rate ?? 0, 0), true)}</td>
                     </tr>
                   );
                 })}

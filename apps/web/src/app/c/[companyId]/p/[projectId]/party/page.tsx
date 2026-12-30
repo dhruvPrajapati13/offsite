@@ -8,6 +8,7 @@ import { PARTY_TYPES, PARTY_TYPE_LABELS, partyTypeLabel, type PartyType } from "
 import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form";
@@ -33,6 +34,7 @@ export default function PartyTab() {
   const canEditProject = usePermission("project", "edit");
   const canCreateParty = usePermission("finance", "create");
   const canLink = canEditProject || canCreateParty;
+  const phone = useIsPhone();
   const parties = useProjectParties(projectId);
   const invalidate = useInvalidateParties();
 
@@ -86,7 +88,7 @@ export default function PartyTab() {
           ))}
         </div>
         {canLink && (
-          <Button onClick={() => setAdding(true)}>
+          <Button className="phone:w-full" onClick={() => setAdding(true)}>
             <Plus className="h-4 w-4" /> Add party
           </Button>
         )}
@@ -103,16 +105,16 @@ export default function PartyTab() {
           </EmptyState>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
                   <th className="px-4 py-2.5 font-medium">Party</th>
-                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">Phone</th>
+                  <th className="px-4 py-2.5 font-medium">Phone</th>
                   <th className="hidden px-4 py-2.5 font-medium lg:table-cell">GSTIN</th>
                   {canViewMoney && (
                     <>
-                      <th className="hidden px-4 py-2.5 text-right font-medium sm:table-cell">Billed</th>
-                      <th className="hidden px-4 py-2.5 text-right font-medium sm:table-cell">Paid</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Billed</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Paid</th>
                       <th className="px-4 py-2.5 text-right font-medium">Balance</th>
                     </>
                   )}
@@ -121,25 +123,25 @@ export default function PartyTab() {
               </thead>
               <tbody>
                 {rows.map((p) => (
-                  <tr key={p.id} className="border-b border-line last:border-0 hover:bg-surface/70">
-                    <td className="px-4 py-2.5">
+                  <tr key={p.id} onClick={phone && canViewMoney ? () => setLedgerFor(p) : undefined} className="border-b border-line last:border-0 hover:bg-surface/70">
+                    <td data-cell="title" className="px-4 py-2.5">
                       <p className="font-medium">{p.name}</p>
                       <Badge tone={TYPE_TONE[p.type]} className="mt-0.5">
                         {partyTypeLabel(p)}
                       </Badge>
                     </td>
-                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">{p.phone ?? "—"}</td>
+                    <td data-cell={p.phone ? "meta" : undefined} className="px-4 py-2.5 text-muted">{p.phone ?? "—"}</td>
                     <td className="hidden px-4 py-2.5 font-mono text-xs text-muted lg:table-cell">{p.gstin ?? "—"}</td>
                     {canViewMoney && (
                       <>
-                        <td className="num hidden px-4 py-2.5 text-right sm:table-cell">{formatINR(p.billed)}</td>
-                        <td className="num hidden px-4 py-2.5 text-right sm:table-cell">{formatINR(p.paid)}</td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td data-cell="meta" data-before="Billed" className="num px-4 py-2.5 text-right phone:-order-1">{formatINR(p.billed)}</td>
+                        <td data-cell="status" data-before="Paid" className="num px-4 py-2.5 text-right phone:-order-1 phone:text-muted">{formatINR(p.paid)}</td>
+                        <td data-cell="amount" className="px-4 py-2.5 text-right">
                           <Balance value={p.balance} type={p.type} />
                         </td>
                       </>
                     )}
-                    <td className="px-2">
+                    <td data-cell="menu" className="px-2">
                       <RowMenu
                         items={[
                           { label: "View ledger", onClick: () => setLedgerFor(p), hidden: !canViewMoney },
@@ -213,7 +215,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] transition-colors",
+        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] transition-colors phone:py-2",
         active ? "border-brand-300 bg-brand-50 font-medium text-brand-700" : "border-line bg-white text-text hover:bg-surface",
       )}
     >
@@ -343,12 +345,12 @@ function LedgerDrawer({ projectId, party, onClose }: { projectId: string; party:
             <EmptyState title="No transactions yet" />
           ) : (
             <div className="overflow-x-auto rounded-lg border border-line">
-              <table className="w-full text-sm">
+              <table className="card-table w-full text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-3 py-2 font-medium">Date</th>
                     <th className="px-3 py-2 font-medium">Type</th>
-                    <th className="hidden px-3 py-2 font-medium sm:table-cell">Reference</th>
+                    <th className="px-3 py-2 font-medium">Reference</th>
                     <th className="px-3 py-2 text-right font-medium" title="Raises what the party owes you">
                       Debit
                     </th>
@@ -361,12 +363,12 @@ function LedgerDrawer({ projectId, party, onClose }: { projectId: string; party:
                 <tbody>
                   {data.entries.map((e) => (
                     <tr key={e.id} className="border-b border-line last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
-                      <td className="px-3 py-2">{e.label}</td>
-                      <td className="hidden px-3 py-2 text-muted sm:table-cell">{e.reference ?? "—"}</td>
-                      <td className="num px-3 py-2 text-right">{e.debit ? formatINR(e.debit, true) : ""}</td>
-                      <td className="num px-3 py-2 text-right">{e.credit ? formatINR(e.credit, true) : ""}</td>
-                      <td className={cn("num whitespace-nowrap px-3 py-2 text-right font-medium", e.balance > 0 ? "text-emerald-700" : e.balance < 0 ? "text-red-700" : "")}>
+                      <td data-cell="meta" className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(e.date)}</td>
+                      <td data-cell="title" className="px-3 py-2">{e.label}</td>
+                      <td data-cell={e.reference ? "meta" : undefined} className="px-3 py-2 text-muted">{e.reference ?? "—"}</td>
+                      <td data-cell={e.debit ? "amount" : undefined} data-before="Debit" className="num px-3 py-2 text-right">{e.debit ? formatINR(e.debit, true) : ""}</td>
+                      <td data-cell={e.credit ? "amount" : undefined} data-before="Credit" className="num px-3 py-2 text-right">{e.credit ? formatINR(e.credit, true) : ""}</td>
+                      <td data-cell="status" data-before="Balance" className={cn("num whitespace-nowrap px-3 py-2 text-right font-medium", e.balance > 0 ? "text-emerald-700" : e.balance < 0 ? "text-red-700" : "")}>
                         {formatINR(Math.abs(e.balance), true)} {e.balance > 0 ? "Dr" : e.balance < 0 ? "Cr" : ""}
                       </td>
                     </tr>

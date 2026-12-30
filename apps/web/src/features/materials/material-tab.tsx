@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Boxes, ChevronDown, ClipboardList, Download, Minus, PackageCheck, Pencil, Plus, Search } from "lucide-react";
 import type { RequestTab } from "@offsite/shared";
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
+import { Menu } from "@/components/ui/menu";
 import { Dialog } from "@/components/ui/overlay";
 import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { useProject } from "@/features/projects/api";
@@ -50,6 +52,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
   const canBill = usePermission("finance", "create");
   const project = useProject(projectId);
   const categories = useMaterialCategories();
+  const phone = useIsPhone();
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [view, setView] = useState<"list" | "recent">("list");
@@ -86,13 +89,13 @@ export function MaterialTab({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <div className="relative w-64">
+        <div className="flex flex-wrap gap-2 phone:w-full phone:flex-nowrap">
+          <div className="relative w-64 phone:min-w-0 phone:flex-1">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" aria-hidden />
             <Input className="pl-9" placeholder="Search material" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search material" />
           </div>
-          <Select className="w-48" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Material category">
-            <option value="">Material category</option>
+          <Select className="w-48 phone:w-36 phone:shrink-0" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Material category">
+            <option value="">{phone ? "Category" : "Material category"}</option>
             {categories.data?.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -100,11 +103,11 @@ export function MaterialTab({ projectId }: { projectId: string }) {
             ))}
           </Select>
         </div>
-        <div className="flex items-center gap-2">
-          <IconCount label="Pending to receive" count={counts?.pendingReceive} onClick={() => setPendingOpen(true)}>
+        <div className="flex items-center gap-2 phone:w-full phone:flex-wrap">
+          <IconCount label="Pending to receive" short="To receive" count={counts?.pendingReceive} onClick={() => setPendingOpen(true)}>
             <PackageCheck className="h-4 w-4" />
           </IconCount>
-          <IconCount label="Material requests" count={counts?.pendingRequests} onClick={() => setRequestsTab("pending")}>
+          <IconCount label="Material requests" short="Requests" count={counts?.pendingRequests} onClick={() => setRequestsTab("pending")}>
             <ClipboardList className="h-4 w-4" />
           </IconCount>
           <Button variant="secondary" size="icon" onClick={exportXlsx} loading={exporting} aria-label="Download Excel" title="Download Excel">
@@ -165,7 +168,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
         <div className="space-y-4">
           {list.data.groups.map((g) => (
             <Card key={g.category?.id ?? "none"} className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="card-table w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="bg-ink-50/70 text-left">
                     <th className="px-4 py-3 text-[13px] font-semibold text-text">{g.category?.name ?? "Uncategorised"}</th>
@@ -179,36 +182,36 @@ export function MaterialTab({ projectId }: { projectId: string }) {
                 <tbody>
                   {g.items.map((row) => (
                     <tr key={row.material.id} className="group border-t border-line transition-colors hover:bg-ink-50/60">
-                      <td className="px-4 py-3">
+                      <td data-cell="title" className="px-4 py-3">
                         <button type="button" onClick={() => setDetailId(row.material.id)} className="text-left font-medium text-text hover:text-brand-700 hover:underline">
                           {row.material.name}
                         </button>
                       </td>
                       <td className="px-3 py-3 text-muted">{row.material.unit}</td>
-                      <td className="px-3 py-3 text-center">
+                      <td data-label="Estimated" className="px-3 py-3 text-center">
                         {row.estimated > 0 ? (
                           <button
                             type="button"
                             disabled={!canEdit}
                             onClick={() => setEstimating(row)}
-                            className="inline-flex items-center gap-1 rounded px-1.5 text-text hover:bg-surface disabled:hover:bg-transparent"
+                            className="inline-flex items-center gap-1 rounded px-1.5 text-text hover:bg-surface disabled:hover:bg-transparent phone:px-0 phone:py-1"
                           >
                             {fmtQty(row.estimated)}
-                            {canEdit && <Pencil className="h-3 w-3 text-muted opacity-0 group-hover:opacity-100" />}
+                            {canEdit && <Pencil className="h-3 w-3 text-muted md:opacity-0 md:group-hover:opacity-100 pointer-coarse:opacity-100" />}
                           </button>
                         ) : canEdit ? (
-                          <button type="button" onClick={() => setEstimating(row)} className="rounded-md border border-brand-300 px-2.5 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50">
+                          <button type="button" onClick={() => setEstimating(row)} className="rounded-md border border-brand-300 px-2.5 py-0.5 text-xs font-medium text-brand-700 hover:bg-brand-50 phone:py-1.5">
                             + Add
                           </button>
                         ) : (
                           <span className="text-muted">—</span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">{fmtQty(row.received)}</td>
-                      <td className={cn("px-3 py-3 text-right font-medium tabular-nums", row.stock <= 0 && "text-muted")}>{fmtQty(row.stock)}</td>
-                      <td className="px-3 py-3">
+                      <td data-cell="meta" data-before="Received" className="px-3 py-3 text-right tabular-nums">{fmtQty(row.received)}</td>
+                      <td data-cell="amount" data-after={`${row.material.unit} in stock`} className={cn("px-3 py-3 text-right font-medium tabular-nums", row.stock <= 0 && "text-muted")}>{fmtQty(row.stock)}</td>
+                      <td data-cell={canEdit ? "wide" : undefined} className="px-3 py-3">
                         {canEdit && (
-                          <div className="flex justify-end gap-2">
+                          <div className="flex justify-end gap-2 phone:*:flex phone:*:h-10 phone:*:flex-1 phone:*:items-center phone:*:justify-center phone:*:gap-1.5 phone:*:text-[13px] phone:*:font-medium phone:*:text-text">
                             <button
                               type="button"
                               aria-label={`Received ${row.material.name}`}
@@ -217,6 +220,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
                               className="rounded-md bg-surface p-1.5 text-muted ring-1 ring-line hover:bg-emerald-600 hover:text-white hover:ring-emerald-600"
                             >
                               <Plus className="h-3.5 w-3.5" />
+                              <span className="md:hidden">Received</span>
                             </button>
                             <button
                               type="button"
@@ -226,6 +230,7 @@ export function MaterialTab({ projectId }: { projectId: string }) {
                               className="rounded-md bg-surface p-1.5 text-muted ring-1 ring-line hover:bg-red-600 hover:text-white hover:ring-red-600"
                             >
                               <Minus className="h-3.5 w-3.5" />
+                              <span className="md:hidden">Used</span>
                             </button>
                           </div>
                         )}
@@ -300,11 +305,12 @@ export function MaterialTab({ projectId }: { projectId: string }) {
   );
 }
 
-function IconCount({ label, count, onClick, children }: { label: string; count?: number; onClick: () => void; children: React.ReactNode }) {
+function IconCount({ label, short, count, onClick, children }: { label: string; /** Beside the icon on phones, where no tooltip explains it. */ short: string; count?: number; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-label={`${label}${count ? ` (${count})` : ""}`} title={label} className="relative rounded-md border border-line bg-white p-2 text-muted shadow-xs hover:text-text">
+    <button type="button" onClick={onClick} aria-label={`${label}${count ? ` (${count})` : ""}`} title={label} className="relative rounded-md border border-line bg-white p-2 text-muted shadow-xs hover:text-text phone:flex phone:h-10 phone:grow phone:items-center phone:justify-center phone:gap-2 phone:rounded-[10px] phone:border-line-strong phone:text-sm phone:font-medium phone:text-text">
       {children}
-      <span className={cn("absolute -right-1.5 -top-1.5 min-w-4 rounded-full px-1 text-[10px] font-semibold leading-4", count ? "bg-brand-600 text-white" : "bg-surface text-muted ring-1 ring-line")}>
+      <span className="md:hidden">{short}</span>
+      <span className={cn("min-w-4 rounded-full px-1 text-[10px] font-semibold leading-4 phone:min-w-5 phone:text-xs phone:leading-5 md:absolute md:-right-1.5 md:-top-1.5", count ? "bg-brand-600 text-white" : "bg-surface text-muted ring-1 ring-line")}>
         {count ?? 0}
       </span>
     </button>
@@ -322,43 +328,39 @@ const CREATE_ITEMS: { kind: NonNullable<Open>["kind"]; label: string; tone: stri
 
 /** "+ Create" with the entry types, like the demo's Material menu. */
 function CreateMenu({ canBill, onPick }: { canBill: boolean; onPick: (kind: NonNullable<Open>["kind"]) => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  const pick = (kind: NonNullable<Open>["kind"]) => {
-    setOpen(false);
-    onPick(kind);
-  };
   return (
-    <div ref={ref} className="relative">
-      <Button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        <Plus className="h-4 w-4" /> Create <ChevronDown className="h-3.5 w-3.5" />
-      </Button>
-      {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-80 rounded-xl border border-line bg-white p-4 shadow-lg">
-          <p className="mb-3 text-base font-semibold">Material</p>
-          <div className="grid grid-cols-2 gap-2">
-            {CREATE_ITEMS.filter((i) => !i.needsBill || canBill).map((i) => (
-              <button key={i.kind} role="menuitem" type="button" onClick={() => pick(i.kind)} className={cn("rounded-md px-3 py-2 text-[13px] font-medium", i.tone)}>
-                {i.label}
-              </button>
-            ))}
-            <button role="menuitem" type="button" onClick={() => pick("newItem")} className="col-span-2 rounded-md border border-brand-300 px-3 py-2 text-[13px] font-medium text-brand-700 hover:bg-brand-50">
-              + New material item
-            </button>
-          </div>
-        </div>
-      )}
+    <div className="phone:grow">
+      <Menu
+        title="Material"
+        className="w-80 p-4 shadow-lg"
+        trigger={(props) => (
+          <Button {...props} className="phone:w-full">
+            <Plus className="h-4 w-4" /> Create <ChevronDown className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      >
+        {(close) => {
+          const pick = (kind: NonNullable<Open>["kind"]) => {
+            close();
+            onPick(kind);
+          };
+          return (
+            <>
+              <p className="mb-3 text-base font-semibold phone:hidden">Material</p>
+              <div className="grid grid-cols-2 gap-2 phone:*:min-h-12">
+                {CREATE_ITEMS.filter((i) => !i.needsBill || canBill).map((i) => (
+                  <button key={i.kind} role="menuitem" type="button" onClick={() => pick(i.kind)} className={cn("rounded-md px-3 py-2 text-[13px] font-medium", i.tone)}>
+                    {i.label}
+                  </button>
+                ))}
+                <button role="menuitem" type="button" onClick={() => pick("newItem")} className="col-span-2 rounded-md border border-brand-300 px-3 py-2 text-[13px] font-medium text-brand-700 hover:bg-brand-50">
+                  + New material item
+                </button>
+              </div>
+            </>
+          );
+        }}
+      </Menu>
     </div>
   );
 }

@@ -76,8 +76,8 @@ function TaskLinks({ projectId, boqId, item, canEdit, onClose }: { projectId: st
     <div className="space-y-3">
       <p className="text-muted">Give each task its part of the quantity. As progress is recorded on the task, the same share of the item counts as done.</p>
       {links.map((l, i) => (
-        <div key={i} className="grid grid-cols-[1fr_110px_auto] items-start gap-2">
-          <div className="min-w-0 space-y-1">
+        <div key={i} className="grid items-start gap-2 phone:grid-cols-[1fr_auto] md:grid-cols-[1fr_110px_auto]">
+          <div className="min-w-0 space-y-1 phone:col-span-2">
             <SearchSelect
               aria-label={`Task ${i + 1}`}
               value={l.taskId}

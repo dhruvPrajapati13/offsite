@@ -117,7 +117,7 @@ export function BillFormDrawer({ projectId, boq, kind, proforma, bill, files: in
               <p className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-muted">No work is done and unbilled yet. Record progress on the linked tasks, or measure the items.</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full min-w-[680px]">
+                <table className="card-table w-full min-w-[680px]">
                   <thead>
                     <tr className="border-b border-line text-left text-xs text-muted">
                       <th className="px-3 py-2 font-medium">Item</th>
@@ -135,15 +135,17 @@ export function BillFormDrawer({ projectId, boq, kind, proforma, bill, files: in
                       const problem = err.get(`lines.${index}.quantity`);
                       return (
                         <tr key={item.id} className="border-b border-line align-top last:border-0">
-                          <td className="px-3 py-2.5">{item.name}<span className="block text-xs text-muted">{formatINR(item.saleRate, true)} per {item.unit} · {item.gstRate}% GST</span></td>
-                          <td className="px-3 py-2">
-                            <Input aria-label={`Quantity of ${item.name}`} inputMode="decimal" className="h-9 text-right" value={qty[item.id] ?? ""} aria-invalid={!!problem || q > left} onChange={(e) => { err.clear(); setQty((x) => ({ ...x, [item.id]: e.target.value })); }} />
-                            <span className={`mt-0.5 block text-xs ${q > left ? "text-red-600" : "text-muted"}`}>{fmtQty(left)} {item.unit} can be billed</span>
+                          <td data-cell="title" className="px-3 py-2.5">{item.name}<span className="block text-xs text-muted">{formatINR(item.saleRate, true)} per {item.unit} · {item.gstRate}% GST</span></td>
+                          <td data-label="This bill" className="px-3 py-2">
+                            <div>
+                              <Input aria-label={`Quantity of ${item.name}`} inputMode="decimal" className="h-9 text-right phone:h-10 phone:w-32" value={qty[item.id] ?? ""} aria-invalid={!!problem || q > left} onChange={(e) => { err.clear(); setQty((x) => ({ ...x, [item.id]: e.target.value })); }} />
+                              <span className={`mt-0.5 block text-xs ${q > left ? "text-red-600" : "text-muted"}`}>{fmtQty(left)} {item.unit} can be billed</span>
+                            </div>
                           </td>
-                          <td className="num px-3 py-2.5 text-right">{fmtQty(item.quantity)}</td>
-                          <td className="num px-3 py-2.5 text-right">{fmtQty(previous)}</td>
+                          <td data-cell="meta" data-before="BOQ" className="num px-3 py-2.5 text-right">{fmtQty(item.quantity)}</td>
+                          <td data-cell={previous ? "status" : undefined} data-after="billed before" className="num px-3 py-2.5 text-right">{fmtQty(previous)}</td>
                           <td className="num px-3 py-2.5 text-right">{fmtQty(round3(previous + q))}</td>
-                          <td className="num px-3 py-2.5 text-right">{formatINR(boqAmount(q, item.saleRate, boq.discountPct), true)}</td>
+                          <td data-cell="amount" className="num px-3 py-2.5 text-right">{formatINR(boqAmount(q, item.saleRate, boq.discountPct), true)}</td>
                         </tr>
                       );
                     })}
@@ -183,13 +185,13 @@ export function BillFormDrawer({ projectId, boq, kind, proforma, bill, files: in
           {extras.map((e, i) => {
             const change = (patch: Partial<Extra>) => setExtras((xs) => xs.map((x, k) => (k === i ? { ...x, ...patch } : x)));
             return (
-              <div key={i} className="grid grid-cols-2 gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_80px_80px_110px_100px_auto] sm:border-0 sm:p-0">
-                <Input className="col-span-2 sm:col-span-1" aria-label="Extra work" placeholder="Describe it" value={e.description} aria-invalid={!!err.get(`extras.${i}.description`)} onChange={(x) => change({ description: x.target.value })} />
-                <Input aria-label="Extra quantity" inputMode="decimal" placeholder="Qty" value={e.quantity} onChange={(x) => change({ quantity: x.target.value })} />
-                <Input aria-label="Extra unit" placeholder="Unit" value={e.unit} onChange={(x) => change({ unit: x.target.value })} />
-                <Input aria-label="Extra rate" inputMode="decimal" placeholder="Rate" value={e.rate} aria-invalid={!!err.get(`extras.${i}.rate`)} onChange={(x) => change({ rate: x.target.value })} />
-                <GstSelect aria-label="Extra GST" value={e.gstRate} onChange={(gstRate) => change({ gstRate })} />
-                <Button variant="ghost" size="icon" className="mt-1" aria-label="Remove line" onClick={() => setExtras((xs) => xs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></Button>
+              <div key={i} className="grid grid-cols-6 gap-2 rounded-lg border border-line p-3 md:grid-cols-[1fr_80px_80px_110px_100px_auto] md:border-0 md:p-0">
+                <Input className="phone:col-span-6" aria-label="Extra work" placeholder="Describe it" value={e.description} aria-invalid={!!err.get(`extras.${i}.description`)} onChange={(x) => change({ description: x.target.value })} />
+                <Input className="phone:col-span-2" aria-label="Extra quantity" inputMode="decimal" placeholder="Qty" value={e.quantity} onChange={(x) => change({ quantity: x.target.value })} />
+                <Input className="phone:col-span-2" aria-label="Extra unit" placeholder="Unit" value={e.unit} onChange={(x) => change({ unit: x.target.value })} />
+                <Input className="phone:col-span-2" aria-label="Extra rate" inputMode="decimal" placeholder="Rate" value={e.rate} aria-invalid={!!err.get(`extras.${i}.rate`)} onChange={(x) => change({ rate: x.target.value })} />
+                <GstSelect className="phone:col-span-5" aria-label="Extra GST" value={e.gstRate} onChange={(gstRate) => change({ gstRate })} />
+                <Button variant="ghost" size="icon" className="mt-1 phone:mt-0 phone:justify-self-end" aria-label="Remove line" onClick={() => setExtras((xs) => xs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></Button>
               </div>
             );
           })}

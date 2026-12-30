@@ -29,7 +29,7 @@ export function TaskResources({ projectId, task, rows }: { projectId: string; ta
     <div className="space-y-4">
       {rows.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full text-sm">
+          <table className="card-table w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-3 py-2 font-medium">Resource</th>
@@ -42,17 +42,17 @@ export function TaskResources({ projectId, task, rows }: { projectId: string; ta
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id ?? `${r.kind}-${r.name}`} className="border-b border-line last:border-0">
-                  <td className="px-3 py-2">
+                  <td data-cell="title" className="px-3 py-2">
                     {r.name}
                     <span className="block text-xs text-muted">
                       {r.unit}
                       {!r.id && " · not planned"}
                     </span>
                   </td>
-                  <td className="num px-3 py-2 text-right">{r.id ? fmtQty(r.planned) : "—"}</td>
-                  <td className="num px-3 py-2 text-right">{r.id ? fmtQty(r.expected) : "—"}</td>
-                  <td className="num px-3 py-2 text-right">{fmtQty(r.actual)}</td>
-                  <td className={cn("num px-3 py-2 text-right font-medium", r.actual > 0 && (r.variance < 0 ? "text-red-700" : r.variance > 0 && "text-emerald-700"))}>
+                  <td data-cell={r.id ? "meta" : undefined} data-before="Planned" className="num px-3 py-2 text-right">{r.id ? fmtQty(r.planned) : "—"}</td>
+                  <td data-cell={r.id ? "meta" : undefined} data-before="Expected by now" className="num px-3 py-2 text-right">{r.id ? fmtQty(r.expected) : "—"}</td>
+                  <td data-cell="amount" data-after="used" className="num px-3 py-2 text-right">{fmtQty(r.actual)}</td>
+                  <td data-cell={r.actual ? "status" : undefined} className={cn("num px-3 py-2 text-right font-medium", r.actual > 0 && (r.variance < 0 ? "text-red-700" : r.variance > 0 && "text-emerald-700"))}>
                     {!r.actual ? "—" : r.variance === 0 ? "As expected" : `${fmtQty(Math.abs(r.variance))} ${r.variance < 0 ? "over" : "saved"}`}
                   </td>
                 </tr>
@@ -105,8 +105,8 @@ function Editor({ projectId, task, rows, onClose }: { projectId: string; task: T
         const problem = get(`resources.${i}.materialId`) ?? get(`resources.${i}.trade`) ?? get(`resources.${i}.quantity`);
         return (
           <div key={i}>
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 phone:flex-wrap">
+              <div className="min-w-0 flex-1 phone:basis-full">
                 {l.kind === "material" ? (
                   <SearchSelect
                     aria-label="Material"
@@ -119,7 +119,7 @@ function Editor({ projectId, task, rows, onClose }: { projectId: string; task: T
                   <Input aria-label="Trade" list="resource-trades" placeholder="Any worker, or a trade" value={l.trade} onChange={(e) => set(i, { trade: e.target.value })} />
                 )}
               </div>
-              <Input aria-label={`Quantity${unit ? ` in ${unit}` : ""}`} inputMode="decimal" className="w-20 text-right" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} />
+              <Input aria-label={`Quantity${unit ? ` in ${unit}` : ""}`} inputMode="decimal" className="w-20 text-right phone:w-0 phone:grow" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} />
               <span className="w-16 truncate text-xs text-muted">{unit}</span>
               <Button variant="ghost" size="icon" onClick={() => setLines((x) => x.filter((_, j) => j !== i))} aria-label="Remove">
                 <X className="h-4 w-4" />

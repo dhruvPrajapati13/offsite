@@ -8,9 +8,10 @@ import { ACTIONS, MODULES, MODULE_HINTS, MODULE_LABELS, moduleActions, normalise
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCompanyId, usePermission } from "@/lib/company";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/form";
+import { Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
 import { Badge, Card, Spinner } from "@/components/ui/misc";
 import { useRoles, type RoleRow } from "@/features/settings/api";
@@ -28,6 +29,7 @@ export default function RolesPage() {
   const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const phone = useIsPhone();
 
   const selected = roles.data?.find((r) => r.id === selectedId) ?? roles.data?.[0];
   // Unsaved edits apply only to the role (and saved version) they were made on.
@@ -69,35 +71,52 @@ export default function RolesPage() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
-      <Card className="h-fit p-2">
-        <ul>
-          {roles.data!.map((r) => (
-            <li key={r.id}>
-              <button
-                onClick={() => setSelectedId(r.id)}
-                className={cn(
-                  "flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm",
-                  r.id === selected.id ? "bg-brand-50 font-medium text-brand-700" : "hover:bg-surface",
-                )}
-              >
-                <span className="truncate">{r.name}</span>
-                <span className="num text-xs text-muted">{r.memberCount}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {canEdit && (
-          <button
-            onClick={() => setCreating(true)}
-            className="mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-brand-700 hover:bg-surface"
-          >
-            <Plus className="h-4 w-4" /> New role
-          </button>
-        )}
-      </Card>
+      {phone ? (
+        <div className="flex gap-2">
+          <Select aria-label="Role" className="min-w-0 flex-1" value={selected.id} onChange={(e) => setSelectedId(e.target.value)}>
+            {roles.data!.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({r.memberCount})
+              </option>
+            ))}
+          </Select>
+          {canEdit && (
+            <Button variant="secondary" onClick={() => setCreating(true)}>
+              <Plus className="h-4 w-4" /> New role
+            </Button>
+          )}
+        </div>
+      ) : (
+        <Card className="h-fit p-2">
+          <ul>
+            {roles.data!.map((r) => (
+              <li key={r.id}>
+                <button
+                  onClick={() => setSelectedId(r.id)}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm",
+                    r.id === selected.id ? "bg-brand-50 font-medium text-brand-700" : "hover:bg-surface",
+                  )}
+                >
+                  <span className="truncate">{r.name}</span>
+                  <span className="num text-xs text-muted">{r.memberCount}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {canEdit && (
+            <button
+              onClick={() => setCreating(true)}
+              className="mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-brand-700 hover:bg-surface"
+            >
+              <Plus className="h-4 w-4" /> New role
+            </button>
+          )}
+        </Card>
+      )}
 
       <Card>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 phone:sticky phone:top-16 phone:z-10 phone:rounded-t-2xl phone:bg-white phone:px-4 phone:py-3">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               {selected.name}
@@ -110,7 +129,7 @@ export default function RolesPage() {
             </p>
           </div>
           {!locked && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 phone:w-full phone:*:grow">
               {!selected.isSystem && (
                 <Button variant="outline-danger" size="sm" onClick={() => setDeleting(true)}>
                   Delete role
@@ -123,12 +142,12 @@ export default function RolesPage() {
           )}
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm phone:min-w-0">
             <thead>
               <tr className="border-b border-line text-xs text-muted">
-                <th className="px-5 py-2.5 text-left font-medium">Section</th>
+                <th className="px-5 py-2.5 text-left font-medium phone:sticky phone:left-0 phone:bg-white phone:px-3">Section</th>
                 {ACTIONS.map((a) => (
-                  <th key={a} className="px-3 py-2.5 text-center font-medium">
+                  <th key={a} className="px-3 py-2.5 text-center font-medium phone:px-1.5 phone:text-[11px]">
                     {ACTION_LABELS[a]}
                   </th>
                 ))}
@@ -137,15 +156,15 @@ export default function RolesPage() {
             <tbody>
               {MODULES.map((m) => (
                 <tr key={m} className="border-b border-line last:border-0">
-                  <td className="min-w-48 px-5 py-3 font-medium">
+                  <td className="min-w-48 px-5 py-3 font-medium phone:sticky phone:left-0 phone:min-w-28 phone:bg-white phone:px-3 phone:text-[13px]">
                     {MODULE_LABELS[m]}
-                    {MODULE_HINTS[m] && <span className="mt-0.5 block text-xs font-normal text-muted">{MODULE_HINTS[m]}</span>}
+                    {MODULE_HINTS[m] && <span className="mt-0.5 block text-xs font-normal text-muted phone:text-[11px]">{MODULE_HINTS[m]}</span>}
                   </td>
                   {ACTIONS.map((a) => {
                     const on = selected.isAdmin || !!draft[m]?.includes(a);
                     if (!moduleActions(m).includes(a)) return <td key={a} />;
                     return (
-                      <td key={a} className="px-3 py-3 text-center">
+                      <td key={a} className="px-3 py-3 text-center phone:px-1.5">
                         {locked ? (
                           on ? <span className="text-brand-600">✓</span> : <span className="text-slate-300">—</span>
                         ) : (

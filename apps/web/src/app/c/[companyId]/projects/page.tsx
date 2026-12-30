@@ -201,7 +201,7 @@ function Projects() {
               <button
                 key={mode}
                 type="button"
-                className="rounded-lg p-2 text-muted transition-colors hover:text-text aria-pressed:bg-brand-50 aria-pressed:text-brand-700"
+                className="rounded-lg p-2 text-muted transition-colors hover:text-text phone:p-2.5 aria-pressed:bg-brand-50 aria-pressed:text-brand-700"
                 aria-label={label}
                 title={label}
                 aria-pressed={mode === view}

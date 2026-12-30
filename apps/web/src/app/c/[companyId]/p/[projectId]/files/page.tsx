@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { usePermission } from "@/lib/company";
 import { formatDate, formatFileSize } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { PdfPreview } from "@/components/common/pdf-preview";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { ConfirmDialog, Dialog } from "@/components/ui/overlay";
@@ -116,7 +117,7 @@ export default function ProjectFiles() {
       }}
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Folder path" className="flex items-center gap-1 text-sm">
+        <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm phone:[&_button]:py-1.5">
           <button onClick={() => setFolderId(null)} className={cn("hover:text-brand-700", folderId ? "text-muted" : "font-medium")}>
             All files
           </button>
@@ -133,7 +134,7 @@ export default function ProjectFiles() {
           ))}
         </nav>
         {canEdit && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={() => setFolderDialog({ mode: "create" })}>
               <FolderPlus className="h-4 w-4" /> New folder
             </Button>
@@ -164,12 +165,12 @@ export default function ProjectFiles() {
             {canEdit ? "Upload drawings, contracts or photos, or drag files here." : "No files have been added yet."}
           </EmptyState>
         ) : (
-          <table className="w-full text-sm">
+          <table className="card-table w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Name</th>
-                <th className="hidden px-4 py-2.5 font-medium sm:table-cell">Added by</th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">Date</th>
+                <th className="px-4 py-2.5 font-medium">Added by</th>
+                <th className="px-4 py-2.5 font-medium">Date</th>
                 <th className="px-4 py-2.5 text-right font-medium">Size</th>
                 <th className="w-12" />
               </tr>
@@ -177,15 +178,15 @@ export default function ProjectFiles() {
             <tbody>
               {data.folders.map((f) => (
                 <tr key={f.id} className="cursor-pointer border-b border-line hover:bg-surface/70" onClick={() => setFolderId(f.id)}>
-                  <td className="px-4 py-2.5">
+                  <td data-cell="title" className="px-4 py-2.5">
                     <span className="flex items-center gap-2.5 font-medium">
                       <Folder className="h-4 w-4 fill-amber-100 text-amber-600" /> {f.name}
                     </span>
                   </td>
-                  <td className="hidden px-4 py-2.5 text-muted sm:table-cell">—</td>
-                  <td className="hidden px-4 py-2.5 text-muted md:table-cell">—</td>
-                  <td className="num px-4 py-2.5 text-right text-muted">{f.fileCount} files</td>
-                  <td className="px-2" onClick={(e) => e.stopPropagation()}>
+                  <td className="px-4 py-2.5 text-muted">—</td>
+                  <td className="px-4 py-2.5 text-muted">—</td>
+                  <td data-cell="meta" className="num px-4 py-2.5 text-right text-muted">{f.fileCount} files</td>
+                  <td data-cell="menu" className="px-2" onClick={(e) => e.stopPropagation()}>
                     <RowMenu
                       items={[
                         { label: "Open", onClick: () => setFolderId(f.id) },
@@ -198,15 +199,15 @@ export default function ProjectFiles() {
               ))}
               {data.files.map((f) => (
                 <tr key={f.id} className="border-b border-line last:border-0 hover:bg-surface/70">
-                  <td className="px-4 py-2.5">
-                    <button onClick={() => setPreview(f)} className="flex items-center gap-2.5 text-left hover:text-brand-700">
-                      {iconFor(f.mimeType)} <span className="truncate">{f.name}</span>
+                  <td data-cell="title" className="px-4 py-2.5">
+                    <button onClick={() => setPreview(f)} className="flex items-center gap-2.5 text-left hover:text-brand-700 phone:w-full">
+                      {iconFor(f.mimeType)} <span className="truncate phone:whitespace-normal">{f.name}</span>
                     </button>
                   </td>
-                  <td className="hidden px-4 py-2.5 text-muted sm:table-cell">{f.createdByName ?? "—"}</td>
-                  <td className="hidden px-4 py-2.5 text-muted md:table-cell">{formatDate(f.createdAt)}</td>
-                  <td className="num px-4 py-2.5 text-right text-muted">{formatFileSize(f.sizeBytes)}</td>
-                  <td className="px-2">
+                  <td className="px-4 py-2.5 text-muted">{f.createdByName ?? "—"}</td>
+                  <td data-cell="status" className="px-4 py-2.5 text-muted">{formatDate(f.createdAt)}</td>
+                  <td data-cell="meta" className="num px-4 py-2.5 text-right text-muted">{formatFileSize(f.sizeBytes)}</td>
+                  <td data-cell="menu" className="px-2">
                     <RowMenu
                       items={[
                         { label: "Preview", onClick: () => setPreview(f) },
@@ -221,7 +222,7 @@ export default function ProjectFiles() {
           </table>
         )}
       </Card>
-      {canEdit && <p className="mt-2 text-xs text-muted">Tip: drag files onto the list to upload. Up to 25 MB each.</p>}
+      {canEdit && <p className="mt-2 text-xs text-muted"><span className="phone:hidden">Tip: drag files onto the list to upload. </span>Up to 25 MB each.</p>}
 
       <FolderDialog
         state={folderDialog}
@@ -304,13 +305,13 @@ function PreviewDialog({ file, onClose }: { file: FileRow | null; onClose: () =>
   const isImage = file.mimeType.startsWith("image/");
   const isPdf = file.mimeType === "application/pdf";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={file.name}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 phone:p-2" role="dialog" aria-modal="true" aria-label={file.name}>
       <div className="absolute inset-0 bg-ink-950/70" onClick={onClose} />
       <div className="relative flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <p className="truncate text-sm font-medium">{file.name}</p>
-          <div className="flex gap-2">
-            <a href={file.downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[13px] hover:bg-surface">
+          <p className="min-w-0 truncate text-sm font-medium">{file.name}</p>
+          <div className="flex shrink-0 gap-2">
+            <a href={file.downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[13px] hover:bg-surface phone:h-10">
               <Download className="h-3.5 w-3.5" /> Download
             </a>
             <Button variant="secondary" size="sm" onClick={onClose}>
@@ -322,7 +323,7 @@ function PreviewDialog({ file, onClose }: { file: FileRow | null; onClose: () =>
           {isImage ? (
             <img src={file.url} alt={file.name} className="max-h-[75vh] object-contain" />
           ) : isPdf ? (
-            <iframe src={file.url} title={file.name} className="h-[75vh] w-full" />
+            <PdfPreview url={file.url} name={file.name} className="h-[75vh] w-full" />
           ) : (
             <EmptyState icon={<FileIcon className="h-5 w-5" />} title="No preview for this file type">
               Download it to open on your computer.

@@ -25,7 +25,7 @@ export default function PayrollRunsPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">One run per month. Pay is worked out from staff attendance, leave, week-offs and holidays.</p>
         {canCreate && (
-          <Button onClick={() => setCreating(true)}>
+          <Button className="phone:w-full" onClick={() => setCreating(true)}>
             <Plus className="h-4 w-4" /> New payroll run
           </Button>
         )}
@@ -40,12 +40,12 @@ export default function PayrollRunsPage() {
             Set salaries in Salary setup, then start a run for a month.
           </EmptyState>
         ) : (
-          <table className="w-full text-sm">
+          <table className="card-table w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
                 <th className="px-4 py-2.5 font-medium">Month</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
-                <th className="hidden px-4 py-2.5 text-right font-medium sm:table-cell">People</th>
+                <th className="px-4 py-2.5 text-right font-medium">People</th>
                 <th className="hidden px-4 py-2.5 text-right font-medium md:table-cell">Gross</th>
                 <th className="hidden px-4 py-2.5 text-right font-medium md:table-cell">Deductions</th>
                 <th className="px-4 py-2.5 text-right font-medium">Net pay</th>
@@ -54,19 +54,19 @@ export default function PayrollRunsPage() {
             </thead>
             <tbody>
               {runs.data.map((r) => (
-                <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface/70">
-                  <td className="px-4 py-3">
-                    <Link href={`/c/${companyId}/payroll/runs/${r.id}`} className="font-medium hover:text-brand-700">
+                <tr key={r.id} className="border-b border-line last:border-0 hover:bg-surface/70 phone:relative">
+                  <td className="px-4 py-3" data-cell="title">
+                    <Link href={`/c/${companyId}/payroll/runs/${r.id}`} className="font-medium hover:text-brand-700 phone:after:absolute phone:after:inset-0">
                       {r.monthLabel}
                     </Link>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" data-cell="meta">
                     <Badge tone={RUN_STATUS[r.status].tone}>{RUN_STATUS[r.status].label}</Badge>
                   </td>
-                  <td className="num hidden px-4 py-3 text-right sm:table-cell">{r.people}</td>
+                  <td className="num px-4 py-3 text-right phone:text-muted" data-cell="status" data-after={r.people === 1 ? "person" : "people"}>{r.people}</td>
                   <td className="num hidden px-4 py-3 text-right md:table-cell">{formatINR(r.totalGross)}</td>
                   <td className="num hidden px-4 py-3 text-right text-muted md:table-cell">{formatINR(r.totalDeductions)}</td>
-                  <td className="num px-4 py-3 text-right font-medium">{formatINR(r.totalNet)}</td>
+                  <td className="num px-4 py-3 text-right font-medium" data-cell="amount">{formatINR(r.totalNet)}</td>
                   <td className="hidden px-4 py-3 text-muted lg:table-cell">{r.paidAt ? formatDate(r.paidAt) : "—"}</td>
                 </tr>
               ))}

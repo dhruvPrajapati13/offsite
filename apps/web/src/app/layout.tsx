@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Providers } from "./providers";
 import "./globals.css";
@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   title: { default: "Offsite", template: "%s · Offsite" },
   description: "Construction management for projects, teams, finance and payroll",
 };
+
+/** The page runs under a phone's notch and home bar; globals.css keeps the content clear of them. */
+export const viewport: Viewport = { viewportFit: "cover", themeColor: "#ffffff" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

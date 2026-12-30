@@ -76,7 +76,7 @@ export default function ApprovalRulesPage() {
         const list = rules.data?.filter((r) => r.docType === docType) ?? [];
         return (
           <Card key={docType}>
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 phone:px-4">
               <div>
                 <h3 className="text-sm font-semibold">{APPROVAL_DOC_LABELS[docType]}</h3>
                 <p className="mt-0.5 text-xs text-muted">{DOC_HINTS[docType]}</p>
@@ -92,16 +92,16 @@ export default function ApprovalRulesPage() {
             ) : (
               <ul>
                 {list.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-5 py-3 last:border-0">
-                    <div className="min-w-48 flex-1">
-                      <p className="flex items-center gap-2 text-sm font-medium">
+                  <li key={r.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-5 py-3 last:border-0 phone:grid phone:grid-cols-[minmax(0,1fr)_auto] phone:px-4">
+                    <div className="min-w-48 flex-1 phone:min-w-0">
+                      <p className="flex items-center gap-2 phone:flex-wrap text-sm font-medium">
                         {r.name}
                         {!r.active && <Badge tone="neutral">Off</Badge>}
                         {r.docType !== "payment_request" && r.allowSkip && <Badge tone="blue">Higher levels may skip</Badge>}
                       </p>
                       {AMOUNT_DOC_TYPES.includes(r.docType) && <p className="text-xs text-muted">{range(r)}</p>}
                     </div>
-                    <ol className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs phone:order-1 phone:col-span-2">
                       {r.docType === "payment_request" ? <li>Admin</li> : r.levels.map((l, i) => (
                         <li key={l.level} className="flex items-center gap-1.5">
                           {i > 0 && <span className="text-muted">→</span>}
@@ -254,7 +254,7 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
           <ol className="space-y-2">
             {levels.map((l, i) => (
               <li key={l.key} className="flex items-center gap-2">
-                <span className="w-7 text-xs font-medium text-muted">L{i + 1}</span>
+                <span className="w-7 shrink-0 text-xs font-medium text-muted">L{i + 1}</span>
                 <Select
                   aria-label={`Level ${i + 1} approver`}
                   aria-invalid={!!errors[`levels.${i}.roleId`]}
@@ -277,15 +277,16 @@ function RuleDrawer({ rule, docType, onClose, onSaved }: { rule?: Rule; docType:
                     ))}
                   </optgroup>
                 </Select>
-                <Button variant="ghost" size="icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
+                <Button variant="ghost" size="icon" className="phone:disabled:hidden" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
                   <ArrowUp className="h-3.5 w-3.5" />
                 </Button>
-                <Button variant="ghost" size="icon" disabled={i === levels.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
+                <Button variant="ghost" size="icon" className="phone:disabled:hidden" disabled={i === levels.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                   <ArrowDown className="h-3.5 w-3.5" />
                 </Button>
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="phone:disabled:hidden"
                   disabled={levels.length === 1}
                   onClick={() => setLevels((ls) => ls.filter((x) => x.key !== l.key))}
                   aria-label={`Remove level ${i + 1}`}

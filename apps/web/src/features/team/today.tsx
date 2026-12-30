@@ -7,6 +7,7 @@ import { STAFF_STATUS_LABELS, STAFF_STATUSES, type StaffStatus } from "@offsite/
 import { api } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate } from "@/lib/format";
+import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
@@ -44,6 +45,7 @@ export function TodaySheet() {
   const [saving, setSaving] = useState(false);
   const [crew, setCrew] = useState<"in" | "out" | null>(null);
   const [pendingDate, setPendingDate] = useState<string | null>(null);
+  const phone = useIsPhone();
   const sheet = useDailySheet(date);
   const projects = useTeamProjects().data ?? [];
 
@@ -129,7 +131,7 @@ export function TodaySheet() {
         <Button variant="secondary" size="icon" onClick={() => goTo(shiftIso(date, -1))} aria-label="Previous day">
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <Input type="date" aria-label="Date" className="w-40" value={date} max={today} onChange={(e) => e.target.value && goTo(e.target.value)} />
+        <Input type="date" aria-label="Date" className="w-40 phone:w-auto phone:min-w-0 phone:flex-1" value={date} max={today} onChange={(e) => e.target.value && goTo(e.target.value)} />
         <Button variant="secondary" size="icon" onClick={() => goTo(shiftIso(date, 1))} disabled={date >= today} aria-label="Next day">
           <ChevronRight className="h-4 w-4" />
         </Button>
@@ -140,8 +142,8 @@ export function TodaySheet() {
         )}
         {data?.holiday && <Badge tone="red">Holiday · {data.holiday}</Badge>}
         {!data?.holiday && data?.weekOff && <Badge>Week off</Badge>}
-        <div className="ml-auto flex flex-wrap gap-2 max-sm:w-full">
-          <Select aria-label="Filter by project" className="min-w-0 w-56 max-sm:flex-[1_1_13rem]" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+        <div className="ml-auto flex flex-wrap gap-2 phone:w-full phone:flex-nowrap">
+          <Select aria-label="Filter by project" className="min-w-0 w-56 phone:w-auto phone:flex-[2]" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
             <option value="">All projects and office</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -149,7 +151,7 @@ export function TodaySheet() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Filter by staff type" className="min-w-0 w-36 max-sm:flex-[1_1_8.5rem]" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <Select aria-label="Filter by staff type" className="min-w-0 w-36 phone:w-auto phone:flex-1" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="">All staff</option>
             <option value="office">Office staff</option>
             <option value="site">Site staff</option>
@@ -157,9 +159,9 @@ export function TodaySheet() {
         </div>
       </div>
 
-      <div className="mb-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
+      <div className="mb-4 grid grid-cols-3 gap-3 phone:gap-2 sm:grid-cols-6">
         {STAT_ORDER.map((s) => (
-          <Card key={s.key} className="px-3 py-2.5">
+          <Card key={s.key} className="px-3 py-2.5 phone:py-1.5">
             <p className="text-xs text-muted">{s.label}</p>
             <p className={cn("num text-lg font-semibold", s.tone)}>{counts[s.key] ?? 0}</p>
           </Card>
@@ -168,8 +170,14 @@ export function TodaySheet() {
 
       <div className="grid gap-5 xl:grid-cols-[1fr_280px]">
         <Card>
+          {phone && canMark && rows.length > 0 && (
+            <label className="flex items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
+              <input type="checkbox" checked={allSelected} onChange={toggleAll} className="accent-brand-600" />
+              Select all {rows.length}
+            </label>
+          )}
           {canMark && selected.size > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-50/50 px-4 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-50/50 px-4 py-2 text-sm phone:sticky phone:top-16 phone:z-10 phone:bg-brand-50">
               <span className="mr-2 font-medium">{selected.size} selected</span>
               <Button size="sm" variant="secondary" onClick={markSelectedPresent}>
                 <UserCheck className="h-3.5 w-3.5" /> Mark present
@@ -194,7 +202,7 @@ export function TodaySheet() {
             <EmptyState title="No one to show">Change the filters to see more people.</EmptyState>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="card-table w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="border-b border-line text-left text-xs text-muted">
                     {canMark && (
@@ -216,7 +224,7 @@ export function TodaySheet() {
                     return (
                       <tr key={r.member.id} className={cn("border-b border-line last:border-0", isChanged(r) && "bg-amber-50/40")}>
                         {canMark && (
-                          <td className="px-4 py-2">
+                          <td className="px-4 py-2" data-cell="check">
                             <input
                               type="checkbox"
                               aria-label={`Select ${r.member.name}`}
@@ -233,7 +241,7 @@ export function TodaySheet() {
                             />
                           </td>
                         )}
-                        <td className="px-4 py-2">
+                        <td className="px-4 py-2" data-cell="title">
                           <p className="font-medium">{r.member.name}</p>
                           <p className="text-xs text-muted">
                             {r.member.designation ?? r.member.roleName}
@@ -241,11 +249,11 @@ export function TodaySheet() {
                           </p>
                           {r.leave && <p className="text-xs text-sky-700">On {r.leave.name.toLowerCase()}{r.leave.halfDay ? " (half day)" : ""}</p>}
                         </td>
-                        <td className="px-2 py-2">
+                        <td className="px-2 py-2" data-cell={canMark ? "meta" : "amount"}>
                           {canMark ? (
                             <Select
                               aria-label={`Status for ${r.member.name}`}
-                              className="w-36"
+                              className="w-36 phone:mt-1.5 phone:w-full"
                               value={e.status ?? ""}
                               onChange={(ev) => edit(r, { status: (ev.target.value || null) as StaffStatus | null })}
                             >
@@ -260,12 +268,12 @@ export function TodaySheet() {
                             <StatusChip status={status} />
                           )}
                         </td>
-                        <td className="num px-2 py-2 text-xs text-muted">
+                        <td className="num px-2 py-2 text-xs text-muted" data-label={r.punchIn ? "In / out" : undefined}>
                           {r.punchIn ? `${formatTime(r.punchIn)} – ${r.punchOut ? formatTime(r.punchOut) : "…"}` : "—"}
                         </td>
-                        <td className="px-2 py-2">
+                        <td className="px-2 py-2" data-cell={canMark ? "wide" : "meta"}>
                           {canMark ? (
-                            <Select aria-label={`Project for ${r.member.name}`} className="w-44" value={e.projectId} onChange={(ev) => edit(r, { projectId: ev.target.value })}>
+                            <Select aria-label={`Project for ${r.member.name}`} className="w-44 phone:w-full" value={e.projectId} onChange={(ev) => edit(r, { projectId: ev.target.value })}>
                               <option value="">Office</option>
                               {r.project && !projects.some((p) => p.id === r.project!.id) && <option value={r.project.id}>{r.project.name}</option>}
                               {projects.map((p) => (
@@ -278,7 +286,7 @@ export function TodaySheet() {
                             <span className="text-muted">{r.project?.name ?? "Office"}</span>
                           )}
                         </td>
-                        <td className="px-2 py-2">
+                        <td className="px-2 py-2 phone:whitespace-nowrap" data-cell={canMark || e.overtimeHours ? "status" : undefined} data-before="OT">
                           <Input
                             aria-label={`Overtime hours for ${r.member.name}`}
                             className="w-16 text-right"
@@ -320,7 +328,7 @@ export function TodaySheet() {
 
       {changed.length > 0 && (
         <div className="fixed inset-x-0 bottom-[var(--shortcut-height,0px)] z-30 border-t border-line bg-white/95 backdrop-blur lg:left-[var(--sidebar-width)]">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 lg:px-8">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 phone:gap-2 phone:py-2 lg:px-8">
             <p className="text-sm">
               <span className="font-medium">{changed.length}</span> unsaved {changed.length === 1 ? "change" : "changes"} for {formatDate(date)}
             </p>
