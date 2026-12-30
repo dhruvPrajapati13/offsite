@@ -1,4 +1,4 @@
-import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { InMemoryMailTransport, MailSmtpError, MailTransport } from '@nestjs/mail';
 import request from 'supertest';
 import { config } from '../src/config.js';
 import { deliverable } from '../src/mail/mail.service.js';
@@ -120,6 +120,43 @@ describe('Sign-up codes and invitations (e2e)', () => {
     const passwordIn = (email: string) => /Password: <strong[^>]*>([^<]+)</.exec(mailsTo(email).at(-1)!.html!)?.[1];
     /** With the password from their latest mail, unless given. */
     const accept = (token: string, password: string) => post('/auth/invitation/accept', { token, password });
+
+    it('rolls back a rejected invitation and sends only once on retry', async () => {
+      const email = uniqueEmail('retry');
+      const submit = () => invite(email).set('Idempotency-Key', email);
+      const send = vi.spyOn(mailbox, 'send').mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        throw new MailSmtpError('RCPT TO', { code: 550, text: 'Mailbox unavailable' });
+      });
+      try {
+        const failure = await submit().expect(503);
+        expect(failure.body.message).toContain('couldn’t send');
+        expect(await pending()).not.toContainEqual(expect.objectContaining({ email }));
+      } finally {
+        send.mockRestore();
+      }
+      await submit().expect(201);
+      expect(mailsTo(email)).toHaveLength(1);
+      await submit().expect(201);
+      expect(mailsTo(email)).toHaveLength(1);
+      await w.admin.del(`${w.c}/members/invitations/${await idOf(email)}`).expect(204);
+    });
+
+    it('keeps the earlier link and password usable if a resend has no accepted recipient', async () => {
+      const email = uniqueEmail('resend');
+      await invite(email).expect(201);
+      const token = await tokenTo(email);
+      const password = passwordIn(email)!;
+      const id = await idOf(email);
+      const send = vi.spyOn(mailbox, 'send').mockResolvedValueOnce({ accepted: [] });
+      try {
+        await w.admin.post(`${w.c}/members/invitations/${id}/resend`).expect(503);
+      } finally {
+        send.mockRestore();
+      }
+      expect(await idOf(email)).toBe(id);
+      await accept(token, password).expect(200);
+    });
 
     it('keeps someone pending until they accept, then gives them the role and projects', async () => {
       const email = uniqueEmail('new');
