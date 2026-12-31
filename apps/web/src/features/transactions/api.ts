@@ -91,7 +91,6 @@ export interface Transaction {
   /** "Others": people not kept as parties (party is null). */
   otherParty: boolean;
   account: { id: string; name: string } | null;
-  costCodeId: string | null;
   paymentMode: string | null;
   /** Payment in/out with a staff or worker party. */
   staffPaymentType: StaffPaymentType | null;
@@ -176,14 +175,13 @@ export interface TransactionFilters {
   partyId?: string;
   /** Category: the kind of party. */
   partyType?: PartyType | "";
-  costCodeId?: string;
   /** The user who entered it. */
   createdById?: string;
   paymentMode?: string;
   accountId?: string;
 }
 
-export const EMPTY_FILTERS: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "", partyId: "", partyType: "", costCodeId: "", createdById: "", paymentMode: "", accountId: "" };
+export const EMPTY_FILTERS: TransactionFilters = { type: "", from: "", to: "", projectId: "", status: "", partyId: "", partyType: "", createdById: "", paymentMode: "", accountId: "" };
 
 export function transactionQuery(filters: TransactionFilters) {
   const params = new URLSearchParams();

@@ -21,11 +21,10 @@ describe('Finance rules (e2e)', () => {
   describe('filters', () => {
     it('filters rows, cards and export alike, on the project and in company Finance', async () => {
       await w.rule('transaction', 50_000);
-      const code = (await w.made(`${w.c}/masters/cost-codes`, { code: 'F-1', name: 'Filters' })).id;
       const cash = (await w.made(`${w.c}/finance/accounts`, { name: 'Filter cash', type: 'cash' })).id;
-      await w.made(tx, { type: 'expense', date: day(), amount: 100, costCodeId: code, accountId: cash, paymentMode: 'cash' });
+      await w.made(tx, { type: 'expense', date: day(), amount: 100, accountId: cash, paymentMode: 'cash' });
       await w.made(tx, { type: 'expense', date: day(), amount: 200, accountId: w.accountId, paymentMode: 'upi' });
-      const waiting = await w.made(tx, { type: 'expense', date: day(), amount: 60_000, costCodeId: code, accountId: cash });
+      const waiting = await w.made(tx, { type: 'expense', date: day(), amount: 60_000, accountId: cash });
       expect(waiting.approvalStatus).toBe('pending');
       await w.made(tx, { type: 'payment_in', date: day(), partyId: w.clientId, amount: 900, accountId: w.accountId });
 
@@ -33,15 +32,15 @@ describe('Finance rules (e2e)', () => {
         const get = async (q: string) => (await w.admin.get(`${url}?${q}`).expect(200)).body as { items: { id: string; total: number }[]; summary: { expenses: number; moneyIn: number; moneyOut: number } };
         const totals = async (q: string) => (await get(q)).items.map((t) => t.total).sort((a, b) => a - b);
         expect(await totals('status=pending')).toEqual([60_000]);
-        expect(await totals(`costCodeId=${code}`)).toEqual([100, 60_000]);
+        expect(await totals(`accountId=${cash}`)).toEqual([100, 60_000]);
         expect(await totals(`accountId=${cash}&status=approved`)).toEqual([100]);
         expect(await totals('paymentMode=upi')).toEqual([200]);
         expect(await totals('partyType=client')).toEqual([900]);
         expect(await totals(`partyId=${w.clientId}`)).toEqual([900]);
         // Cards follow the filters and count approved entries only.
-        expect((await get(`costCodeId=${code}`)).summary).toMatchObject({ expenses: 100, moneyOut: 100, moneyIn: 0 });
+        expect((await get(`accountId=${cash}`)).summary).toMatchObject({ expenses: 100, moneyOut: 100, moneyIn: 0 });
         expect((await get('partyType=client')).summary).toMatchObject({ expenses: 0, moneyIn: 900 });
-        await w.admin.get(`${url}/export?costCodeId=${code}&status=approved`).expect(200);
+        await w.admin.get(`${url}/export?accountId=${cash}&status=approved`).expect(200);
         for (const type of ['material_return', 'material_transfer', 'write_off_payable', 'write_off_receivable']) await w.admin.get(`${url}?type=${type}`).expect(200);
         await w.admin.get(`${url}?status=nonsense`).expect(400);
       }

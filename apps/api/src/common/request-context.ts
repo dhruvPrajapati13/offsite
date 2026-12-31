@@ -1,6 +1,6 @@
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 import type { Request } from 'express';
-import type { ActionKey, ModuleKey, PermissionMatrix } from '@offsite/shared';
+import type { ActionKey, ModuleKey, PermissionMatrix, ProjectSections } from '@offsite/shared';
 
 export interface AuthUser {
   id: string;
@@ -16,6 +16,8 @@ export interface MemberContext {
   isAdmin: boolean;
   allProjects: boolean;
   permissions: PermissionMatrix;
+  projectSections?: ProjectSections;
+  visibleProjectIds?: string[];
 }
 
 export interface AppRequest extends Request {
@@ -53,8 +55,8 @@ export const CurrentMember = createParamDecorator((_: unknown, ctx: ExecutionCon
 
 /** Prisma filter limiting projects to those the member may see. */
 export function projectAccessWhere(member: MemberContext) {
-  if (member.isAdmin || member.allProjects) return {};
-  return { members: { some: { memberId: member.id } } };
+  const scope = member.isAdmin || member.allProjects ? {} : { members: { some: { memberId: member.id } } };
+  return member.visibleProjectIds ? { ...scope, AND: [{ id: { in: member.visibleProjectIds } }] } : scope;
 }
 
 /** Same check as @RequirePermission, for handlers whose rule depends on the data. */

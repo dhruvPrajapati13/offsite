@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS, MODULES, normalisePermissions } from './permissions.js';
+import { ACTIONS, MODULES, SECTION_KEYS, normalisePermissions } from './permissions.js';
 
 export const trimmed = (max = 200) => z.string().trim().max(max);
 export const optionalText = (max = 500) =>
@@ -98,18 +98,10 @@ export const updateMemberSchema = z.object({
   roleId: z.uuid().optional(),
   allProjects: z.boolean().optional(),
   projectIds: z.array(z.uuid()).optional(),
+  projectSections: z.record(z.uuid().toLowerCase(), z.array(z.enum(SECTION_KEYS)).min(1).max(SECTION_KEYS.length)).optional(),
 });
 
 // ---------- Masters ----------
-export const costCodeSchema = z.object({
-  code: trimmed(20).min(1, 'Enter a code'),
-  name: trimmed(100).min(1, 'Enter a name'),
-  /** The cost code it sits under (one level). */
-  groupId: z
-    .union([z.uuid(), z.literal(''), z.null()])
-    .optional()
-    .transform((v) => v || null),
-});
 export const unitSchema = z.object({
   name: trimmed(40).min(1, 'Enter a unit name'),
   symbol: trimmed(15).min(1, 'Enter a symbol'),

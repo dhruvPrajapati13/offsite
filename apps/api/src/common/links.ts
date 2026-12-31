@@ -1,11 +1,13 @@
-import type { ModuleKey } from '@offsite/shared';
+import type { ModuleKey, ProjectSection } from '@offsite/shared';
 import { hasPermission, type MemberContext } from './request-context.js';
 
 /** Company sections with their own permission. */
 const SECTIONS: Record<string, ModuleKey> = { dashboard: 'dashboard', approvals: 'approvalInbox', finance: 'companyFinance' };
 
-/** Whether the member's role opens the company section a link points to. Links to projects and other pages always pass. */
+/** Whether the member's role opens the company section a link points to. Respect project exceptions for deep links. */
 export function canOpenLink(member: MemberContext, link: string) {
+  const project = /^\/c\/[^/]+\/p\/([^/]+)\/([^/?]+)/.exec(link);
+  if (project) return member.projectSections?.[project[1]]?.includes(project[2] as ProjectSection) ?? true;
   const section = /^\/c\/[^/]+\/(dashboard|approvals|finance)(?:[/?]|$)/.exec(link)?.[1];
   return !section || hasPermission(member, SECTIONS[section], 'view');
 }

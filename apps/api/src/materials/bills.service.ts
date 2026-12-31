@@ -100,7 +100,6 @@ export class MaterialBillsService {
 
   async createBill(member: MemberContext, projectId: string, body: BillBody) {
     await this.workflow.assertDate(member, body.date);
-    await this.workflow.assertCostCode(member, body.costCodeId);
     const id = await this.prisma.$transaction(async (tx) => {
       await lockStock(tx, projectId);
       await this.assertRefs(tx, member, body);
@@ -138,7 +137,6 @@ export class MaterialBillsService {
           type: 'purchase',
           date: body.date,
           partyId: body.partyId,
-          costCodeId: body.costCodeId,
           reference: body.reference,
           notes: body.notes,
           gstRate: rates.length === 1 ? rates[0] : 0,
@@ -206,7 +204,6 @@ export class MaterialBillsService {
           type: 'payment_out',
           date: body.date,
           partyId: body.partyId,
-          costCodeId: body.costCodeId,
           paymentMode: body.paymentMode,
           reference: body.reference,
           notes: `Paid against material bill${body.reference ? ` ${body.reference}` : ''}`,
@@ -425,9 +422,6 @@ export class MaterialBillsService {
 
   private async assertRefs(tx: Tx, member: MemberContext, body: BillBody) {
     if (!(await tx.party.count({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('partyId', 'Pick a valid party');
-    if (body.costCodeId && !(await tx.costCode.count({ where: { id: body.costCodeId, companyId: member.companyId, deletedAt: null } }))) {
-      throw fieldError('costCodeId', 'Pick a valid cost code');
-    }
     if (body.paidAmount > 0) {
       if (!body.accountId) throw fieldError('accountId', 'Pick the account you paid from');
       if (!(await tx.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('accountId', 'Pick a valid account');

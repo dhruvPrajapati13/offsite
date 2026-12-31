@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useMasters } from "@/features/settings/api";
 import { useProjectOptions } from "@/features/finance/api";
 import { fmtQty, projectBase, todayIso, useInvalidateMaterials, useProjectMaterials, type MaterialView } from "./api";
 import { Labelled, OptionalField, QtyInput, toNum, useApiErrors } from "./form-bits";
@@ -35,7 +34,6 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
   const invalidate = useInvalidateMaterials();
   const err = useApiErrors();
   const projects = useProjectOptions();
-  const costCodes = useMasters("cost-codes");
   const stockList = useProjectMaterials(projectId);
   const stock = useMemo(() => new Map((stockList.data?.groups ?? []).flatMap((g) => g.items.map((i) => [i.material.id, i.stock] as const))), [stockList.data]);
   const [number, setNumber] = useState("");
@@ -46,7 +44,6 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
   const [reference, setReference] = useState("");
   const [eWay, setEWay] = useState("");
   const [vehicle, setVehicle] = useState("");
-  const [costCodeId, setCostCode] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<FileDto[]>([]);
   const [picking, setPicking] = useState(false);
@@ -68,7 +65,6 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
           reference: reference.trim() || null,
           eWayBillNo: eWay.trim() || null,
           vehicleNo: vehicle.trim() || null,
-          costCodeId: costCodeId || null,
           notes: notes.trim() || null,
           attachmentIds: files.map((f) => f.id),
         },
@@ -207,16 +203,6 @@ function TransferForm({ open, onClose, projectId, projectName, initial = [] }: P
             <Input value={vehicle} onChange={(e) => setVehicle(e.target.value)} placeholder="UP16 CT 2210" />
           </Labelled>
         </div>
-        <Labelled label="Cost code">
-          <Select value={costCodeId} onChange={(e) => setCostCode(e.target.value)}>
-            <option value="">No cost code</option>
-            {costCodes.data?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code} {c.name}
-              </option>
-            ))}
-          </Select>
-        </Labelled>
         <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note (optional)" aria-label="Note" />
         <AttachmentPicker companyId={companyId} projectId={projectId} value={files} onChange={setFiles} label="Upload files" />
       </div>
@@ -246,10 +232,8 @@ function TransferIn({ open, onClose, projectId, transfer }: Parameters<typeof Tr
   const companyId = useCompanyId();
   const invalidate = useInvalidateMaterials();
   const err = useApiErrors();
-  const costCodes = useMasters("cost-codes");
   const [date, setDate] = useState(todayIso());
   const [defect, setDefect] = useState<Record<string, string | null>>({});
-  const [costCodeId, setCostCode] = useState("");
   const [notes, setNotes] = useState<string | null>(null);
   const [files, setFiles] = useState<FileDto[]>([]);
   const [saving, setSaving] = useState(false);
@@ -262,7 +246,6 @@ function TransferIn({ open, onClose, projectId, transfer }: Parameters<typeof Tr
         body: {
           date,
           lines: transfer.lines.map((l) => ({ materialId: l.material.id, defectQty: toNum(defect[l.material.id]) })),
-          costCodeId: costCodeId || null,
           notes: notes?.trim() || null,
           attachmentIds: files.map((f) => f.id),
         },
@@ -324,16 +307,6 @@ function TransferIn({ open, onClose, projectId, transfer }: Parameters<typeof Tr
             </div>
           );
         })}
-        <Labelled label="Cost code">
-          <Select value={costCodeId} onChange={(e) => setCostCode(e.target.value)}>
-            <option value="">No cost code</option>
-            {costCodes.data?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code} {c.name}
-              </option>
-            ))}
-          </Select>
-        </Labelled>
         <OptionalField label="Add note" shown={notes !== null} onShow={() => setNotes("")} onHide={() => setNotes(null)}>
           <Textarea rows={2} value={notes ?? ""} onChange={(e) => setNotes(e.target.value)} placeholder="Note (optional)" aria-label="Note" />
         </OptionalField>

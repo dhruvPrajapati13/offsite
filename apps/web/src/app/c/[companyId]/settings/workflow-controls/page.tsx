@@ -20,8 +20,7 @@ const LIMITS: { key: LimitKey; label: string; hint: string; modes: readonly Limi
   { key: "overEstimateRequests", label: "Material requests above the estimate", hint: "When a project’s requests go past the estimated quantity.", modes: LIMIT_MODES },
   { key: "progressAbovePlan", label: "Task progress above the plan", hint: "Quantity done beyond the task’s planned quantity.", modes: ["allow", "block"] },
 ];
-const REQUIRED: { key: "costCodeRequired" | "receiptChallanRequired" | "receiptVehicleRequired"; label: string; hint: string }[] = [
-  { key: "costCodeRequired", label: "Cost code on bills and expenses", hint: "Needed for the budget to compare planned and actual cost." },
+const REQUIRED: { key: "receiptChallanRequired" | "receiptVehicleRequired"; label: string; hint: string }[] = [
   { key: "receiptChallanRequired", label: "Delivery challan number when receiving material", hint: "Asked for on every goods receipt." },
   { key: "receiptVehicleRequired", label: "Vehicle number when receiving material", hint: "Asked for on every goods receipt." },
 ];

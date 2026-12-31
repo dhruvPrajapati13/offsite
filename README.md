@@ -159,7 +159,7 @@ The seed creates **Sample Builders Pvt Ltd** with eight projects. All five local
 | **Finance** | Track project and office transactions, party ledgers, petty cash, bank transfers and payment requests through settlement. |
 | **Payroll** | Calculate pay from attendance, recover advances, manage contractor bills and print payslips. Paying a run posts entries to Finance. |
 | **Reports** | Search 39 reports across eight groups. View results, export Excel files or use the print layout to save a PDF. Access depends on role. |
-| **Settings** | Manage company details, team access, permissions, cost codes, units, approval rules and workflow controls. Admins can read the activity log. |
+| **Settings** | Manage company details, team access, permissions, units, approval rules and workflow controls. Admins can read the activity log. |
 
 <details>
 <summary><strong>Inside a project</strong></summary>
@@ -215,6 +215,7 @@ The browser calls `/api/*` on the web origin. [Next.js rewrites](apps/web/next.c
 - Each write request runs in one database transaction, so a save, its postings and its audit entry are kept or undone together. An `Idempotency-Key` header makes a repeated save return the first result, and `If-Match` refuses an edit made on an old version (409).
 - For `/companies/:companyId/...`, [AuthGuard](apps/api/src/common/guards.ts) loads the caller's active membership and checks `@RequireAdmin` or `@RequirePermission`. Missing membership returns a 404.
 - The company Dashboard, Approvals inbox and Finance section open only for admins until an admin ticks them for a role in Settings › Roles & permissions (`dashboard`, `approvalInbox`, `companyFinance`). Members can still act on individual documents within their permissions and view reports for projects they can access. Supervisors cannot open BOQ unless it is ticked for them.
+- In **Settings › Roles & permissions › Project access**, admins can select a team member and a project, assign the project, and choose which tabs they can open. Each project inherits the role until the admin saves a custom selection. Actions still follow the role. Members who can only create transactions continue to see their own entries. Company-wide permissions are separate.
 - Roles grant `view`, `create`, `edit`, `delete` and `approve` per module. Admins have full access. A member may see all projects or only assigned ones. `projectAccessWhere` scopes project data, dashboards and reports.
 - The frontend uses `usePermission` to show available actions. The API enforces access and records changes, with old and new values, in `AuditLog`. Admins read them in Settings › Activity log and in the History panel of a document.
 
@@ -303,8 +304,8 @@ E2E_DB_SUFFIX=payroll pnpm --filter api exec vitest run --config ./vitest.config
 | `finance-workflows` | expenses paid later, party to party, settling a bill afterwards, material sales and stock, proformas, request kinds, account details |
 | `team` | holidays and week-offs, roster, bulk marking and crew punch, leave types and balances, no self-service routes |
 | `payroll` | pay from attendance (monthly and daily staff), PF/ESI rules, TDS and adjustments, approval and payment split by project, advance recovery, payslip access, labour contractor bills |
-| `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, cost by cost code |
-| `reports` | catalogue by role, sales/GST, cost codes, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
+| `dashboard` | KPIs, permission-gated blocks, project scoping, progress over time, project costs |
+| `reports` | catalogue by role, sales/GST, expenses by project, ageing buckets, statements, attendance and salary registers, Excel export, isolation |
 | `materials` | material library, requests and approvals, receipts, balances, stock movements and billing |
 | `integrity`, `auth-security`, `audit` | saves at the same time, rejected documents, privilege limits, sign-in limits, old and new values in the audit log, stale and repeated saves |
 | `invitations` | sign-up codes, their expiry and limits, invitations accepted by new and existing accounts, links used once, seats, and who may manage them |

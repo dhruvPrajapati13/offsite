@@ -41,11 +41,10 @@ describe('Reports (e2e)', () => {
 
     const client = (await o.post(`${c}/parties`).send({ type: 'client', name: 'Alpha Client' }).expect(201)).body.id;
     const vendor = (await o.post(`${c}/parties`).send({ type: 'vendor', name: 'Cement Vendor' }).expect(201)).body.id;
-    const codes = Object.fromEntries((await o.get(`${c}/masters/cost-codes`).expect(200)).body.map((x: { code: string; id: string }) => [x.code, x.id]));
     const tx = (projectId: string, body: object) => o.post(`${c}/projects/${projectId}/transactions`).send(body).expect(201);
     await tx(projectA, { type: 'sales_invoice', date: addDaysIso(today, -40), partyId: client, reference: 'INV-1', gstRate: 18, items: [{ description: 'RA bill 1', quantity: 1, rate: 100000 }] });
-    await tx(projectA, { type: 'purchase', date: addDaysIso(today, -70), partyId: vendor, costCodeId: codes['CC-01'], reference: 'B-9', gstRate: 12, items: [{ description: 'Cement', quantity: 100, rate: 500 }] });
-    await tx(projectB, { type: 'expense', date: today, amount: 2000, costCodeId: codes['CC-07'], notes: 'Tea' });
+    await tx(projectA, { type: 'purchase', date: addDaysIso(today, -70), partyId: vendor, reference: 'B-9', gstRate: 12, items: [{ description: 'Cement', quantity: 100, rate: 500 }] });
+    await tx(projectB, { type: 'expense', date: today, amount: 2000, notes: 'Tea' });
     await tx(projectA, { type: 'payment_out', date: addDaysIso(today, -10), partyId: vendor, amount: 20000 });
     await tx(projectA, { type: 'payment_in', date: addDaysIso(today, -5), partyId: client, amount: 18000 });
   });
@@ -90,18 +89,18 @@ describe('Reports (e2e)', () => {
     expect(gst.totals).toMatchObject({ outCgst: 9000, outSgst: 9000, inCgst: 3000, inSgst: 3000, net: 12000 });
   });
 
-  it('splits cost by cost code, and limits it to the projects a member can open', async () => {
-    const all = (await as(owner.token).get(`${c}/reports/expense-by-cost-code?${range}`).expect(200)).body;
-    const by = Object.fromEntries(all.rows.map((r: { costCode: string; total: number }) => [r.costCode, r.total]));
-    expect(by['CC-01 Civil work']).toBe(50000);
-    expect(by['CC-07 Site overheads']).toBe(2000);
+  it('splits cost by project, and limits it to the projects a member can open', async () => {
+    const all = (await as(owner.token).get(`${c}/reports/expense-by-project?${range}`).expect(200)).body;
+    const by = Object.fromEntries(all.rows.map((r: { project: string; total: number }) => [r.project, r.total]));
+    expect(by['Alpha Towers']).toBe(50000);
+    expect(by['Beta Mall']).toBe(2000);
     expect(all.totals.total).toBe(52000);
 
     // The project manager can see Alpha Towers but neither office expenses nor Beta Mall.
     await as(owner.token).post(`${c}/finance/transactions`).send({ type: 'expense', date: today, amount: 300, notes: 'Office' }).expect(201);
-    const pm = (await as(people.project_manager.token).get(`${c}/reports/expense-by-cost-code?${range}`).expect(200)).body;
+    const pm = (await as(people.project_manager.token).get(`${c}/reports/expense-by-project?${range}`).expect(200)).body;
     expect(pm.totals.total).toBe(50000);
-    await as(people.project_manager.token).get(`${c}/reports/expense-by-cost-code?${range}&projectId=${projectB}`).expect(400);
+    await as(people.project_manager.token).get(`${c}/reports/expense-by-project?${range}&projectId=${projectB}`).expect(400);
   });
 
   it('ages receivables and payables FIFO into buckets', async () => {

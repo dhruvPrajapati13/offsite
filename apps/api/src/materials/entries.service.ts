@@ -177,7 +177,6 @@ export class MaterialEntriesService {
     });
     const id = await this.prisma.$transaction(async (tx) => {
       await this.stock.assertMaterials(tx, member.companyId, body.lines.map((l) => l.materialId));
-      await this.assertCostCode(tx, member, body.costCodeId);
       await this.stock.assertAvailable(tx, projectId, body.lines);
       const totals = computeMaterialBill({ lines: body.lines, charges: body.charges });
       const number = await claimDocNumber(tx, member.companyId, 'DC', body.number);
@@ -190,7 +189,6 @@ export class MaterialEntriesService {
           projectId,
           type: 'material_transfer',
           date: body.date,
-          costCodeId: body.costCodeId,
           reference: number,
           notes: `To ${target.name}${body.notes ? ` · ${body.notes}` : ''}`,
           subtotal: totals.subtotal,
@@ -225,7 +223,6 @@ export class MaterialEntriesService {
           reference: body.reference,
           eWayBillNo: body.eWayBillNo,
           vehicleNo: body.vehicleNo,
-          costCodeId: body.costCodeId,
           notes: body.notes,
           charges: totals.charges,
           transactionId: t.id,
@@ -264,7 +261,6 @@ export class MaterialEntriesService {
       await lockStock(tx, out.projectId);
       if (await tx.materialEntry.count({ where: { id: out.id, deletedAt: { not: null } } })) throw new NotFoundException('Transfer not found');
       if (await tx.materialEntry.count({ where: { sourceEntryId: out.id, deletedAt: null } })) throw new BadRequestException('This transfer has already been received');
-      await this.assertCostCode(tx, member, body.costCodeId);
       out.lines.forEach((l, i) => {
         if ((defect.get(l.materialId) ?? 0) > Number(l.quantity)) throw fieldError(`lines.${i}.defectQty`, 'More than was sent');
       });
@@ -276,7 +272,6 @@ export class MaterialEntriesService {
           number: out.number,
           date: body.date,
           sourceEntryId: out.id,
-          costCodeId: body.costCodeId,
           notes: body.notes,
           createdById: member.userId,
           lines: {
@@ -392,10 +387,8 @@ export class MaterialEntriesService {
       this.attachments.listFor('material_entry', [r.id]),
       r.type === 'transfer_out' ? this.prisma.materialEntry.findFirst({ where: { sourceEntryId: r.id, deletedAt: null }, select: { id: true, date: true } }) : null,
     ]);
-    const costCode = r.costCodeId ? await this.prisma.costCode.findUnique({ where: { id: r.costCodeId }, select: { id: true, code: true, name: true } }) : null;
     return {
       ...this.toDto(r, names, users),
-      costCode,
       attachments: files.get(r.id) ?? [],
       receivedOn: received ? isoDate(received.date) : null,
     };
@@ -474,12 +467,6 @@ export class MaterialEntriesService {
 
   private async assertParty(tx: Tx, member: MemberContext, partyId: string | null) {
     if (partyId && !(await tx.party.count({ where: { id: partyId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('partyId', 'Pick a valid party');
-  }
-
-  private async assertCostCode(tx: Tx, member: MemberContext, costCodeId: string | null) {
-    if (costCodeId && !(await tx.costCode.count({ where: { id: costCodeId, companyId: member.companyId, deletedAt: null } }))) {
-      throw fieldError('costCodeId', 'Pick a valid cost code');
-    }
   }
 
   private async linkParty(tx: Tx, projectId: string, partyId: string | null) {

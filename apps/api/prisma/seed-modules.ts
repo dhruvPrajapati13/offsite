@@ -78,7 +78,6 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
   const task = byName(await prisma.task.findMany({ where: { projectId: project.id, deletedAt: null } }));
   const party = byName(await prisma.party.findMany({ where: { companyId, deletedAt: null } }));
   const material = byName(await prisma.material.findMany({ where: { companyId, deletedAt: null } }));
-  const costCodes = new Map((await prisma.costCode.findMany({ where: { companyId } })).map((c) => [c.code, c.id]));
   const account = await prisma.account.findFirstOrThrow({ where: { companyId, type: 'bank' }, orderBy: { createdAt: 'asc' } });
   const member = async (email: string) => (await prisma.companyMember.findFirstOrThrow({ where: { companyId, user: { email } } })).id;
   const [pmId, siteId] = [await member('pm@offsite.test'), await member('site@offsite.test')];
@@ -117,17 +116,17 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       const services = await section('Services');
       const item = async (body: object) => (await admin('POST', `${boq}/items`, { markupPct: 20, gstRate: 18, hsn: '9954', ...body })).id as string;
       const columns = await item({
-        sectionId: structure, code: 'S-01', name: 'RCC columns, ground floor, M25', unit: 'nos', quantity: 48, costCodeId: costCodes.get('CC-01'),
+        sectionId: structure, code: 'S-01', name: 'RCC columns, ground floor, M25', unit: 'nos', quantity: 48,
         components: [
           { kind: 'material', name: 'RMC M25', unit: 'cum', quantity: 0.9, rate: 5600 },
           { kind: 'material', name: 'TMT steel', unit: 'kg', quantity: 95, rate: 58 },
           { kind: 'labour', name: 'Bar bending, shuttering and casting', unit: 'day', quantity: 3, rate: 850 },
         ],
       });
-      const slab = await item({ sectionId: structure, code: 'S-02', name: 'First floor slab, 150 mm', unit: 'sqm', quantity: 1250, unitCost: 1450, costCodeId: costCodes.get('CC-01') });
+      const slab = await item({ sectionId: structure, code: 'S-02', name: 'First floor slab, 150 mm', unit: 'sqm', quantity: 1250, unitCost: 1450 });
       const bricks = await item({ sectionId: finishes, code: 'F-01', name: 'AAC blockwork, 200 mm', unit: 'cum', quantity: 310, unitCost: 5600 });
       const plaster = await item({ sectionId: finishes, code: 'F-02', name: 'Internal plaster, 12 mm', unit: 'sqm', nos: 4, length: 95, height: 3, unitCost: 260 });
-      const power = await item({ sectionId: services, code: 'E-01', name: 'Temporary site electrification', unit: 'lot', quantity: 1, unitCost: 95000, costCodeId: costCodes.get('CC-03') });
+      const power = await item({ sectionId: services, code: 'E-01', name: 'Temporary site electrification', unit: 'lot', quantity: 1, unitCost: 95000 });
       const links: [string, string, number][] = [[columns, 'GF columns', 48], [slab, 'First floor slab', 1250], [bricks, 'GF brickwork', 310], [power, 'Temporary site electrification', 1]];
       for (const [itemId, name, quantity] of links) await admin('PUT', `${boq}/items/${itemId}/tasks`, { links: [{ taskId: task(name), quantity }] });
       await admin('POST', `${boq}/agree`, { note: 'Agreed with the client’s architect' });
@@ -144,8 +143,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       await admin('POST', `${p}/boqs/${wall.id}/milestones`, { name: 'Advance on work order', pct: 20, gstRate: 18, dueDate: day(10) });
       await admin('POST', `${p}/boqs/${wall.id}/milestones`, { name: 'Wall complete', pct: 60, gstRate: 18, dueDate: day(50) });
 
-      const budget = { 'CC-01': 19500000, 'CC-02': 14200000, 'CC-03': 3600000, 'CC-06': 8200000, 'CC-07': 1200000, 'CC-08': 1800000 };
-      await admin('PUT', `${p}/budget`, { lines: Object.entries(budget).filter(([c]) => costCodes.has(c)).map(([c, amount]) => ({ costCodeId: costCodes.get(c), amount })) });
+      await admin('PUT', `${p}/budget`, { amount: 48500000 });
     }
 
     if (missing.purchasing) {
@@ -157,7 +155,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       const po = await admin('POST', `${p}/purchase-orders`, { date: day(-6), vendorId: vendor, deliveryDate: day(3), deliverTo: 'Site store, gate 2', terms: 'Payment within 30 days of the bill.\nBags older than 60 days will be sent back.', lines: [{ materialId: cement, requestLineId: lineOf(cement), quantity: 200, rate: 372, gstRate: 18 }] });
       await approve('purchase_order', po);
       const grn = await site('POST', `${p}/material-entries/received`, { date: day(-3), partyId: vendor, deliveryChallan: 'DC-4478', vehicleNo: 'MP09 GH 2231', lines: [{ materialId: cement, quantity: 120, orderLineId: po.lines[0].id }] });
-      const bill = await admin('POST', `${p}/material-bills`, { date: day(-2), partyId: vendor, reference: 'SCT/1231', costCodeId: costCodes.get('CC-01'), lines: [{ materialId: cement, quantity: 120, rate: 372, gstRate: 18, receivedLineId: grn.lines[0].id }] });
+      const bill = await admin('POST', `${p}/material-bills`, { date: day(-2), partyId: vendor, reference: 'SCT/1231', lines: [{ materialId: cement, quantity: 120, rate: 372, gstRate: 18, receivedLineId: grn.lines[0].id }] });
       await approve('transaction', bill);
       await pay('payment_out', vendor, bill.id, 30000, 'NEFT 4688');
       const next = await admin('POST', `${p}/purchase-orders`, { date: day(-1), vendorId: party('Narmada Sand Suppliers'), deliveryDate: day(4), lines: [{ materialId: sand, requestLineId: lineOf(sand), quantity: 40, rate: 1850, gstRate: 5 }] });
@@ -167,7 +165,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
     if (missing.subcontracts) {
       const partyId = party('Sai Electricals');
       const wo = await admin('POST', `${p}/work-orders`, {
-        title: 'Electrical conduits and wiring, ground floor', date: day(-18), partyId, startDate: day(-15), endDate: day(30), retentionPct: 5, costCodeId: costCodes.get('CC-03'), terms: 'Work is measured every Saturday.',
+        title: 'Electrical conduits and wiring, ground floor', date: day(-18), partyId, startDate: day(-15), endDate: day(30), retentionPct: 5, terms: 'Work is measured every Saturday.',
         items: [
           { description: 'PVC conduit in slab and walls, 25 mm', unit: 'm', quantity: 900, rate: 85, gstRate: 18, hsn: '9954' },
           { description: 'Wiring for light points', unit: 'nos', quantity: 160, rate: 650, gstRate: 18, hsn: '9954' },
@@ -208,7 +206,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
         await site('POST', `${p}/material-entries/usage`, { type: 'used', date: day(n), equipmentId, lines: [{ materialId: diesel, quantity }] });
       await admin('POST', `/equipment/${jcb}/documents`, { name: 'Insurance', number: 'OG-26-1149', expiresOn: day(9) });
       await admin('POST', `/equipment/${jcb}/documents`, { name: 'Fitness certificate', number: 'FC-88120', expiresOn: day(210) });
-      await approve('transaction', await admin('POST', `${p}/transactions`, { type: 'expense', date: day(-4), accountId: account.id, amount: 6400, gstRate: 18, equipmentId: jcb, costCodeId: costCodes.get('CC-08'), notes: 'Hydraulic hose replaced' }));
+      await approve('transaction', await admin('POST', `${p}/transactions`, { type: 'expense', date: day(-4), accountId: account.id, amount: 6400, gstRate: 18, equipmentId: jcb, notes: 'Hydraulic hose replaced' }));
     }
 
     if (missing.planning) {
@@ -236,13 +234,13 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       // Bills not fully paid: one for the site office, one for a hired machine.
       const landlord = await add('/parties', { type: 'vendor', name: 'Vijay Nagar Properties' });
       await approve('transaction', await admin('POST', `${p}/transactions`, {
-        type: 'purchase', date: day(-3), partyId: landlord, reference: 'VNP/31', dueDate: day(12), costCodeId: costCodes.get('CC-07'), gstRate: 18, notes: 'Site office cabin, this month',
+        type: 'purchase', date: day(-3), partyId: landlord, reference: 'VNP/31', dueDate: day(12), gstRate: 18, notes: 'Site office cabin, this month',
         items: [{ description: 'Porta cabin rent', quantity: 1, unit: 'month', rate: 18000 }], charges: 1200, discount: 500, paidAmount: 8000, accountId: account.id, paymentMode: 'upi',
       }));
       const jcb = await prisma.equipment.findFirst({ where: { companyId, name: 'JCB 3DX backhoe loader' }, select: { id: true, vendorId: true } });
       if (jcb?.vendorId)
         await approve('transaction', await admin('POST', `${p}/transactions`, {
-          type: 'purchase', date: day(-1), partyId: jcb.vendorId, reference: 'IE/208', dueDate: day(20), costCodeId: costCodes.get('CC-08'), gstRate: 18, equipmentId: jcb.id, periodFrom: day(-6), periodTo: day(-1),
+          type: 'purchase', date: day(-1), partyId: jcb.vendorId, reference: 'IE/208', dueDate: day(20), gstRate: 18, equipmentId: jcb.id, periodFrom: day(-6), periodTo: day(-1),
           items: [{ description: 'JCB hire', quantity: 27, unit: 'hours', rate: 1200 }],
         }));
       // The client paid a supplier directly.
@@ -255,7 +253,7 @@ export async function seedModules(prisma: PrismaClient, companyId: string, passw
       await admin('POST', `${p}/proformas`, { date: today, clientId: client, gstRate: 18, items: [{ description: 'Design changes for the clubhouse', quantity: 1, rate: 65000 }, { description: 'Extra site visits by the architect', quantity: 3, unit: 'nos', rate: 4500 }], notes: 'Valid for 15 days' });
       const po = await prisma.purchaseOrder.findFirst({ where: { companyId, projectId: project.id, status: 'open', approvalStatus: 'approved', vendor: { name: 'Narmada Sand Suppliers' } }, select: { id: true, vendorId: true } });
       if (po)
-        await site('POST', '/finance/payment-requests', { kind: 'order_advance', orderId: po.id, partyId: po.vendorId, projectId: project.id, amount: 25000, purpose: 'Advance before the sand is loaded', neededBy: day(2), costCodeId: costCodes.get('CC-01'), paymentMode: 'bank_transfer', accountId: account.id });
+        await site('POST', '/finance/payment-requests', { kind: 'order_advance', orderId: po.id, partyId: po.vendorId, projectId: project.id, amount: 25000, purpose: 'Advance before the sand is loaded', neededBy: day(2), paymentMode: 'bank_transfer', accountId: account.id });
     }
   });
   return true;

@@ -24,10 +24,9 @@ export function BoqItemDrawer({ projectId, boq, item, onClose }: { projectId: st
   const invalidate = useInvalidateBoq();
   const err = useApiErrors();
   const units = useMasters("units");
-  const costCodes = useMasters("cost-codes");
   const [saving, setSaving] = useState(false);
   const blank = (sectionId: string, gstRate: string) => ({
-    sectionId, gstRate, code: "", name: "", description: "", unit: "", nos: "", length: "", width: "", height: "", quantity: "", unitCost: "", markupPct: "", saleRate: "", hsn: "", costCodeId: "",
+    sectionId, gstRate, code: "", name: "", description: "", unit: "", nos: "", length: "", width: "", height: "", quantity: "", unitCost: "", markupPct: "", saleRate: "", hsn: "",
   });
   const [v, setV] = useState(() => {
     if (!item) return blank(boq.sections.at(-1)?.id ?? "", str(boq.items.at(-1)?.gstRate ?? 18));
@@ -35,7 +34,7 @@ export function BoqItemDrawer({ projectId, boq, item, onClose }: { projectId: st
     const computed = computeBoqItem({ ...item, saleRate: null }).saleRate;
     return {
       sectionId: item.sectionId ?? "", code: str(item.code), name: item.name, description: str(item.description), unit: item.unit, nos: str(item.nos), length: str(item.length), width: str(item.width), height: str(item.height),
-      quantity: str(item.quantity), unitCost: str(item.unitCost), markupPct: str(item.markupPct || ""), saleRate: computed === item.saleRate ? "" : str(item.saleRate), gstRate: str(item.gstRate), hsn: str(item.hsn), costCodeId: str(item.costCodeId),
+      quantity: str(item.quantity), unitCost: str(item.unitCost), markupPct: str(item.markupPct || ""), saleRate: computed === item.saleRate ? "" : str(item.saleRate), gstRate: str(item.gstRate), hsn: str(item.hsn),
     };
   });
   const [components, setComponents] = useState<Component[]>(item?.components.map((c) => ({ ...c, unit: str(c.unit), quantity: str(c.quantity), rate: str(c.rate) })) ?? []);
@@ -151,14 +150,6 @@ export function BoqItemDrawer({ projectId, boq, item, onClose }: { projectId: st
             </Field>
             <Field label="GST" error={err.get("gstRate")}>{(p) => <GstSelect id={p.id} value={v.gstRate} onChange={(gstRate) => setV((x) => ({ ...x, gstRate }))} />}</Field>
             <Field label="HSN/SAC" error={err.get("hsn")}>{(p) => <Input {...p} value={v.hsn} onChange={set("hsn")} placeholder="9954" />}</Field>
-            <Field label="Cost code" error={err.get("costCodeId")}>
-              {(p) => (
-                <Select {...p} value={v.costCodeId} onChange={set("costCodeId")}>
-                  <option value="">None</option>
-                  {costCodes.data?.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
-                </Select>
-              )}
-            </Field>
           </div>
           <dl className="space-y-1 rounded-lg bg-surface px-4 py-3 text-sm">
             <SumRow label={`Cost (${fmtQty(f.quantity)} ${v.unit} × ${formatINR(f.unitCost, true)})`}>{formatINR(f.cost, true)}</SumRow>

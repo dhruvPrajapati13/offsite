@@ -302,7 +302,7 @@ export function LineChart({
 }
 
 /**
- * Ranked horizontal bars for categories (cost codes, projects). One series → one colour.
+ * Ranked horizontal bars for categories (projects). One series → one colour.
  * The value sits at the bar end; an optional marker shows a reference (e.g. the budget) on the same scale.
  */
 export function BarList({

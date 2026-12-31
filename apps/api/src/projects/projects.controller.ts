@@ -32,7 +32,7 @@ import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { CurrentMember, hasPermission, projectAccessWhere, RequirePermission, type MemberContext } from '../common/request-context.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { excludedProjects, getAccessibleProject } from '../common/project-access.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 const uuid = { schema: z.uuid() };
@@ -74,16 +74,21 @@ export class ProjectsController {
   /** Money in/out per project (payments in vs payments out + expenses). */
   private async stats(member: MemberContext, projectIds: string[]) {
     const showMoney = hasPermission(member, 'finance', 'view');
+    const hidden = new Set(excludedProjects(member, 'transaction'));
+    const visible = projectIds.filter((id) => !hidden.has(id));
     const money =
-      showMoney && projectIds.length
+      showMoney && visible.length
         ? await this.prisma.transaction.groupBy({
             by: ['projectId', 'type'],
-            where: { projectId: { in: projectIds }, ...POSTED, ...COMPANY_MONEY, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
+            where: { projectId: { in: visible }, ...POSTED, ...COMPANY_MONEY, type: { in: ['payment_in', 'payment_out', 'expense', 'salary', 'salary_advance'] } },
             _sum: { total: true },
           })
         : [];
     const map = new Map<string, ProjectStats>();
-    for (const id of projectIds) map.set(id, { moneyIn: showMoney ? 0 : null, moneyOut: showMoney ? 0 : null });
+    for (const id of projectIds) {
+      const initial = showMoney && !hidden.has(id) ? 0 : null;
+      map.set(id, { moneyIn: initial, moneyOut: initial });
+    }
     for (const m of money) {
       const s = map.get(m.projectId!)!;
       const total = Number(m._sum.total ?? 0);
@@ -146,7 +151,7 @@ export class ProjectsController {
       this.prisma.project.count({ where: { ...base, status: 'completed' } }),
       // Drawing versions waiting for review, for members who can approve.
       hasPermission(member, 'project', 'approve')
-        ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: base } } })
+        ? this.prisma.drawingVersion.count({ where: { status: 'pending', drawing: { deletedAt: null, project: { ...base, id: { notIn: excludedProjects(member, 'design') } } } } })
         : 0,
     ]);
     // Finance approvals arrive in Milestone 3; drawing reviews count as approvals now.
@@ -272,7 +277,7 @@ export class ProjectsController {
       estimatedBudget: num(p.estimatedBudget),
       branch: p.branch,
       createdAt: p.createdAt,
-      team: p.members
+      team: member.projectSections?.[projectId] && !member.projectSections[projectId].includes('settings') ? [] : p.members
         .map((pm) => ({
           memberId: pm.memberId,
           name: pm.member.user.name,
@@ -290,11 +295,7 @@ export class ProjectsController {
     @Param('projectId', uuid) projectId: string,
     @Body({ schema: projectSchema }) body: z.output<typeof projectSchema>,
   ) {
-    const project = await getAccessibleProject(this.prisma, member, projectId);
-    if (body.estimatedBudget !== num(project.estimatedBudget) && (await this.prisma.projectBudgetLine.count({ where: { projectId } }))) {
-      const message = 'The budget is set by cost code, in the project’s BOQ section';
-      throw new BadRequestException({ message, errors: [{ path: 'estimatedBudget', message }] });
-    }
+    await getAccessibleProject(this.prisma, member, projectId);
     await this.assertBranch(member, body.branchId);
     await claimVersion(this.prisma, 'project', projectId);
     await this.prisma.project.update({

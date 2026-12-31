@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompany, useCompanyId, usePermission } from "@/lib/company";
 import { useHoverPrefetch } from "@/lib/hover-prefetch";
 import { boqsQuery } from "@/features/boq/api";
 import { projectDashboardQuery } from "@/features/dashboard/api";
@@ -18,9 +18,12 @@ import { projectQuery } from "./api";
 export function useProjectPrefetch() {
   const qc = useQueryClient();
   const companyId = useCompanyId();
+  const company = useCompany();
   const canMoney = usePermission("finance");
   return useHoverPrefetch((projectId: string, section: string) => {
     void qc.prefetchQuery(projectQuery(companyId, projectId));
+    const override = company?.projectSections?.[projectId];
+    if (override && !override.some((key) => key === section)) return;
     if (section === "dashboard") void qc.prefetchQuery(projectDashboardQuery(companyId, projectId));
     else if (section === "design") void qc.prefetchQuery(drawingsQuery(companyId, projectId));
     else if (section === "boq") void qc.prefetchQuery(boqsQuery(companyId, projectId));

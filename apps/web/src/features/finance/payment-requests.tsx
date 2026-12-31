@@ -33,7 +33,6 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { ConfirmDialog, Drawer } from "@/components/ui/overlay";
 import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
-import { useMasters } from "@/features/settings/api";
 import { OTHER_PARTY, pickable, useParties } from "@/features/parties/api";
 import { ApprovalPanel } from "@/features/approvals/components";
 import { HistoryPanel } from "@/features/audit/history";
@@ -85,7 +84,6 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
   const invalidate = useInvalidateFinance();
   const projects = useProjectOptions(!prefill);
   const parties = useParties();
-  const costCodes = useMasters("cost-codes");
   const [files, setFiles] = useState<FileDto[]>([]);
   const form = useForm(requestForm({
     kind: prefill?.kind ?? "other",
@@ -95,7 +93,6 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
     projectId: prefill?.projectId ?? "",
     partyId: prefill?.partyId ?? "",
     otherParty: false,
-    costCodeId: "",
     billId: prefill?.billId ?? "",
     orderId: "",
     workOrderId: "",
@@ -248,18 +245,6 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
         <Field label="Pay from" required={BANK_MODES.includes(paymentMode ?? "")} error={errors.accountId?.message}>
           {(p) => <AccountSelect {...p} mode={paymentMode} value={accountId ?? ""} onChange={(v) => set("accountId", v)} />}
         </Field>
-        <Field label="Cost code" error={errors.costCodeId?.message}>
-          {(p) => (
-            <Select {...p} {...r("costCodeId")}>
-              <option value="">None</option>
-              {costCodes.data?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} · {c.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
         <Field label="Request no." error={errors.number?.message}>
           {(p) => <Input {...p} placeholder="Auto (PR-…)" {...r("number")} />}
         </Field>
@@ -396,7 +381,6 @@ export function PaymentRequestDrawer({ requestId, projectId, onClose }: { reques
               {r.source && <Item label={{ bill: "Bill", order: "Purchase order", work_order: "Work order", boq: "BOQ" }[r.source.type]}>{r.source.label}</Item>}
               <Item label="Project">{r.project?.name ?? "Company (office)"}</Item>
               <Item label="Pay to">{r.party ? `${r.party.name} (${partyTypeLabel(r.party)})` : r.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
-              <Item label="Cost code">{r.costCode ? `${r.costCode.code} · ${r.costCode.name}` : "—"}</Item>
               <Item label="Due date">
                 <span className={r.settlement === "unpaid" && r.approval !== "rejected" && !!r.neededBy && r.neededBy < todayIso() ? "font-medium text-red-700" : undefined}>{formatDate(r.neededBy)}</span>
               </Item>

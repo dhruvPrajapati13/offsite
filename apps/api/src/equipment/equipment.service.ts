@@ -20,7 +20,7 @@ import { isoDate, num } from '../common/assert.js';
 import { AuditService } from '../common/audit.service.js';
 import { lockKey } from '../common/locks.js';
 import { userNames } from '../common/names.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { excludedProjects, getAccessibleProject, sectionMember } from '../common/project-access.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
 import { todayDate } from '../common/today.js';
 import { claimVersion } from '../common/unit-of-work.js';
@@ -58,7 +58,10 @@ export class EquipmentService {
 
   /** Machines on projects the member can open, and those not on any project. */
   private scope(member: MemberContext): Prisma.EquipmentWhereInput {
-    return { companyId: member.companyId, deletedAt: null, ...(member.isAdmin || member.allProjects ? {} : { OR: [{ projectId: null }, { project: projectAccessWhere(member) }] }) };
+    const hidden = excludedProjects(member, 'equipment');
+    return { companyId: member.companyId, deletedAt: null, OR: [
+      { projectId: null }, { project: { ...projectAccessWhere(member), id: { notIn: hidden } } },
+    ] };
   }
 
   async list(member: MemberContext, q: { projectId?: string; active?: boolean }): Promise<EquipmentRow[]> {
@@ -114,7 +117,7 @@ export class EquipmentService {
   async detail(member: MemberContext, id: string) {
     const e = await this.find(member, id);
     const money = hasPermission(member, 'finance', 'view');
-    const inScope = { project: projectAccessWhere(member) };
+    const inScope = { project: { ...projectAccessWhere(member), id: { notIn: excludedProjects(member, 'equipment') } } };
     const [readings, run, moves, services, fuel, spent] = await Promise.all([
       this.prisma.equipmentReading.findMany({ where: { equipmentId: id, ...inScope }, include: { project: { select: { id: true, name: true } } }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 200 }),
       this.prisma.equipmentReading.aggregate({ where: { equipmentId: id }, _sum: { quantity: true } }),
@@ -227,6 +230,7 @@ export class EquipmentService {
     if (!e.active) throw new BadRequestException('This equipment is inactive');
     if (body.projectId === e.projectId) throw fieldError('projectId', body.projectId ? 'It is already on this project' : 'It is not on a project now');
     if (body.projectId) {
+      sectionMember(member, body.projectId, 'equipment');
       await getAccessibleProject(this.prisma, member, body.projectId).catch(() => {
         throw fieldError('projectId', 'Pick a project you can open');
       });

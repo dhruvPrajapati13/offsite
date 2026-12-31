@@ -55,7 +55,6 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
   const byEmail = async (email: string) => prisma.companyMember.findFirstOrThrow({ where: { companyId, user: { email } }, include: { user: true } });
   const pm = await byEmail('pm@offsite.test');
   const site = await byEmail('site@offsite.test');
-  const costCodes = Object.fromEntries((await prisma.costCode.findMany({ where: { companyId } })).map((c) => [c.code, c.id]));
 
   // ---------- Parties ----------
   let partyCode = 0;
@@ -82,7 +81,6 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
     type: TransactionType;
     date: Date;
     partyId?: string;
-    costCode?: string;
     paymentMode?: string;
     reference?: string;
     notes?: string;
@@ -93,21 +91,21 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
   };
   const txs: Tx[] = [
     { projectId: gvr.id, type: 'payment_in', date: day(-58), partyId: gvClient.id, amount: 2500000, paymentMode: 'bank_transfer', reference: 'NEFT 4471', notes: 'Mobilisation advance' },
-    { projectId: gvr.id, type: 'purchase', date: day(-50), partyId: cement.id, costCode: 'CC-01', reference: 'SCT/1182', gstRate: 28, items: [{ description: 'OPC cement 53 grade', quantity: 800, unit: 'bags', rate: 365 }] },
-    { projectId: gvr.id, type: 'purchase', date: day(-44), partyId: steel.id, costCode: 'CC-02', reference: 'MSH/0921', gstRate: 18, items: [{ description: 'TMT bars Fe550 12 mm', quantity: 9.5, unit: 'tonne', rate: 56500 }, { description: 'TMT bars Fe550 8 mm', quantity: 4.2, unit: 'tonne', rate: 57800 }, { description: 'Binding wire', quantity: 120, unit: 'kg', rate: 78 }] },
-    { projectId: gvr.id, type: 'purchase', date: day(-40), partyId: sand.id, costCode: 'CC-01', gstRate: 5, items: [{ description: 'River sand', quantity: 60, unit: 'cum', rate: 1850 }, { description: '20 mm aggregate', quantity: 45, unit: 'cum', rate: 1450 }] },
+    { projectId: gvr.id, type: 'purchase', date: day(-50), partyId: cement.id, reference: 'SCT/1182', gstRate: 28, items: [{ description: 'OPC cement 53 grade', quantity: 800, unit: 'bags', rate: 365 }] },
+    { projectId: gvr.id, type: 'purchase', date: day(-44), partyId: steel.id, reference: 'MSH/0921', gstRate: 18, items: [{ description: 'TMT bars Fe550 12 mm', quantity: 9.5, unit: 'tonne', rate: 56500 }, { description: 'TMT bars Fe550 8 mm', quantity: 4.2, unit: 'tonne', rate: 57800 }, { description: 'Binding wire', quantity: 120, unit: 'kg', rate: 78 }] },
+    { projectId: gvr.id, type: 'purchase', date: day(-40), partyId: sand.id, gstRate: 5, items: [{ description: 'River sand', quantity: 60, unit: 'cum', rate: 1850 }, { description: '20 mm aggregate', quantity: 45, unit: 'cum', rate: 1450 }] },
     { projectId: gvr.id, type: 'payment_out', date: day(-38), partyId: cement.id, amount: 250000, paymentMode: 'bank_transfer', reference: 'NEFT 4502' },
     { projectId: gvr.id, type: 'payment_out', date: day(-30), partyId: steel.id, amount: 600000, paymentMode: 'cheque', reference: 'CHQ 000231' },
     { projectId: gvr.id, type: 'sales_invoice', date: day(-28), partyId: gvClient.id, reference: 'RA-01', gstRate: 18, items: [{ description: 'RA bill 1: excavation, PCC and footings', quantity: 1, rate: 1850000 }] },
     { projectId: gvr.id, type: 'payment_in', date: day(-15), partyId: gvClient.id, amount: 1500000, paymentMode: 'bank_transfer', reference: 'RTGS 9930', notes: 'Against RA-01' },
-    { projectId: gvr.id, type: 'purchase', date: day(-13), partyId: mahesh.id, costCode: 'CC-06', reference: 'MLS/14', items: [{ description: 'Labour wages, first fortnight', quantity: 1, rate: 145000 }] },
+    { projectId: gvr.id, type: 'purchase', date: day(-13), partyId: mahesh.id, reference: 'MLS/14', items: [{ description: 'Labour wages, first fortnight', quantity: 1, rate: 145000 }] },
     { projectId: gvr.id, type: 'payment_out', date: day(-12), partyId: mahesh.id, amount: 145000, paymentMode: 'bank_transfer', notes: 'Labour wages, first fortnight' },
     { projectId: gvr.id, type: 'payment_out', date: day(-9), partyId: sand.id, amount: 120000, paymentMode: 'upi' },
-    { projectId: gvr.id, type: 'expense', date: day(-6), costCode: 'CC-07', amount: 8400, paymentMode: 'cash', notes: 'Site office stationery and water cans', by: site.userId },
-    { projectId: gvr.id, type: 'expense', date: day(-4), costCode: 'CC-08', amount: 12500, gstRate: 5, paymentMode: 'upi', notes: 'JCB hire, half day', by: site.userId },
-    { projectId: gvr.id, type: 'expense', date: day(-2), partyId: elec.id, costCode: 'CC-03', amount: 18000, gstRate: 18, paymentMode: 'bank_transfer', notes: 'Temporary site power connection' },
+    { projectId: gvr.id, type: 'expense', date: day(-6), amount: 8400, paymentMode: 'cash', notes: 'Site office stationery and water cans', by: site.userId },
+    { projectId: gvr.id, type: 'expense', date: day(-4), amount: 12500, gstRate: 5, paymentMode: 'upi', notes: 'JCB hire, half day', by: site.userId },
+    { projectId: gvr.id, type: 'expense', date: day(-2), partyId: elec.id, amount: 18000, gstRate: 18, paymentMode: 'bank_transfer', notes: 'Temporary site power connection' },
     { projectId: sct.id, type: 'payment_in', date: day(-35), partyId: skyClient.id, amount: 5000000, paymentMode: 'bank_transfer', reference: 'RTGS 1102', notes: 'Advance' },
-    { projectId: sct.id, type: 'purchase', date: day(-20), partyId: cement.id, costCode: 'CC-01', gstRate: 28, items: [{ description: 'PPC cement', quantity: 1200, unit: 'bags', rate: 345 }] },
+    { projectId: sct.id, type: 'purchase', date: day(-20), partyId: cement.id, gstRate: 28, items: [{ description: 'PPC cement', quantity: 1200, unit: 'bags', rate: 345 }] },
     { projectId: sct.id, type: 'payment_out', date: day(-10), partyId: cement.id, amount: 300000, paymentMode: 'bank_transfer' },
   ];
   let paymentNumber = 0;
@@ -121,7 +119,6 @@ export async function seedSiteData(prisma: PrismaClient, companyId: string) {
         number: NUMBERED_TYPES.includes(t.type) ? `${PAYMENT_NUMBER_PREFIX}${++paymentNumber}` : null,
         date: t.date,
         partyId: t.partyId ?? null,
-        costCodeId: t.costCode ? costCodes[t.costCode] : null,
         paymentMode: t.paymentMode ?? null,
         reference: t.reference ?? null,
         notes: t.notes ?? null,

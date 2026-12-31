@@ -299,26 +299,23 @@ describe('Company Finance (e2e)', () => {
       const pid = (await as(owner.token).post(`${company}/projects`).send({ name: 'Cost Site', estimatedBudget: 10000 }).expect(201)).body.id;
       const tx = `${company}/projects/${pid}/transactions`;
       const add = (body: object) => as(owner.token).post(tx).send({ date: today(), ...body }).expect(201);
-      const codes = (await as(owner.token).get(`${company}/masters/cost-codes`).expect(200)).body;
       await add({ type: 'purchase', partyId: vendorId, items: [{ description: 'Sand', quantity: 1, rate: 1000 }] });
       await add({ type: 'payment_out', partyId: vendorId, amount: 1000 }); // settles the bill: not cost again
       await add({ type: 'expense', amount: 200 });
-      await add({ type: 'payment_out', otherParty: true, amount: 300, costCodeId: codes[0].id });
+      await add({ type: 'payment_out', otherParty: true, amount: 300 });
       await add({ type: 'payment_in', otherParty: true, amount: 50 });
 
       const { summary } = (await as(owner.token).get(tx).expect(200)).body;
       expect(summary).toMatchObject({ expenses: 500, moneyOut: 1500, moneyIn: 50, purchases: 1000 });
       const f = (await as(owner.token).get(`${company}/projects/${pid}/dashboard`).expect(200)).body.financial;
       expect(f).toMatchObject({ expense: 1500, expensePct: 15, moneyOut: 1500 });
-      expect(f.byCostCode).toContainEqual({ code: codes[0].code, name: codes[0].name, amount: 300 });
-      expect(f.byCostCode.reduce((s: number, l: { amount: number }) => s + l.amount, 0)).toBe(1500);
       const dash = (await as(owner.token).get(`${company}/dashboard?projectId=${pid}`).expect(200)).body;
       expect(dash.projects.find((p: { id: string }) => p.id === pid)).toMatchObject({ expense: 1500 });
 
       const report = async (key: string) => (await as(owner.token).get(`${company}/reports/${key}?from=${today()}&to=${today()}&projectId=${pid}`).expect(200)).body.rows;
       expect((await report('budget-vs-actual'))[0]).toMatchObject({ purchases: 1000, expenses: 500, actual: 1500, variance: 8500 });
       expect((await report('project-payments'))[0]).toMatchObject({ paid: 1000, expenses: 500, net: -1450 });
-      expect((await report('expense-by-cost-code')).reduce((s: number, r: { total: number }) => s + r.total, 0)).toBe(1500);
+      expect((await report('expense-by-project')).reduce((s: number, r: { total: number }) => s + r.total, 0)).toBe(1500);
     });
 
     it('needs a party or Others for a payment, and a named party for a bill', async () => {

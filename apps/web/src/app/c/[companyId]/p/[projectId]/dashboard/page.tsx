@@ -8,7 +8,8 @@ import { PROJECT_CATEGORY_LABELS, PROJECT_STAGE_LABELS, STAFF_STATUS_LABELS, sho
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Avatar, Badge, Card, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
-import { BarList, ChartCard, ColumnChart, LineChart, SERIES } from "@/components/charts/charts";
+import { ChartCard, ColumnChart, LineChart, SERIES } from "@/components/charts/charts";
+import { useProjectTabs } from "@/features/projects/tabs";
 import { useProject } from "@/features/projects/api";
 import { shortDay, useProjectDashboard } from "@/features/dashboard/api";
 
@@ -21,6 +22,7 @@ export default function ProjectOverview() {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
   const { data: p } = useProject(projectId);
   const dash = useProjectDashboard(projectId);
+  const tabs = useProjectTabs();
   const [tab, setTab] = useState<"financial" | "operational" | null>(null);
   if (!p) return <Spinner label="Loading dashboard" />;
 
@@ -107,7 +109,7 @@ export default function ProjectOverview() {
           </dl>
         </Card>
 
-        <Card className="p-5">
+        {tabs.some((tab) => tab.slug === "settings") && <Card className="p-5">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Users className="h-4 w-4 text-muted" /> Team
@@ -128,7 +130,7 @@ export default function ProjectOverview() {
             ))}
             {!p.team.length && <li className="text-sm text-muted">No one assigned yet.</li>}
           </ul>
-        </Card>
+        </Card>}
 
         {d?.operational.staffToday && (
           <Card className="p-5">
@@ -207,24 +209,6 @@ function Financial({ f, c }: { f: NonNullable<ProjectDashboard["financial"]>; c:
       )}
 
       <ChartCard
-        title="Cost by cost code"
-        subtitle="Approved purchase bills, site expenses and salaries."
-        table={{
-          columns: [
-            { key: "c", label: "Cost code" },
-            { key: "a", label: "Cost", align: "right" },
-          ],
-          rows: f.byCostCode.map((r) => ({ c: r.code === "—" ? r.name : `${r.code} ${r.name}`, a: money(r.amount) })),
-        }}
-      >
-        {f.byCostCode.length ? (
-          <BarList items={f.byCostCode.map((r) => ({ label: r.code === "—" ? r.name : `${r.code} · ${r.name}`, value: r.amount }))} format={money} />
-        ) : (
-          <p className="text-sm text-muted">No costs recorded yet.</p>
-        )}
-      </ChartCard>
-
-      <ChartCard
         title="Money in vs out by month"
         subtitle="Payments received against payments, expenses and salaries"
         legend={[
@@ -255,9 +239,14 @@ function Financial({ f, c }: { f: NonNullable<ProjectDashboard["financial"]>; c:
 }
 
 function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: string }) {
+  const tabs = useProjectTabs();
+  const tasks = tabs.some((tab) => tab.slug === "task");
+  const files = tabs.some((tab) => tab.slug === "files");
+  const attendance = tabs.some((tab) => tab.slug === "attendance");
   const t = o.tasks;
   return (
     <div className="space-y-5">
+      {tasks && <>
       <ChartCard
         title="Progress over time"
         subtitle="Overall progress at the end of each month, from recorded task progress"
@@ -319,7 +308,8 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
         )}
       </Card>
 
-      <ChartCard
+      </>}
+      {attendance && <ChartCard
         title="Labour on site, last 30 days"
         subtitle={`Named workers present per day (half days count half) · ${o.labour.workers} workers on this project`}
         table={{
@@ -337,9 +327,9 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
           axisFormat={(n) => String(n)}
           height={180}
         />
-      </ChartCard>
+      </ChartCard>}
 
-      <div>
+      {(files || tasks) && <div>
         <Card className="p-5">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <ImageIcon className="h-4 w-4 text-muted" /> Recent photos
@@ -358,7 +348,7 @@ function Operational({ o, base }: { o: ProjectDashboard["operational"]; base: st
             <p className="mt-3 text-sm text-muted">Photos from progress entries and Files appear here.</p>
           )}
         </Card>
-      </div>
+      </div>}
     </div>
   );
 }

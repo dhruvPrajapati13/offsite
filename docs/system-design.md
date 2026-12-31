@@ -204,7 +204,7 @@ An open proforma can be changed. One made from a BOQ is changed there, where its
 
 ### Filters and totals
 
-One set of filters covers the project and company lists: type, party, category, cost code, who entered it, method, account, status and dates, plus project in company Finance. **The cards, the rows and the Excel export all follow the filters. The cards count approved entries only.** All three use the same query (`transactionWhere`), so they can't disagree.
+One set of filters covers the project and company lists: type, party, category, who entered it, method, account, status and dates, plus project in company Finance. **The cards, the rows and the Excel export all follow the filters. The cards count approved entries only.** All three use the same query (`transactionWhere`), so they can't disagree.
 
 ### Accounts
 
@@ -255,7 +255,7 @@ A role gives `view`, `create`, `edit`, `delete` and `approve` per module. The de
   - **Dashboard** shows company balances and office entries only to people who also have Finance (whole company).
   - **Approvals** lists what is waiting for the person and what they raised. Only an Admin sees every request. An approver without it opens the document from the notification bell and decides there.
 - **Admin only:** workflow controls and the activity log.
-- **Projects:** a member sees all projects or only those assigned to them. This applies to every list, dashboard and report.
+- **Projects:** a member sees all projects or only those assigned to them. This applies to every list, dashboard and report. Admins can set a member’s visible project tabs in Roles & permissions. The API checks these choices on project routes, including requests made from outside the project page. Unconfigured projects inherit the role. BOQ and project settings share one estimated budget.
 - **Nobody can raise their own access.** Only Admins can make someone an Admin or change one. Nobody can change their own role or project access. A role can't be given a permission that the person editing it lacks.
 - **Joining:** with mail on, a person added in Settings stays a pending invite, which holds a seat, until they open the mailed link and give a password. If their address already has an account, only that account's password works, so nobody gets in by registering someone else's address first. A link works once, for 7 days, and sending it again stops the old one.
 - **Private to-dos** are seen only by their creator and assignee, not by Admins either. Their text stays out of the activity log.
@@ -274,7 +274,7 @@ An **approval rule** names a document type, an amount range and the levels that 
 | Bills above the work done | Allow, Needs approval, Block | Block |
 | Progress above the plan | Allow, Block | Allow |
 | Days an entry may be backdated (Admins are exempt) | Number of days | No limit |
-| Cost code required, vehicle and challan required on receipts | On, Off | Off |
+| Vehicle and challan required on receipts | On, Off | Off |
 
 If "Needs approval" applies and no rule matches, the request goes to an Admin with the reason shown. Payment requests and office entries always go to Admins and to roles that may approve in Finance (whole company).
 

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, UnauthorizedExcepti
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import type { MeResponse, PermissionMatrix, SignupPending } from '@offsite/shared';
+import type { MeResponse, PermissionMatrix, ProjectSections, SignupPending } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { config } from '../config.js';
@@ -217,6 +217,7 @@ export class AuthService {
         name: m.company.name,
         logoUrl: m.company.logoFileId ? this.files.signedUrl(m.company.logoFileId) : null,
         memberId: m.id,
+        projectSections: m.role.isAdmin ? {} : m.projectSections as ProjectSections,
         allProjects: m.allProjects || m.role.isAdmin,
         role: {
           id: m.role.id,

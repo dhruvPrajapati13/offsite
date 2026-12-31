@@ -127,7 +127,6 @@ export const paymentRequestSchema = z
     partyId: optionalId,
     /** "Others" instead of a party, e.g. one-day workers. */
     otherParty: z.boolean().default(false),
-    costCodeId: optionalId,
     /** The bill, purchase order, work order or BOQ it is for; which one depends on the kind. */
     billId: optionalId,
     orderId: optionalId,

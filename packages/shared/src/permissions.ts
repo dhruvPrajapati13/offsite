@@ -128,3 +128,39 @@ export function normalisePermissions(matrix: PermissionMatrix): PermissionMatrix
 export function can(matrix: PermissionMatrix | null | undefined, module: ModuleKey, action: ActionKey): boolean {
   return !!matrix?.[module]?.includes(action);
 }
+
+/** A missing project inherits the role. Each override lists exactly the tabs the person may open. */
+export const PROJECT_SECTIONS = {
+  dashboard: 'Overview', design: 'Design', boq: 'BOQ', party: 'Party', transaction: 'Transactions',
+  task: 'Tasks', todo: 'To do', attendance: 'Attendance', material: 'Material',
+  'purchase-orders': 'Purchase orders', subcontracts: 'Subcontracts', equipment: 'Equipment',
+  files: 'Files', settings: 'Settings',
+} as const;
+export type ProjectSection = keyof typeof PROJECT_SECTIONS;
+export type ProjectSections = Record<string, ProjectSection[]>;
+export const SECTION_KEYS = Object.keys(PROJECT_SECTIONS) as ProjectSection[];
+const sectionModules: Partial<Record<ProjectSection, ModuleKey>> = {
+  boq: 'boq', transaction: 'finance', attendance: 'teamSchedule', 'purchase-orders': 'purchasing',
+  subcontracts: 'subcontracts', equipment: 'equipment',
+};
+
+export function roleSections(matrix: PermissionMatrix) {
+  if (!can(matrix, 'project', 'view')) return [];
+  return SECTION_KEYS.filter((key) => {
+    const module = sectionModules[key];
+    return !module || can(matrix, module, 'view') || (module === 'finance' && can(matrix, module, 'create'));
+  });
+}
+
+/** Apply view grants within this project only. Never promote a create-only supervisor to seeing other people's money implicitly. */
+export function projectPermissions(matrix: PermissionMatrix, sections?: ProjectSection[]): PermissionMatrix {
+  if (!sections) return matrix;
+  const out = { ...matrix, project: [...new Set<ActionKey>([...(matrix.project ?? []), 'view'])] };
+  for (const [key, module] of Object.entries(sectionModules) as [ProjectSection, ModuleKey][]) {
+    if (!sections.includes(key)) out[module] = [];
+    else if (module !== 'finance' || !can(matrix, 'finance', 'create')) {
+      out[module] = [...new Set<ActionKey>([...(matrix[module] ?? []), 'view'])];
+    }
+  }
+  return out;
+}

@@ -282,7 +282,7 @@ body {
   .card-table [data-label]::before { content: attr(data-label); flex-shrink: 0; color: var(--color-muted); font-weight: 400; }
 }
 
-/* In two-column forms, a picker with long names (party, project, cost code) takes the whole line on phones. */
+/* In two-column forms, a picker with long names (party, project) takes the whole line on phones. */
 @media screen and (width < 48rem) {
   .grid-cols-2 > :has(> [role="combobox"], > div > [role="combobox"]) { grid-column: 1 / -1; }
 }

@@ -51,10 +51,6 @@ export class BoqController {
     return getAccessibleProject(this.prisma, member, projectId);
   }
 
-  private async codes(member: MemberContext) {
-    return this.prisma.costCode.findMany({ where: { companyId: member.companyId, deletedAt: null }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } });
-  }
-
   private file(res: Response, bytes: Buffer, name: string) {
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(bytes, { type: XLSX, disposition: `attachment; filename="${name.replace(/[^\w.-]+/g, '-')}"` });
@@ -69,8 +65,9 @@ export class BoqController {
 
   @Get('import-template')
   @RequirePermission('boq', 'view')
-  async template(@CurrentMember() m: MemberContext, @Res({ passthrough: true }) res: Response) {
-    return this.file(res, await boqTemplate(await this.codes(m)), 'BOQ-template.xlsx');
+  async template(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Res({ passthrough: true }) res: Response) {
+    await this.open(m, projectId);
+    return this.file(res, await boqTemplate(), 'BOQ-template.xlsx');
   }
 
   @Post()
@@ -135,8 +132,8 @@ export class BoqController {
   @RequirePermission('boq', 'view')
   async export(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('boqId', uuid) boqId: string, @Res({ passthrough: true }) res: Response) {
     await this.open(m, projectId);
-    const [boq, codes] = await Promise.all([this.boqs.one(m, projectId, boqId), this.codes(m)]);
-    return this.file(res, await boqWorkbook(boq, new Map(codes.map((c) => [c.id, c.code]))), `${boq.row.number}.xlsx`);
+    const boq = await this.boqs.one(m, projectId, boqId);
+    return this.file(res, await boqWorkbook(boq), `${boq.row.number}.xlsx`);
   }
 
   /** Reads an Excel file and shows what it holds. Saves nothing. */
@@ -149,7 +146,7 @@ export class BoqController {
     await this.open(m, projectId);
     await this.boqs.one(m, projectId, boqId);
     if (!file) throw new BadRequestException('Pick an Excel file');
-    return readBoqSheet(file.buffer, new Map((await this.codes(m)).map((c) => [c.code.toLowerCase(), c.id])));
+    return readBoqSheet(file.buffer);
   }
 
   @Post(':boqId/import')
@@ -370,7 +367,7 @@ export class BoqController {
   }
 }
 
-/** A project's budget per cost code. */
+/** A project's budget. */
 @Controller('companies/:companyId/projects/:projectId/budget')
 export class BudgetController {
   constructor(
@@ -390,7 +387,7 @@ export class BudgetController {
   @RequirePermission('boq', 'edit')
   async set(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: projectBudgetSchema }) body: Out<typeof projectBudgetSchema>) {
     await getAccessibleProject(this.prisma, m, projectId);
-    const total = await this.commercial.setBudget(m, projectId, body.lines);
+    const total = await this.commercial.setBudget(projectId, body.amount);
     await this.audit.log({ companyId: m.companyId, userId: m.userId, entity: 'project_budget', entityId: projectId, action: 'update', changes: { total } });
     return this.commercial.budget(m, projectId);
   }

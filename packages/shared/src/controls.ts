@@ -19,7 +19,6 @@ export const workflowControlsSchema = z.object({
   billsAboveWork: z.enum(LIMIT_MODES).default('block'),
   /** Task progress above the planned quantity (there is nothing to approve on a progress entry). */
   progressAbovePlan: z.enum(['allow', 'block']).default('allow'),
-  costCodeRequired: flag,
   receiptVehicleRequired: flag,
   receiptChallanRequired: flag,
 });

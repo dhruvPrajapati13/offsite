@@ -52,16 +52,14 @@ describe('Dashboards (e2e)', () => {
       else pm = s;
     }
 
-    // Money on project A: a ₹1,00,000 receipt, an ₹11,800 material bill (10,000 + 18% GST) with cost code, a ₹5,000 expense.
-    const codes = (await as(owner.token).get(`${c}/masters/cost-codes`).expect(200)).body;
-    const civil = codes.find((x: { code: string }) => x.code === 'CC-01').id;
+    // Money on project A: a ₹1,00,000 receipt, an ₹11,800 material bill (10,000 + 18% GST), a ₹5,000 expense.
     const client = (await as(owner.token).post(`${c}/parties`).send({ type: 'client', name: 'Alpha Client' }).expect(201)).body.id;
     const vendor = (await as(owner.token).post(`${c}/parties`).send({ type: 'vendor', name: 'Cement Co' }).expect(201)).body.id;
     const pA = `${c}/projects/${projectA}`;
     await as(owner.token).post(`${pA}/transactions`).send({ type: 'payment_in', date: today(), partyId: client, amount: 100000 }).expect(201);
     await as(owner.token)
       .post(`${pA}/transactions`)
-      .send({ type: 'purchase', date: today(), partyId: vendor, costCodeId: civil, gstRate: 18, items: [{ description: 'Cement', quantity: 25, rate: 400 }] })
+      .send({ type: 'purchase', date: today(), partyId: vendor, gstRate: 18, items: [{ description: 'Cement', quantity: 25, rate: 400 }] })
       .expect(201);
     await as(owner.token).post(`${pA}/transactions`).send({ type: 'expense', date: today(), amount: 5000 }).expect(201);
     // Project B money, which the engineer must never see.
@@ -109,7 +107,7 @@ describe('Dashboards (e2e)', () => {
     await as(engineer.token).get(`${c}/projects/${projectB}/dashboard`).expect(404);
   });
 
-  it('builds the project dashboard: expense by cost code and cumulative progress', async () => {
+  it('builds the project dashboard: expense and cumulative progress', async () => {
     const pA = `${c}/projects/${projectA}`;
     // Two equal-length tasks; 50% of one done last month and the rest of it this month.
     const start = monthStart(1);
@@ -124,10 +122,7 @@ describe('Dashboards (e2e)', () => {
     expect(f).toMatchObject({ estimatedBudget: 1000000, salesInvoiced: 0, expense: 16800, moneyIn: 100000, moneyOut: 5000, receivables: 0, payables: 111800 });
     expect(f.projectBalance).toBe(95000);
     expect(f.netPosition).toBe(-16800); // 95,000 + 0 − 1,11,800
-    expect(f.byCostCode).toEqual([
-      { code: 'CC-01', name: 'Civil work', amount: 11800 },
-      { code: '—', name: 'No cost code', amount: 5000 },
-    ]);
+    expect(f).not.toHaveProperty('byCostCode');
 
     const o = res.body.operational;
     const lastMonth = start.slice(0, 7);

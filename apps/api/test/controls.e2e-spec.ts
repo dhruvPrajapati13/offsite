@@ -43,10 +43,9 @@ describe('Workflow controls and corrections (e2e)', () => {
       await set({});
     });
 
-    it('ask for the cost code, vehicle and challan when set', async () => {
+    it('ignore legacy cost code requirements and still require the vehicle and challan', async () => {
       await set({ costCodeRequired: true, receiptVehicleRequired: true, receiptChallanRequired: true });
-      const res = await w.admin.post(tx, { type: 'expense', date: day(), accountId: w.accountId, amount: 10 }).expect(400);
-      expect(res.body.errors[0].path).toBe('costCodeId');
+      await w.admin.post(tx, { type: 'expense', date: day(), accountId: w.accountId, amount: 10 }).expect(201);
       const m = (await w.made(`${w.c}/materials`, { name: 'Stone', unit: 'cum' })).id;
       const receipt = { date: day(), partyId: w.vendorId, lines: [{ materialId: m, quantity: 1 }] };
       expect((await w.admin.post(`${w.p}/material-entries/received`, receipt).expect(400)).body.errors[0].path).toBe('deliveryChallan');

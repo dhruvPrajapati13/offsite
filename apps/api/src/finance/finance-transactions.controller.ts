@@ -67,7 +67,7 @@ export class FinanceTransactionsController {
 
   @Get('export')
   async export(@CurrentMember() member: MemberContext, @Query({ schema: financeTransactionQuerySchema }) q: Query, @Res({ passthrough: true }) res: Response) {
-    const buffer = await transactionsWorkbook(this.prisma, member.companyId, this.where(member, q));
+    const buffer = await transactionsWorkbook(this.prisma, this.where(member, q));
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(buffer, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

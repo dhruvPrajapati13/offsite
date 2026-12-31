@@ -1,4 +1,7 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+"use client";
+
+import { SearchPopup } from "./search-select";
+import { forwardRef, useCallback, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const control =
@@ -18,14 +21,61 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   return <textarea ref={ref} className={cn(control, "py-2 min-h-[72px]", className)} {...rest} />;
 });
 
+function changeSelection(select: HTMLSelectElement, value: string) {
+  select.value = value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select(
-  { className, children, ...rest },
+  { className, children, onKeyDown, onMouseDown, onClick, ...rest },
   ref,
 ) {
+  // Keep the real select for validation, form libraries, default values and change events.
+  // Read its rendered options on open, including optgroups and dynamically loaded labels.
+  const [anchor, setAnchor] = useState<HTMLSelectElement | null>(null);
+  const hide = useCallback(() => setAnchor(null), []);
+  const listId = useId();
   return (
-    <select ref={ref} className={cn(control, "h-10 cursor-pointer pr-8", className)} {...rest}>
-      {children}
-    </select>
+    <>
+      <select
+        ref={ref}
+        className={cn(control, "h-10 cursor-pointer pr-8", className)}
+        {...rest}
+        aria-expanded={!!anchor}
+        aria-controls={anchor ? listId : undefined}
+        onMouseDown={(e) => {
+          onMouseDown?.(e);
+          if (e.button === 0) e.preventDefault();
+        }}
+        onClick={(e) => {
+          onClick?.(e);
+          e.preventDefault();
+          setAnchor(anchor ? null : e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (!e.defaultPrevented && ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+            e.preventDefault();
+            setAnchor(e.currentTarget);
+          }
+        }}
+      >
+        {children}
+      </select>
+      {anchor && !rest.disabled && (
+        <SearchPopup
+          anchor={anchor}
+          listId={listId}
+          value={anchor.value}
+          options={Array.from(anchor.options).filter((o) => !o.matches(":disabled") && !o.hidden).map((o) => ({
+            value: o.value, label: o.label, group: o.closest("optgroup")?.label,
+          }))}
+          onClose={hide}
+          onChange={(value) => changeSelection(anchor, value)}
+        />
+      )}
+    </>
   );
 });
 

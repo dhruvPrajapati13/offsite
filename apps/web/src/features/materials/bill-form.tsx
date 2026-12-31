@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/form";
 import { Drawer } from "@/components/ui/overlay";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useCompanyProfile, useMasters } from "@/features/settings/api";
+import { useCompanyProfile } from "@/features/settings/api";
 import { useParties } from "@/features/parties/api";
 import { useAccountOptions } from "@/features/finance/api";
 import { projectBase, todayIso, useInvalidateMaterials, useUnbilledItems, type MaterialView, type ReceiptInfo, type UnbilledItem } from "./api";
@@ -55,7 +55,6 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
   const companyId = useCompanyId();
   const invalidate = useInvalidateMaterials();
   const err = useApiErrors();
-  const costCodes = useMasters("cost-codes");
   const accounts = useAccountOptions();
   const [date, setDate] = useState(todayIso());
   const [partyId, setPartyId] = useState(initialParty ?? "");
@@ -67,7 +66,6 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
   const [paid, setPaid] = useState("");
   const [accountId, setAccountId] = useState("");
   const [mode, setMode] = useState("");
-  const [costCodeId, setCostCode] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<FileDto[]>([]);
@@ -108,7 +106,6 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
           paidAmount: toNum(paid),
           accountId: accountId || null,
           paymentMode: mode || null,
-          costCodeId: costCodeId || null,
           notes: notes.trim() || null,
           attachmentIds: files.map((f) => f.id),
         },
@@ -284,16 +281,6 @@ function BillForm({ open, onClose, projectId, partyId: initialParty, items = [],
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Labelled label="Cost code" className="phone:col-span-2">
-            <Select value={costCodeId} onChange={(e) => setCostCode(e.target.value)}>
-              <option value="">Select cost code</option>
-              {costCodes.data?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} {c.name}
-                </option>
-              ))}
-            </Select>
-          </Labelled>
           <Labelled label="Purchase invoice no.">
             <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="SGH/1187" />
           </Labelled>

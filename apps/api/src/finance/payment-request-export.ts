@@ -12,7 +12,6 @@ interface RequestRow {
   party: { name: string; type: PartyType; role: { name: string } | null } | null;
   otherParty: boolean;
   purpose: string;
-  costCode: { code: string; name: string } | null;
   neededBy: string | null;
   approval: keyof typeof REQUEST_APPROVAL_LABELS;
   settlement: keyof typeof REQUEST_SETTLEMENT_LABELS;
@@ -40,7 +39,6 @@ export async function paymentRequestsWorkbook(rows: RequestRow[]) {
     { header: 'For', key: 'kind', width: 28 },
     { header: 'Against', key: 'source', width: 22 },
     { header: 'Details', key: 'purpose', width: 40 },
-    { header: 'Cost code', key: 'costCode', width: 22 },
     { header: 'Due date', key: 'neededBy', width: 14, style: date },
     { header: 'Method', key: 'mode', width: 14 },
     { header: 'Approval', key: 'approval', width: 18 },
@@ -59,7 +57,6 @@ export async function paymentRequestsWorkbook(rows: RequestRow[]) {
       kind: PAYMENT_REQUEST_KIND_LABELS[r.kind],
       source: r.source?.label ?? '',
       purpose: r.purpose,
-      costCode: r.costCode ? `${r.costCode.code} ${r.costCode.name}` : '',
       neededBy: day(r.neededBy),
       mode: r.paymentMode ? PAYMENT_MODE_LABELS[r.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : '',
       approval: r.approval === 'pending' && r.waitingOn ? `Awaiting ${r.waitingOn}` : REQUEST_APPROVAL_LABELS[r.approval],

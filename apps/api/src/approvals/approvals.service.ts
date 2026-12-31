@@ -1,13 +1,18 @@
 import { ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
-import type { ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@offsite/shared';
+import type { ProjectSection, ApprovalDocType, ApprovalRequestView, ApprovalStepView } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { canOpenLink, paymentRequestLink } from '../common/links.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { getAccessibleProject, sectionMember } from '../common/project-access.js';
 import { lockApprovalRequest } from '../common/locks.js';
 import { ownEntries } from '../common/own-transactions.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { NotificationsService } from './notifications.service.js';
+
+const documentSection: Partial<Record<ApprovalDocType, ProjectSection>> = {
+  material_request: 'material', purchase_order: 'purchase-orders', work_order: 'subcontracts',
+  transaction: 'transaction', payment_request: 'transaction',
+};
 
 type Tx = Prisma.TransactionClient;
 
@@ -128,6 +133,10 @@ export class ApprovalsService {
   async assertDocumentAccess(member: MemberContext, doc: RequestRow) {
     if (member.isAdmin) return;
     const denied = new ForbiddenException("Your role doesn't allow this action");
+    const section = documentSection[doc.docType];
+    if (doc.projectId && section && !(inCompanyFinance(doc) && hasPermission(member, 'companyFinance', 'view'))) {
+      member = sectionMember(member, doc.projectId, section);
+    }
     if (inCompanyFinance(doc)) {
       // A project's payment requests also show on its Transactions page: all of them with project finance "view", else their own.
       const onProject =

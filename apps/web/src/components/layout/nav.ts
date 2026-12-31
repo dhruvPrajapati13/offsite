@@ -48,8 +48,8 @@ export const NAV: { group?: string; items: NavItem[] }[] = [
   { group: "Admin", items: [{ label: "Settings", href: "settings", icon: Settings, module: "settings" }] },
 ];
 
-export const allowed = (c: MeCompany, m: NavItem["module"]) =>
-  c.role.isAdmin || can(c.role.permissions, m, "view");
+export const allowed = (c: MeCompany, m: NavItem["module"], href = "projects") =>
+  c.role.isAdmin || can(c.role.permissions, m, "view") || (m === "project" && href === "projects" && !!Object.keys(c.projectSections ?? {}).length);
 
 export const NAV_ITEMS = NAV.flatMap((s) => s.items);
 

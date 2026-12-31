@@ -281,7 +281,6 @@ const transactionFields = {
   partyId: optionalId,
   /** "Others" instead of a party: no name, and no balance is kept. */
   otherParty: z.boolean().default(false),
-  costCodeId: optionalId,
   paymentMode: z.union([z.enum(PAYMENT_MODES), z.literal(''), z.null()]).optional().transform((v) => v || null),
   reference: optionalText(60),
   notes: optionalText(1000),
@@ -520,7 +519,6 @@ export const transactionListQuerySchema = z.object({
   partyId: z.uuid().optional(),
   /** Category: the kind of party. */
   partyType: z.enum(PARTY_TYPES).optional(),
-  costCodeId: z.uuid().optional(),
   /** The user who entered it. */
   createdById: z.uuid().optional(),
   paymentMode: z.enum(PAYMENT_MODES).optional(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { Sheet } from "./overlay";
@@ -28,6 +28,14 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const phone = useIsPhone();
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!open || phone || !el) return;
+    const resize = () => el.style.setProperty("--menu-space", Math.max(180, window.innerHeight - el.getBoundingClientRect().bottom - 16) + "px");
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [open, phone]);
   useEffect(() => {
     // On phones the sheet closes itself.
     if (!open || phone) return;

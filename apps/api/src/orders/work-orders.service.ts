@@ -128,7 +128,6 @@ export class WorkOrdersService implements OnModuleInit {
       ...this.row(o, money),
       version: row.version,
       startDate: isoDate(row.startDate),
-      costCodeId: row.costCodeId,
       retentionPct: Number(row.retentionPct),
       terms: row.terms,
       notes: row.notes,
@@ -196,10 +195,8 @@ export class WorkOrdersService implements OnModuleInit {
   async save(member: MemberContext, projectId: string, body: WorkOrderBody, id?: string) {
     const existing = id ? await this.locked(member, projectId, id) : null;
     await this.workflow.assertDate(member, body.date, existing?.row.date);
-    await this.workflow.assertCostCode(member, body.costCodeId);
     const party = await this.prisma.party.findFirst({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null }, select: { name: true } });
     if (!party) throw fieldError('partyId', 'Pick a valid subcontractor');
-    if (body.costCodeId && !(await this.prisma.costCode.count({ where: { id: body.costCodeId, companyId: member.companyId, deletedAt: null } }))) throw fieldError('costCodeId', 'Pick a valid cost code');
     const boqIds = [...new Set(body.items.map((i) => i.boqItemId).filter((x): x is string => !!x))];
     if (boqIds.length && (await this.prisma.boqItem.count({ where: { id: { in: boqIds }, boq: { projectId, companyId: member.companyId, deletedAt: null } } })) !== boqIds.length) throw fieldError('items', 'Pick BOQ items of this project');
 
@@ -213,7 +210,7 @@ export class WorkOrdersService implements OnModuleInit {
     const number = existing && !typed ? existing.row.number : await claimDocNumber(this.prisma, member.companyId, 'WO', typed);
     const value = round2(body.items.reduce((s, i) => s + round2(i.quantity * i.rate), 0));
     const data = {
-      number, title: body.title, date: body.date, partyId: body.partyId, startDate: body.startDate, endDate: body.endDate, costCodeId: body.costCodeId, retentionPct: body.retentionPct, value, terms: body.terms, notes: body.notes,
+      number, title: body.title, date: body.date, partyId: body.partyId, startDate: body.startDate, endDate: body.endDate, retentionPct: body.retentionPct, value, terms: body.terms, notes: body.notes,
     };
     const orderId = existing
       ? (await this.prisma.workOrder.update({ where: { id: existing.row.id }, data })).id
@@ -342,7 +339,7 @@ export class WorkOrdersService implements OnModuleInit {
     if (totals.dueNow <= 0) throw fieldError('deduction', 'Retention and deductions leave nothing to pay');
     const rates = [...new Set(lines.map((l) => l.gstRate))];
     const data = {
-      date: body.date, partyId: row.partyId, costCodeId: row.costCodeId, reference: body.reference, notes: body.notes, gstRate: rates.length === 1 ? rates[0] : 0,
+      date: body.date, partyId: row.partyId, reference: body.reference, notes: body.notes, gstRate: rates.length === 1 ? rates[0] : 0,
       subtotal: totals.subtotal, cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, interState, total: totals.total, retentionPct: body.retentionPct, retention: totals.retention,
       extras: { charges: 0, discount: 0, deduction: totals.deduction, roundOff: totals.roundOff, deductionNote: body.deductionNote },
       items: { create: lines },

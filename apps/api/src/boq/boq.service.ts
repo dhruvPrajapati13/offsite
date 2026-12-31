@@ -117,7 +117,6 @@ export class BoqService {
           saleRate: Number(i.saleRate),
           gstRate: Number(i.gstRate),
           hsn: i.hsn,
-          costCodeId: i.costCodeId,
           components: i.components.map((c) => ({ kind: c.kind as BoqComponentKind, name: c.name, unit: c.unit, quantity: Number(c.quantity), rate: Number(c.rate) })),
           amount: boqAmount(Number(i.quantity), Number(i.saleRate), discountPct),
           links,
@@ -309,7 +308,6 @@ export class BoqService {
     const boq = await this.locked(member, projectId, boqId);
     this.assertDraft(boq);
     if (body.sectionId) this.section(boq, body.sectionId);
-    await this.assertCostCodes(member, [body.costCodeId]);
     const { data, components } = itemData(body);
     const { id } = await this.prisma.boqItem.create({ data: { ...data, boqId, sort: (boq.row.items.at(-1)?.sort ?? -1) + 1, components: { create: components } } });
     await this.log(member, boqId, 'item_add', { name: body.name, quantity: data.quantity, saleRate: data.saleRate });
@@ -321,7 +319,6 @@ export class BoqService {
     this.assertDraft(boq);
     const now = this.item(boq, itemId);
     if (body.sectionId) this.section(boq, body.sectionId);
-    await this.assertCostCodes(member, [body.costCodeId]);
     const { data, components } = itemData(body);
     if (now.billedQty > 0) {
       if (data.quantity < now.billedQty) throw fieldError('quantity', `${fmtQty(now.billedQty)} ${now.unit} is already billed`);
@@ -350,7 +347,6 @@ export class BoqService {
   async importItems(member: MemberContext, projectId: string, boqId: string, rows: (Omit<BoqItemBody, 'sectionId' | 'components'> & { section: string | null })[]) {
     const boq = await this.locked(member, projectId, boqId);
     this.assertDraft(boq);
-    await this.assertCostCodes(member, rows.map((r) => r.costCodeId));
     const sections = new Map(boq.row.sections.map((s) => [s.name.toLowerCase(), s.id]));
     for (const name of new Set(rows.map((r) => r.section).filter((s): s is string => !!s))) {
       if (sections.has(name.toLowerCase())) continue;
@@ -463,11 +459,6 @@ export class BoqService {
 
   private async assertClient(member: MemberContext, clientId: string | null) {
     if (clientId && !(await this.prisma.party.count({ where: { id: clientId, companyId: member.companyId, type: 'client', deletedAt: null } }))) throw fieldError('clientId', 'Pick a client');
-  }
-
-  private async assertCostCodes(member: MemberContext, ids: (string | null)[]) {
-    const wanted = [...new Set(ids.filter((id): id is string => !!id))];
-    if (wanted.length && (await this.prisma.costCode.count({ where: { id: { in: wanted }, companyId: member.companyId, deletedAt: null } })) !== wanted.length) throw fieldError('costCodeId', 'Pick a valid cost code');
   }
 
   private log(member: MemberContext, boqId: string, action: string, changes?: object) {

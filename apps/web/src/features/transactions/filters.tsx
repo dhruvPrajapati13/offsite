@@ -6,7 +6,6 @@ import { Input, Select } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useAccountOptions, useProjectOptions } from "@/features/finance/api";
 import { useParties } from "@/features/parties/api";
-import { useMasters } from "@/features/settings/api";
 import { EMPTY_FILTERS, useEnteredBy, type TransactionFilters, type TxScope } from "./api";
 
 const STATUS = { approved: "Approved", pending: "Pending approval", rejected: "Rejected" } as const;
@@ -33,7 +32,6 @@ function Fields({ scope, filters, onChange }: Props) {
   const company = !("projectId" in scope);
   const projects = useProjectOptions(company);
   const parties = useParties();
-  const costCodes = useMasters("cost-codes");
   const people = useEnteredBy(scope);
   const accounts = useAccountOptions();
   const set = (k: keyof TransactionFilters) => (e: { target: { value: string } }) => onChange({ ...filters, [k]: e.target.value });
@@ -80,12 +78,6 @@ function Fields({ scope, filters, onChange }: Props) {
         <Select value={filters.partyType} onChange={set("partyType")}>
           <option value="">Any category</option>
           {PARTY_TYPES.map((t) => <option key={t} value={t}>{PARTY_TYPE_LABELS[t]}</option>)}
-        </Select>
-      </FilterField>
-      <FilterField label="Cost code">
-        <Select value={filters.costCodeId} onChange={set("costCodeId")}>
-          <option value="">Any cost code</option>
-          {costCodes.data?.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
         </Select>
       </FilterField>
       <FilterField label="Entered by">

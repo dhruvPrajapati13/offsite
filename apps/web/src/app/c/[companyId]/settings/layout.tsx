@@ -12,7 +12,7 @@ const SECTIONS: { slug: string; label: string; icon: typeof Users; adminOnly?: b
   { slug: "company", label: "Company", icon: Building2 },
   { slug: "team", label: "Team & access", icon: Users },
   { slug: "roles", label: "Roles & permissions", icon: ShieldCheck },
-  { slug: "masters", label: "Cost codes & units", icon: Ruler },
+  { slug: "masters", label: "Units", icon: Ruler },
   { slug: "approvals", label: "Multi-level approval", icon: ListChecks },
   { slug: "workflow-controls", label: "Workflow controls", icon: SlidersHorizontal, adminOnly: true },
   { slug: "activity", label: "Activity log", icon: History, adminOnly: true },

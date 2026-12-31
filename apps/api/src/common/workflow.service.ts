@@ -34,10 +34,6 @@ export class WorkflowService {
     }
   }
 
-  async assertCostCode(member: MemberContext, costCodeId: string | null) {
-    if (!costCodeId && (await this.controls(member.companyId)).costCodeRequired) throw badField('costCodeId', 'Pick a cost code');
-  }
-
   /** What to do about entries past a limit: throws when blocked; returns the reason when an approval is needed, else null. */
   over(mode: LimitMode, found: OverLimit[], reason: string): string | null {
     if (!found.length || mode === 'allow') return null;

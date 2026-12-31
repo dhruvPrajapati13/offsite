@@ -93,7 +93,6 @@ describe('BOQ (e2e)', () => {
 
   it('imports from Excel after showing what is wrong with each row', async () => {
     const id = await newBoq();
-    const code = await w.made(`${w.c}/masters/cost-codes`, { code: 'BRK', name: 'Brickwork' });
     const template = await request(w.http).get(`${boqs}/import-template`).set(auth(w.owner.token)).buffer().parse((res, cb) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
@@ -102,15 +101,15 @@ describe('BOQ (e2e)', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(template.body);
     const ws = wb.getWorksheet('BOQ')!;
-    ws.getRow(2).values = ['Civil', 'C1', 'Brickwork', null, 'cum', 2, 10, 0.23, 3, null, 5000, 20, null, 18, '9954', 'brk'];
+    ws.getRow(2).values = ['Civil', 'C1', 'Brickwork', null, 'cum', 2, 10, 0.23, 3, null, 5000, 20, null, 18, '9954'];
     ws.addRow(['Civil', 'C2', 'Plaster', null, 'sqm', null, null, null, null, 100, 50, null, 80, 18]);
-    ws.addRow(['Finishes', null, 'Paint', null, null, null, null, null, null, 'lots', 50, null, null, 7, null, 'NOPE']);
+    ws.addRow(['Finishes', null, 'Paint', null, null, null, null, null, null, 'lots', 50, null, null, 7]);
     const send = async () =>
       (await request(w.http).post(`${boqs}/${id}/import/preview`).set(auth(w.owner.token)).attach('file', Buffer.from(await wb.xlsx.writeBuffer()), 'boq.xlsx').expect(200)).body;
     const bad = await send();
     expect(bad.errorCount).toBe(1);
-    expect(bad.rows[0]).toMatchObject({ errors: [], amount: 82800, data: { costCodeId: code.id } });
-    expect(bad.rows[2].errors.join()).toMatch(/Unit.*Quantity.*GST|Cost code.*Unit/);
+    expect(bad.rows[0]).toMatchObject({ errors: [], amount: 82800, data: { hsn: '9954' } });
+    expect(bad.rows[2].errors.join()).toMatch(/Unit.*Quantity.*GST/);
     expect((await read(id)).items).toHaveLength(0);
     await w.admin.post(`${boqs}/${id}/import`, { rows: bad.rows.map((r: { data: object }) => r.data) }).expect(400);
     await w.made(`${boqs}/${id}/import`, { rows: bad.rows.slice(0, 2).map((r: { data: object }) => r.data) });
@@ -120,18 +119,15 @@ describe('BOQ (e2e)', () => {
     await request(w.http).post(`${boqs}/${id}/import/preview`).set(auth(w.owner.token)).attach('file', Buffer.from('not excel'), 'boq.xlsx').expect(400);
   });
 
-  it('sets the budget by cost code, and the project’s budget follows', async () => {
-    const civil = await w.made(`${w.c}/masters/cost-codes`, { code: 'CIV', name: 'Civil' });
-    const sub = await w.made(`${w.c}/masters/cost-codes`, { code: 'CIV-1', name: 'Masonry', groupId: civil.id });
-    await w.admin.post(`${w.c}/masters/cost-codes`, { code: 'X', name: 'Too deep', groupId: sub.id }).expect(400);
-    await w.admin.patch(`${w.c}/masters/cost-codes/${civil.id}`, { code: 'CIV', name: 'Civil', groupId: sub.id }).expect(400);
-    await w.made(`${w.p}/transactions`, { type: 'purchase', date: day(), partyId: w.vendorId, costCodeId: sub.id, gstRate: 18, items: [{ description: 'Bricks', quantity: 100, rate: 10 }] });
-    const res = (await w.admin.put(`${w.p}/budget`, { lines: [{ costCodeId: sub.id, amount: 5000 }, { costCodeId: null, amount: 1000 }] }).expect(200)).body;
+  it('keeps the BOQ and project budget in sync', async () => {
+    await w.made(`${w.p}/transactions`, { type: 'purchase', date: day(), partyId: w.vendorId, gstRate: 18, items: [{ description: 'Bricks', quantity: 100, rate: 10 }] });
+    const res = (await w.admin.put(`${w.p}/budget`, { amount: 6000 }).expect(200)).body;
     expect(res).toMatchObject({ budget: 6000, actual: 1000 });
-    expect(res.lines.find((l: { code: string }) => l.code === 'CIV-1')).toMatchObject({ budget: 5000, actual: 1000, left: 4000, groupId: civil.id });
+    expect(res).not.toHaveProperty('lines');
     const project = (await w.admin.get(w.p).expect(200)).body;
     expect(project.estimatedBudget).toBe(6000);
-    await w.admin.patch(w.p, { name: project.name, estimatedBudget: 9 }).expect(400);
+    await w.admin.patch(w.p, { name: project.name, estimatedBudget: 9 }).expect(200);
+    expect((await w.admin.get(`${w.p}/budget`)).body.budget).toBe(9);
   });
 
   it('is closed to supervisors, other projects and other companies', async () => {

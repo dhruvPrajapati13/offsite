@@ -516,15 +516,11 @@ export class PayrollController {
       if (!rows.length) throw new BadRequestException('There are no unbilled wages for this contractor in these dates');
       const amount = round2(rows.reduce((s, r) => s + Number(r.wage), 0));
       const manDays = rows.reduce((s, r) => s + (r.status === 'half_day' ? 0.5 : 1), 0);
-      const labourCode = await tx.costCode.findFirst({
-        where: { companyId: member.companyId, deletedAt: null, OR: [{ code: 'CC-06' }, { name: { equals: 'Labour', mode: 'insensitive' } }] },
-      });
       const range = `${fmtDate.format(new Date(body.from))} – ${fmtDate.format(new Date(body.to))}`;
       const bill = transactionSchema.parse({
         type: 'purchase',
         date: isoDate(body.billDate ?? todayDate())!,
         partyId: body.partyId,
-        costCodeId: labourCode?.id ?? null,
         reference: `LAB-${body.from.replace(/-/g, '')}`,
         notes: `Labour wages from attendance, ${manDays} man-days`,
         gstRate: 0,

@@ -155,7 +155,7 @@ export class InvitationsService {
   async addMember(tx: Prisma.TransactionClient, companyId: string, user: { id: string; name: string; phone: string | null }, access: Access, phone: string | null) {
     const existing = await tx.companyMember.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
     if (existing?.status === 'active') throw new ConflictException(`${user.name} is already a member of this company`);
-    const data = { roleId: access.roleId, allProjects: access.allProjects, status: 'active' as const };
+    const data = { projectSections: {}, roleId: access.roleId, allProjects: access.allProjects, status: 'active' as const };
     const m = existing ? await tx.companyMember.update({ where: { id: existing.id }, data }) : await tx.companyMember.create({ data: { ...data, companyId, userId: user.id } });
     // Projects deleted since they were invited are left out.
     const projects = await tx.project.findMany({ where: { id: { in: access.projectIds }, companyId, deletedAt: null }, select: { id: true } });

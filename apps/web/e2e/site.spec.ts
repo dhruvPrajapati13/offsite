@@ -39,10 +39,21 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   // One that fits none of the types.
   await page.getByRole("button", { name: "Add party" }).click();
   await page.getByRole("button", { name: "New party" }).click();
-  await partyForm.getByLabel("Party type").selectOption({ label: "Other" });
+  await partyForm.getByLabel("Party type").click();
+  await page.getByRole("textbox", { name: "Search", exact: true }).fill("oth");
+  await page.getByRole("listbox").getByRole("option", { name: "Other" }).click();
   await partyForm.getByLabel("Party name").fill("Village Panchayat");
   await partyForm.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("row", { name: /Village Panchayat.*Other.*₹0.*Settled/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByLabel("Party type").click();
+  await expect(page.getByRole("listbox").getByRole("option", { name: "Other (1)" })).toBeVisible();
+  await shot(page, "party-type-filter");
+  await page.getByRole("listbox").getByRole("option", { name: "Other (1)" }).click();
+  await page.getByRole("button", { name: "Show results" }).click();
+  await expect(page.getByRole("row", { name: /Shree Cement Traders/ })).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /Village Panchayat/ })).toBeVisible();
 
   // Transactions: a purchase bill at 18% GST splits into 9% CGST + 9% SGST.
   await tab("Transactions");

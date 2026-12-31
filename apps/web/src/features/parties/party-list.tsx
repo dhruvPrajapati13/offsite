@@ -107,6 +107,7 @@ export function PartyFilterBar({
   /** In the side column beside a ledger. */
   narrow?: boolean;
 }) {
+  const counted = parties.filter((p) => filter.activity === "all" || (p.active !== false) === (filter.activity === "active"));
   const roles = [...new Map(parties.flatMap((p) => (p.role ? [[p.role.id, p.role] as const] : []))).values()].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <FilterBar
@@ -121,10 +122,10 @@ export function PartyFilterBar({
     >
       <FilterField label="Party type">
         <Select value={filter.type} onChange={(e) => set({ type: e.target.value })}>
-          <option value="">Any party type</option>
+          <option value="">All ({counted.length})</option>
           {PARTY_TYPES.map((t) => (
             <option key={t} value={t}>
-              {PARTY_TYPE_LABELS[t]}
+              {PARTY_TYPE_LABELS[t]} ({counted.filter((p) => p.type === t).length})
             </option>
           ))}
           {roles.length > 0 && (

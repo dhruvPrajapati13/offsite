@@ -67,7 +67,6 @@ export const boqItemSchema = z.object({
   saleRate: maybe(0, 1e11, 'Enter a rate'),
   gstRate,
   hsn: optionalText(12),
-  costCodeId: optionalId,
   components: z
     .array(z.object({ kind: z.enum(BOQ_COMPONENT_KINDS), name: trimmed(150).min(1, 'Describe it'), unit: optionalText(20), quantity: qty, rate: nonNegative('a rate') }))
     .max(50)
@@ -127,7 +126,7 @@ export const boqAgreeSchema = z.object({ note: optionalText(500) });
 
 // ---------- Excel import ----------
 export const BOQ_IMPORT_COLUMNS = [
-  'Section', 'Code', 'Item', 'Description', 'Unit', 'Nos', 'Length', 'Width', 'Height', 'Quantity', 'Unit cost', 'Markup %', 'Sale rate', 'GST %', 'HSN/SAC', 'Cost code',
+  'Section', 'Code', 'Item', 'Description', 'Unit', 'Nos', 'Length', 'Width', 'Height', 'Quantity', 'Unit cost', 'Markup %', 'Sale rate', 'GST %', 'HSN/SAC',
 ] as const;
 export const boqImportSchema = z.object({
   rows: z.array(boqItemSchema.omit({ sectionId: true, components: true }).extend({ section: optionalText(150) })).min(1, 'Nothing to import').max(2000),
@@ -140,12 +139,9 @@ export interface BoqImportPreview {
 }
 
 // ---------- Budget ----------
-export const projectBudgetSchema = z
-  .object({ lines: z.array(z.object({ costCodeId: optionalId, amount: nonNegative('an amount') })).max(300) })
-  .refine((b) => new Set(b.lines.map((l) => l.costCodeId)).size === b.lines.length, { message: 'A cost code is listed twice', path: ['lines'] });
+export const projectBudgetSchema = z.object({ amount: nonNegative('an amount') });
 
 export interface ProjectBudgetView {
-  lines: { costCodeId: string | null; code: string; name: string; groupId: string | null; budget: number; boqCost: number; actual: number | null; left: number | null }[];
   budget: number;
   boqCost: number;
   actual: number | null;
@@ -310,7 +306,6 @@ export interface BoqItemView {
   saleRate: number;
   gstRate: number;
   hsn: string | null;
-  costCodeId: string | null;
   components: { kind: BoqComponentKind; name: string; unit: string | null; quantity: number; rate: number }[];
   /** Before GST, after the BOQ discount. */
   amount: number;

@@ -18,6 +18,7 @@ test("sections ticked for a role show up for the people in it", async ({ page, b
   await page.getByLabel("Project name").fill("Lake View");
   await page.getByRole("button", { name: "Create project" }).click();
   await page.waitForURL(/\/p\//);
+  const overview = page.url();
   const home = page.url().replace(/\/p\/.*$/, "");
 
   await page.goto(`${home}/settings/team`);
@@ -85,5 +86,20 @@ test("sections ticked for a role show up for the people in it", async ({ page, b
   await theirs.getByRole("link", { name: "Accounts", exact: true }).click();
   await expect(theirs.getByRole("button", { name: "Add account" }).first()).toBeVisible();
   await shot(theirs, "access-3-accounts");
+  await page.getByRole("button", { name: /Project access/ }).click();
+  await page.getByLabel("Team member").click();
+  await page.getByRole("option", { name: /Dhruv/ }).click();
+  await page.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: /Lake View/ }).click();
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await page.getByLabel("Design", { exact: true }).check();
+  await page.getByLabel("Attendance", { exact: true }).check();
+  await page.getByRole("button", { name: "Save project access" }).click();
+  await expect(page.getByText("Project access saved")).toBeVisible();
+  await shot(page, "access-4-sections");
+  await theirs.goto(overview);
+  await expect(theirs).toHaveURL(/\/design$/);
+  const tabs = theirs.getByRole("navigation", { name: "Project sections" });
+  await expect(tabs.getByRole("link")).toHaveText(["Design", "Attendance"]);
   await context.close();
 });

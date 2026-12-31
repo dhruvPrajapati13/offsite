@@ -3,8 +3,8 @@ import ExcelJS from 'exceljs';
 import { BOQ_IMPORT_COLUMNS, boqImportSchema, computeBoqItem, round2, type BoqImportPreview, type BoqImportRow } from '@offsite/shared';
 import type { LoadedBoq } from './boq.service.js';
 
-const FIELDS = ['section', 'code', 'name', 'description', 'unit', 'nos', 'length', 'width', 'height', 'quantity', 'unitCost', 'markupPct', 'saleRate', 'gstRate', 'hsn', 'costCodeId'] as const;
-const WIDTHS = [20, 10, 36, 40, 8, 8, 9, 9, 9, 11, 12, 10, 12, 8, 11, 14];
+const FIELDS = ['section', 'code', 'name', 'description', 'unit', 'nos', 'length', 'width', 'height', 'quantity', 'unitCost', 'markupPct', 'saleRate', 'gstRate', 'hsn'] as const;
+const WIDTHS = [20, 10, 36, 40, 8, 8, 9, 9, 9, 11, 12, 10, 12, 8, 11];
 const MAX_ROWS = 2000;
 const rowSchema = boqImportSchema.shape.rows.element;
 
@@ -19,9 +19,9 @@ function sheet(name: string) {
 const bytes = async (wb: ExcelJS.Workbook) => Buffer.from(await wb.xlsx.writeBuffer());
 
 /** The sheet to fill in, with an example and what each column takes. */
-export async function boqTemplate(costCodes: { code: string; name: string }[]) {
+export async function boqTemplate() {
   const { wb, ws } = sheet('BOQ');
-  ws.addRow({ section: 'Civil work', code: 'C1', name: 'Brickwork in cement mortar 1:6', unit: 'cum', nos: 2, length: 10, width: 0.23, height: 3, unitCost: 5200, markupPct: 20, gstRate: 18, hsn: '9954', costCodeId: costCodes[0]?.code });
+  ws.addRow({ section: 'Civil work', code: 'C1', name: 'Brickwork in cement mortar 1:6', unit: 'cum', nos: 2, length: 10, width: 0.23, height: 3, unitCost: 5200, markupPct: 20, gstRate: 18, hsn: '9954' });
   const help = wb.addWorksheet('How to fill');
   help.getColumn(1).width = 100;
   for (const line of [
@@ -29,12 +29,11 @@ export async function boqTemplate(costCodes: { code: string; name: string }[]) {
     'Quantity: type it, or fill any of Nos, Length, Width and Height and the quantity is their product.',
     'Sale rate: type it, or leave it empty to get unit cost + markup %.',
     'GST %: 0, 5, 12, 18, 28 or 40.',
-    `Cost code: the code only, one of ${costCodes.map((c) => `${c.code} (${c.name})`).join(', ') || 'the codes in Settings'}.`,
   ]) help.addRow([line]);
   return bytes(wb);
 }
 
-export async function boqWorkbook(boq: LoadedBoq, costCodes: Map<string, string>) {
+export async function boqWorkbook(boq: LoadedBoq) {
   const { wb, ws } = sheet('BOQ');
   const extra = ['Amount', 'Done qty', 'Billed qty'];
   extra.forEach((h, i) => {
@@ -45,7 +44,7 @@ export async function boqWorkbook(boq: LoadedBoq, costCodes: Map<string, string>
   ws.getRow(1).font = { bold: true };
   const sections = new Map(boq.row.sections.map((s) => [s.id, s.name]));
   for (const i of [...boq.items].sort((a, b) => order(boq, a.sectionId) - order(boq, b.sectionId))) {
-    const row = ws.addRow({ ...i, section: i.sectionId ? sections.get(i.sectionId) : null, costCodeId: i.costCodeId ? costCodes.get(i.costCodeId) : null });
+    const row = ws.addRow({ ...i, section: i.sectionId ? sections.get(i.sectionId) : null });
     [i.amount, i.doneQty, i.billedQty].forEach((v, k) => (row.getCell(FIELDS.length + 1 + k).value = v));
   }
   const total = ws.addRow({ name: 'Total before GST' });
@@ -68,7 +67,7 @@ function plain(v: ExcelJS.CellValue): string | number | null {
 }
 
 /** Reads a filled-in sheet, saying what is wrong with each row. Nothing is saved. */
-export async function readBoqSheet(file: Buffer, costCodes: Map<string, string>): Promise<BoqImportPreview> {
+export async function readBoqSheet(file: Buffer): Promise<BoqImportPreview> {
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(file as unknown as ArrayBuffer);
@@ -94,11 +93,8 @@ export async function readBoqSheet(file: Buffer, costCodes: Map<string, string>)
     if (rows.length >= MAX_ROWS) throw new BadRequestException(`A file can hold at most ${MAX_ROWS} items`);
     const text = (f: string) => (raw[f] === null || raw[f] === undefined ? null : String(raw[f]).trim() || null);
     const errors: string[] = [];
-    const code = text('costCodeId');
-    const costCodeId = code ? costCodes.get(code.toLowerCase()) ?? null : null;
-    if (code && !costCodeId) errors.push(`Cost code: ${code} isn’t in Settings`);
     const data: BoqImportRow = {
-      section: text('section'), code: text('code'), name: text('name') ?? '', description: text('description'), unit: text('unit') ?? '', hsn: text('hsn'), costCodeId,
+      section: text('section'), code: text('code'), name: text('name') ?? '', description: text('description'), unit: text('unit') ?? '', hsn: text('hsn'),
       nos: raw.nos, length: raw.length, width: raw.width, height: raw.height, quantity: raw.quantity, unitCost: raw.unitCost, markupPct: raw.markupPct, saleRate: raw.saleRate, gstRate: raw.gstRate ?? 0,
     };
     const checked = rowSchema.safeParse(data);

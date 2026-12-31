@@ -127,31 +127,28 @@ const profitability: ReportDef = {
   },
 };
 
-const budgetByCode: ReportDef = {
-  key: 'budget-by-cost-code',
+const projectBudget: ReportDef = {
+  key: 'project-budget',
   group: 'boq',
-  title: 'Budget by cost code',
-  description: 'A project’s budget per cost code against the BOQ’s expected cost and the actual cost.',
+  title: 'Project budget',
+  description: 'A project’s budget against the BOQ’s expected cost and the actual cost.',
   filters: ['project'],
   required: ['project'],
   needs: WITH_FINANCE,
   async run(ctx) {
-    const { lines } = await ctx.commercial.budget(ctx.member, ctx.projectIds[0]);
+    const { budget, boqCost, actual } = await ctx.commercial.budget(ctx.member, ctx.projectIds[0]);
     return {
       columns: [
-        { key: 'costCode', label: 'Cost code', type: 'text' },
         { key: 'budget', label: 'Budget', type: 'money', total: true },
         { key: 'boqCost', label: 'BOQ cost', type: 'money', total: true },
         { key: 'actual', label: 'Actual cost', type: 'money', total: true },
         { key: 'left', label: 'Budget left', type: 'money', total: true },
         { key: 'used', label: 'Used', type: 'percent' },
       ],
-      rows: lines
-        .filter((l) => l.budget || l.boqCost || l.actual)
-        .map((l) => ({ costCode: l.costCodeId ? `${l.code} ${l.name}` : l.name, budget: l.budget, boqCost: l.boqCost, actual: l.actual, left: l.left, used: l.budget ? round2(((l.actual ?? 0) / l.budget) * 100) : null })),
-      notes: ['Cost is before GST. Salaries carry no cost code.'],
+      rows: [{ budget, boqCost, actual, left: actual === null ? null : round2(budget - actual), used: budget && actual !== null ? round2(actual / budget * 100) : null }],
+      notes: ['Cost is before GST.'],
     };
   },
 };
 
-export const BOQ_REPORTS: ReportDef[] = [boqStatus, clientBills, profitability, budgetByCode];
+export const BOQ_REPORTS: ReportDef[] = [boqStatus, clientBills, profitability, projectBudget];

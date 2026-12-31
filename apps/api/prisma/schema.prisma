@@ -162,6 +162,7 @@ model CompanyMember {
   roleId       String       @db.Uuid
   status       MemberStatus @default(active)
   allProjects  Boolean      @default(false)
+  projectSections Json      @default("{}")
   departmentId String?      @db.Uuid
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt

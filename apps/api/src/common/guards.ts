@@ -8,10 +8,21 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { can, type PermissionMatrix } from '@offsite/shared';
+import { can, type ProjectSection, type ProjectSections, type PermissionMatrix } from '@offsite/shared';
+import { sectionMember } from './project-access.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { config } from '../config.js';
 import { ALLOW_TEMPORARY_PASSWORD, IS_PUBLIC, PERMISSION, type AppRequest, type RequiredPermission } from './request-context.js';
+
+// Match the registered Nest route template, never a user-supplied URL fragment.
+const projectRoutes: Record<string, ProjectSection> = {
+  dashboard: 'dashboard', drawings: 'design', boqs: 'boq', budget: 'boq', parties: 'party',
+  transactions: 'transaction', 'payment-requests': 'transaction', proformas: 'transaction',
+  tasks: 'task', todos: 'todo', workers: 'attendance', attendance: 'attendance',
+  materials: 'material', 'material-entries': 'material', 'material-requests': 'material', 'material-bills': 'material',
+  'purchase-orders': 'purchase-orders', 'work-orders': 'subcontracts', folders: 'files', files: 'files',
+  members: 'settings', status: 'settings',
+};
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,6 +76,7 @@ export class AuthGuard implements CanActivate {
         include: { role: true },
       });
       if (!membership) throw new NotFoundException('Company not found');
+      const overrides = membership.role.isAdmin ? {} : membership.projectSections as ProjectSections;
       req.member = {
         id: membership.id,
         companyId,
@@ -73,7 +85,29 @@ export class AuthGuard implements CanActivate {
         isAdmin: membership.role.isAdmin,
         allProjects: membership.allProjects,
         permissions: (membership.role.permissions ?? {}) as PermissionMatrix,
+        projectSections: overrides,
       };
+      const m = req.member;
+      const path: string = req.route.path;
+      const projectId = req.params.projectId;
+      if (typeof projectId === 'string') {
+        const resource = path.split(':projectId')[1]?.split('/')[1] ?? '';
+        const section = !resource && req.method !== 'GET' ? 'settings' : projectRoutes[resource];
+        req.member = sectionMember(m, projectId, section);
+      } else if (!m.isAdmin && !can(m.permissions, 'project', 'view') && Object.keys(overrides).length &&
+        req.method === 'GET' && /\/projects(?:\/(?:summary|export))?$/.test(path)) {
+        // A person without general project access can list only the projects explicitly granted.
+        m.visibleProjectIds = Object.keys(overrides);
+        m.permissions = { ...m.permissions, project: ['view'] };
+      }
+      if (Object.keys(overrides).length && path.endsWith('/equipment') && typeof req.query.projectId === 'string') {
+        req.member = sectionMember(m, req.query.projectId, 'equipment');
+      } else if (Object.keys(overrides).length && path.endsWith('/equipment/:id') && req.method === 'GET' &&
+        typeof req.params.id === 'string' && UUID_RE.test(req.params.id)) {
+        // Machine detail is addressed by equipment id alone, so resolve the actual project.
+        const row = await this.prisma.equipment.findFirst({ where: { companyId, id: req.params.id }, select: { projectId: true } });
+        if (row?.projectId) req.member = sectionMember(m, row.projectId, 'equipment');
+      }
     }
 
     const required = this.reflector.getAllAndOverride<RequiredPermission | undefined>(PERMISSION, targets);

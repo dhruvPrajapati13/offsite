@@ -132,7 +132,6 @@ export interface Entry {
 }
 
 export interface EntryDetail extends Entry {
-  costCode: { id: string; code: string; name: string } | null;
   attachments: FileDto[];
   receivedOn: string | null;
 }

@@ -20,7 +20,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
   const accounts = await member('accounts@offsite.test');
   const adminRole = await prisma.role.findFirstOrThrow({ where: { companyId, key: 'admin' } });
   const project = await prisma.project.findFirstOrThrow({ where: { companyId }, orderBy: { createdAt: 'asc' } });
-  const costCode = async (code: string) => (await prisma.costCode.findFirst({ where: { companyId, code } }))?.id ?? null;
 
   const bank = await prisma.account.create({
     data: { companyId, name: 'HDFC Current A/c', type: 'bank', bankName: 'HDFC Bank', accountNumber: '50200012345678', ifsc: 'HDFC0001234', holderName: 'Demo Constructions', bankAddress: 'MG Road, Indore', upiId: 'accounts@hdfcbank', overdraftLimit: 500000, openingBalance: 3500000 },
@@ -49,7 +48,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       projectId: null,
       type: 'expense',
       date: day(-3),
-      costCodeId: await costCode('CC-07'),
       accountId: bank.id,
       paymentMode: 'bank_transfer',
       reference: 'NEFT 7781',
@@ -84,7 +82,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       number: await requestNumber(),
       projectId: project.id,
       partyId: vendor?.id ?? null,
-      costCodeId: await costCode('CC-01'),
       amount: 45000,
       purpose: 'Advance for 25 cum river sand',
       neededBy: day(2),
@@ -124,7 +121,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       number: await requestNumber(),
       projectId: project.id,
       partyId: electrician?.id ?? null,
-      costCodeId: await costCode('CC-03'),
       amount: 22000,
       purpose: 'Cables and DBs for temporary site power',
       neededBy: day(1),
@@ -162,7 +158,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       projectId: project.id,
       type: 'expense',
       date: day(-5),
-      costCodeId: await costCode('CC-07'),
       accountId: cash.id,
       paymentMode: 'cash',
       notes: 'Drinking water cans and first-aid kit',
@@ -176,7 +171,6 @@ export async function seedFinance(prisma: PrismaClient, companyId: string) {
       companyId,
       number: await requestNumber(),
       projectId: project.id,
-      costCodeId: await costCode('CC-07'),
       amount: 6500,
       purpose: 'Drinking water cans and first-aid kit',
       neededBy: day(-5),

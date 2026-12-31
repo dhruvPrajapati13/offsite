@@ -8,13 +8,12 @@ import type { Prisma } from '../generated/prisma/client.js';
 const APPROVAL_LABELS = { approved: 'Approved', pending: 'Pending approval', rejected: 'Rejected' } as const;
 
 /** Excel sheet of transactions in a flat, Tally-friendly layout (one row per entry). */
-export async function transactionsWorkbook(prisma: PrismaService, companyId: string, where: Prisma.TransactionWhereInput) {
+export async function transactionsWorkbook(prisma: PrismaService, where: Prisma.TransactionWhereInput) {
   const rows = await prisma.transaction.findMany({
     where,
     include: { party: { select: { name: true, type: true, role: { select: { name: true } } } }, chargedTo: { select: { name: true } }, items: LABEL_ITEMS, project: { select: { name: true } }, account: { select: { name: true } } },
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
   });
-  const costCodes = new Map((await prisma.costCode.findMany({ where: { companyId } })).map((c) => [c.id, `${c.code} ${c.name}`]));
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Transactions');
   ws.columns = [
@@ -25,7 +24,6 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
     { header: 'Party', key: 'party', width: 28 },
     { header: 'Party type', key: 'partyType', width: 18 },
     { header: 'Paid by', key: 'paidBy', width: 24 },
-    { header: 'Cost code', key: 'costCode', width: 22 },
     { header: 'Account', key: 'account', width: 18 },
     { header: 'Reference', key: 'reference', width: 14 },
     { header: 'Mode', key: 'mode', width: 14 },
@@ -51,7 +49,6 @@ export async function transactionsWorkbook(prisma: PrismaService, companyId: str
       partyType: t.party ? partyTypeLabel(t.party) : '',
       // Petty cash, or the payer of a party to party payment. Blank: the company.
       paidBy: t.chargedTo?.name ?? '',
-      costCode: t.costCodeId ? costCodes.get(t.costCodeId) : '',
       account: t.account?.name,
       reference: t.reference,
       mode: t.paymentMode ? PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : '',

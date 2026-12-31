@@ -103,7 +103,6 @@ export const workOrderSchema = z
     partyId: z.uuid('Pick the subcontractor'),
     startDate: optionalDate,
     endDate: optionalDate,
-    costCodeId: optionalId,
     retentionPct: percent,
     terms: optionalText(4000),
     notes: optionalText(1000),
@@ -206,7 +205,6 @@ export interface WorkBillView {
 export interface WorkOrderDetail extends WorkOrderRow {
   version: number;
   startDate: string | null;
-  costCodeId: string | null;
   retentionPct: number;
   terms: string | null;
   notes: string | null;

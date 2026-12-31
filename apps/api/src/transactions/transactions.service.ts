@@ -42,7 +42,7 @@ import { Prisma } from '../generated/prisma/client.js';
 
 export type TransactionBody = z.output<typeof transactionSchema>;
 const BLANK: Omit<TransactionBody, 'type' | 'date'> = {
-  number: null, partyId: null, otherParty: false, costCodeId: null, paymentMode: null, reference: null, notes: null, amount: null, gstRate: 0, interState: null, items: [],
+  number: null, partyId: null, otherParty: false, paymentMode: null, reference: null, notes: null, amount: null, gstRate: 0, interState: null, items: [],
   accountId: null, equipmentId: null, staffPaymentType: null, chargedToPartyId: null, chequeDate: null, dueDate: null, periodFrom: null, periodTo: null, taskId: null,
   charges: 0, discount: 0, deduction: 0, roundOff: 0, paidAmount: 0, settlements: [], attachmentIds: [],
 };
@@ -143,7 +143,6 @@ export class TransactionsService implements OnModuleInit {
       /** "Others": people not kept as parties. */
       otherParty: t.otherParty,
       account: t.account,
-      costCodeId: t.costCodeId,
       paymentMode: t.paymentMode,
       reference: t.reference,
       notes: t.notes,
@@ -491,7 +490,7 @@ export class TransactionsService implements OnModuleInit {
       if (body.paidAmount > 0) {
         // The amount paid with the bill settles it; anything above its total stays as an advance.
         const paid = transactionBody({
-          type: 'payment_out', date: body.date, partyId: body.partyId, costCodeId: body.costCodeId, accountId: body.accountId, paymentMode: body.paymentMode, chequeDate: body.chequeDate,
+          type: 'payment_out', date: body.date, partyId: body.partyId, accountId: body.accountId, paymentMode: body.paymentMode, chequeDate: body.chequeDate,
           reference: body.reference, notes: `Paid with bill${body.reference ? ` ${body.reference}` : ''}`, amount: body.paidAmount,
           settlements: [{ billId: t.id, amount: Math.min(body.paidAmount, totals.total) }],
         });
@@ -601,7 +600,7 @@ export class TransactionsService implements OnModuleInit {
     if (body.amount > due) throw badField('amount', `Only ${formatInr(due)} is left on this bill`);
     const t = await this.prisma.transaction.create({
       data: {
-        companyId: member.companyId, projectId: bill.projectId, type, writeOffKind: body.kind, date: body.date, partyId: bill.partyId, costCodeId: bill.costCodeId,
+        companyId: member.companyId, projectId: bill.projectId, type, writeOffKind: body.kind, date: body.date, partyId: bill.partyId,
         number,
         reference: bill.reference, notes: body.notes, subtotal: body.amount, total: body.amount, createdById: member.userId,
       },
@@ -669,10 +668,9 @@ export class TransactionsService implements OnModuleInit {
     await tx.transaction.update({ where: { id }, data: { approvalStatus: status } });
   }
 
-  /** Date lock and mandatory cost code. */
+  /** Date lock. */
   private async assertControls(member: MemberContext, body: TransactionBody, before?: Date) {
     await this.workflow.assertDate(member, body.date, before);
-    if (body.type === 'purchase' || body.type === 'expense') await this.workflow.assertCostCode(member, body.costCodeId);
   }
 
   private async submit(tx: Prisma.TransactionClient, member: MemberContext, id: string, projectId: string | null, body: TransactionBody, total: number) {
@@ -774,7 +772,6 @@ export class TransactionsService implements OnModuleInit {
       chequeDate: body.paymentMode === 'cheque' && !ITEMISED_TYPES.includes(body.type) ? body.chequeDate : null,
       extras: charges || discount || deduction || roundOff ? { charges, discount, deduction, roundOff } : Prisma.DbNull,
       otherParty: body.otherParty,
-      costCodeId: body.costCodeId,
       // Bills move no money: what is paid with one is a payment of its own.
       accountId: ITEMISED_TYPES.includes(body.type) ? null : body.accountId,
       staffPaymentType: body.staffPaymentType,
@@ -806,14 +803,11 @@ export class TransactionsService implements OnModuleInit {
     if (!(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null, type: 'bank' } }))) throw badField('accountId', 'Pick a bank account for a bank transfer or cheque');
   }
 
-  /** Checks the party, cost code, account, equipment, task and payer; returns the party's type. */
+  /** Checks the party, account, equipment, task and payer; returns the party's type. */
   private async assertRefs(member: MemberContext, body: TransactionBody, projectId: string | null): Promise<PartyType | null> {
     const bad = badField;
     const party = body.partyId ? await this.prisma.party.findFirst({ where: { id: body.partyId, companyId: member.companyId, deletedAt: null }, select: { type: true } }) : null;
     if (body.partyId && !party) throw bad('partyId', 'Pick a valid party');
-    if (body.costCodeId && !(await this.prisma.costCode.count({ where: { id: body.costCodeId, companyId: member.companyId, deletedAt: null } }))) {
-      throw bad('costCodeId', 'Pick a valid cost code');
-    }
     if (body.accountId && !(await this.prisma.account.count({ where: { id: body.accountId, companyId: member.companyId, deletedAt: null } }))) {
       throw bad('accountId', 'Pick a valid account');
     }

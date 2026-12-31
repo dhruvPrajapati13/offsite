@@ -37,7 +37,6 @@ export function transactionFilters(member: MemberContext, q: Query): Prisma.Tran
       // Their entries, and what they paid for the company.
       q.partyId ? touchesParty(q.partyId) : {},
       q.partyType ? { party: { type: q.partyType } } : {},
-      q.costCodeId ? { costCodeId: q.costCodeId } : {},
       q.createdById ? { createdById: q.createdById } : {},
       q.paymentMode ? { paymentMode: q.paymentMode } : {},
       q.accountId ? { accountId: q.accountId } : {},
@@ -146,7 +145,7 @@ export class TransactionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const project = await getAccessibleProject(this.prisma, member, projectId);
-    const buffer = await transactionsWorkbook(this.prisma, member.companyId, { AND: [this.scope(member, projectId), transactionFilters(member, q)] });
+    const buffer = await transactionsWorkbook(this.prisma, { AND: [this.scope(member, projectId), transactionFilters(member, q)] });
     const safe = project.name.replace(/[^\w-]+/g, '-').slice(0, 40);
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(buffer, {

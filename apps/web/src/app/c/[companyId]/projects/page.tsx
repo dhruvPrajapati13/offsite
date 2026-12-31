@@ -37,7 +37,7 @@ import styles from "./projects.module.css";
 
 export default function ProjectsPage() {
   return (
-    <RequirePermission module="project">
+    <RequirePermission module="project" projectList>
       <Projects />
     </RequirePermission>
   );

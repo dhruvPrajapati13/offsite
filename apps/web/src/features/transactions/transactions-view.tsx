@@ -27,6 +27,7 @@ import {
   moneyModule,
   type TxScope,
 } from "./api";
+import { useProjectTabs } from "@/features/projects/tabs";
 import { AddTransactionMenu } from "./add-menu";
 import type { EntryKind } from "./entry-kinds";
 import { entryDetails, entryName, EntryTile } from "./entry-look";
@@ -55,7 +56,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const projectId = "projectId" in scope ? scope.projectId : null;
   const [showUnbilled, setShowUnbilled] = useState(false);
   const [billFrom, setBillFrom] = useState<{ partyId: string; items: UnbilledItem[] } | null>(null);
-  const unbilled = useUnbilledVendors(projectId ?? "", !!projectId && canCreate);
+  const showUnbilledButton = useProjectTabs().some((t) => t.slug === "material") && !!projectId && canCreate;
+  const unbilled = useUnbilledVendors(projectId ?? "", showUnbilledButton);
   const unbilledCount = unbilled.data?.reduce((s, v) => s + v.count, 0) ?? 0;
   const list = useTransactions(scope, filters);
   const data = list.data;
@@ -92,7 +94,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
               <Download className="h-4 w-4" /> Export
             </Button>
           )}
-          {projectId && canCreate && (
+          {showUnbilledButton && (
             <Button variant="secondary" onClick={() => setShowUnbilled(true)} title="Unbilled material items" aria-label={`Unbilled material items (${unbilledCount})`}>
               <Truck className="h-4 w-4" /> Unbilled
               <span className={cn("rounded-full px-1.5 text-xs", unbilledCount ? "bg-brand-600 text-white" : "bg-surface text-muted")}>{unbilledCount}</span>

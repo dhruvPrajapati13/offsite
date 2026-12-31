@@ -276,7 +276,9 @@ test("a day's work with a thumb: sections, attendance, a payment, filters, a del
 
   await page.getByRole("button", { name: "Filters", exact: true }).tap();
   const filters = await fits("Filters", "Show results");
-  await filters.panel.getByLabel("Type").selectOption({ label: "Payment in" });
+  await filters.panel.getByLabel("Type").tap();
+  await page.getByRole("textbox", { name: "Search", exact: true }).fill("payment in");
+  await page.getByRole("listbox").getByRole("option", { name: "Payment in", exact: true }).tap();
   await filters.action.tap();
   await expect(page.getByRole("button", { name: "Filters 1" })).toBeVisible();
   await expect(page.getByRole("row", { name: /Green Homes.*2,50,000/ })).toBeVisible();

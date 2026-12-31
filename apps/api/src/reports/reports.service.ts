@@ -7,6 +7,7 @@ import {
   type ReportCatalogueItem,
   type ReportCell,
   type ReportGroup,
+  type ProjectSection,
   type ReportQuery,
   type ReportResult,
 } from '@offsite/shared';
@@ -77,9 +78,22 @@ export class ReportsService {
     }
 
     // Projects the member can open; a project filter must be one of them.
-    const visible = await this.prisma.project.findMany({
+    const projects = await this.prisma.project.findMany({
       where: { companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member) },
       select: { id: true, name: true },
+    });
+    const sections: ProjectSection[] = [];
+    if (def.group === 'progress') sections.push('task');
+    if (def.group === 'materials' && def.key !== 'equipment-usage') sections.push('material');
+    if (def.key === 'muster-roll') sections.push('attendance');
+    for (const { module } of def.needs) {
+      if (module === 'boq' || module === 'equipment' || module === 'subcontracts') sections.push(module);
+      if (module === 'purchasing') sections.push('purchase-orders');
+      if (module === 'finance') sections.push('transaction');
+    }
+    const visible = projects.filter((p) => {
+      const tabs = member.projectSections?.[p.id];
+      return !tabs || sections.every((section) => tabs.includes(section));
     });
     if (q.projectId && !visible.some((p) => p.id === q.projectId)) throw bad('projectId', 'Pick a project you can open');
     const projectIds = q.projectId ? [q.projectId] : visible.map((p) => p.id);

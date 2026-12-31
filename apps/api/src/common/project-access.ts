@@ -1,4 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { projectPermissions, type ProjectSection } from '@offsite/shared';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { projectAccessWhere, type MemberContext } from './request-context.js';
 
@@ -9,4 +10,16 @@ export async function getAccessibleProject(prisma: PrismaService, member: Member
   });
   if (!project) throw new NotFoundException('Project not found');
   return project;
+}
+
+/** Apply an admin's explicit exception within one project. The normal assignment check still applies. */
+export function sectionMember(member: MemberContext, projectId: string, section?: ProjectSection): MemberContext {
+  const sections = member.projectSections?.[projectId.toLowerCase()];
+  if (member.isAdmin || !sections) return member;
+  if (section && !sections.includes(section)) throw new ForbiddenException('This project section is unavailable');
+  return { ...member, permissions: projectPermissions(member.permissions, sections) };
+}
+
+export function excludedProjects(member: MemberContext, section: ProjectSection) {
+  return Object.entries(member.projectSections ?? {}).filter(([, tabs]) => !tabs.includes(section)).map(([id]) => id);
 }

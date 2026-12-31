@@ -134,7 +134,6 @@ export const transferOutSchema = z.object({
   reference: optionalText(60),
   eWayBillNo: optionalText(30),
   vehicleNo: optionalText(30),
-  costCodeId: optionalId,
   notes: optionalText(1000),
   attachmentIds,
 });
@@ -142,7 +141,6 @@ export const transferOutSchema = z.object({
 export const transferInSchema = z.object({
   date: requiredDate,
   lines: z.array(z.object({ materialId: z.uuid(), defectQty: nonNegative('a quantity') })).max(100).default([]),
-  costCodeId: optionalId,
   notes: optionalText(1000),
   attachmentIds,
 });
@@ -171,7 +169,6 @@ export const materialBillSchema = z
     paidAmount: optionalMoney,
     accountId: optionalId,
     paymentMode: z.union([z.enum(PAYMENT_MODES), z.literal(''), z.null()]).optional().transform((v) => v || null),
-    costCodeId: optionalId,
     interState,
     notes: optionalText(1000),
     attachmentIds,

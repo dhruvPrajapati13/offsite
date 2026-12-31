@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ArrowLeft, CalendarCheck, ClipboardList, Files, Hammer, Handshake, HardHat, ListTodo, LayoutDashboard,
@@ -12,7 +13,7 @@ import { usePermission } from "@/lib/company";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/form";
 import { Badge, ErrorState } from "@/components/ui/misc";
-import { RequirePermission } from "@/components/common/guard";
+import { AccessDenied, RequirePermission } from "@/components/common/guard";
 import { SectionSheet } from "@/components/layout/section-sheet";
 import { projectActions, useProject, useProjectMutation } from "@/features/projects/api";
 import { useProjectPrefetch } from "@/features/projects/prefetch";
@@ -50,18 +51,25 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const project = useProject(projectId);
   const tabs = useProjectTabs();
-  const canEdit = usePermission("project", "edit");
+  const canEdit = usePermission("project", "edit") && tabs.some((t) => t.slug === "settings");
   const setStatus = useProjectMutation(projectActions.setStatus);
   const pin = useProjectMutation(projectActions.pin);
 
   const prefetch = useProjectPrefetch();
 
+  const router = useRouter();
+  const base = `/c/${companyId}/p/${projectId}`;
+  const section = pathname.slice(base.length + 1).split("/")[0];
+  const allowed = tabs.some((t) => t.slug === section);
+  const first = tabs[0]?.slug;
+  useEffect(() => {
+    if (!allowed && section === "dashboard" && first) router.replace(`${base}/${first}`);
+  }, [allowed, first, router, base, section]);
+
   if (project.error || (!project.data && !project.isLoading)) return <ErrorState error={project.error} onRetry={() => project.refetch()} />;
   // Until the project arrives its header shows grey shapes. The section below starts loading at the same time.
   const p = project.data;
-  const base = `/c/${companyId}/p/${projectId}`;
-
-  const section = pathname.slice(base.length + 1).split("/")[0];
+  if (!allowed && section === "dashboard" && first) return null;
 
   return (
     <div className="-mx-4 -mt-6 phone:-mt-4 lg:-mx-8 lg:-mt-8">
@@ -154,7 +162,7 @@ function ProjectWorkspace({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
-      <div className="px-4 py-6 phone:py-4 lg:px-8 lg:py-8">{children}</div>
+      <div className="px-4 py-6 phone:py-4 lg:px-8 lg:py-8">{allowed ? children : <AccessDenied />}</div>
     </div>
   );
 }

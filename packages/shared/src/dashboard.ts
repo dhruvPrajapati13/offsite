@@ -112,7 +112,6 @@ export interface ProjectDashboard {
     payables: number;
     /** projectBalance + receivables − payables. */
     netPosition: number;
-    byCostCode: { code: string; name: string; amount: number }[];
     monthly: { months: string[]; moneyIn: number[]; moneyOut: number[] };
   } | null;
   /** Finance viewers who can also open the BOQ. */

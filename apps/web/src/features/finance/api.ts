@@ -187,7 +187,6 @@ export interface PaymentRequestRow {
   party: { id: string; name: string; type: PartyType; role?: { name: string } | null } | null;
   /** "Others": people not kept as parties. */
   otherParty: boolean;
-  costCode: { id: string; code: string; name: string } | null;
   neededBy: string | null;
   requestedById: string;
   requestedByName: string;

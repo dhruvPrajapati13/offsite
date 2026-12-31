@@ -14,17 +14,6 @@ export const DEFAULT_UNITS: [string, string][] = [
   ['Lump sum', 'LS'],
 ];
 
-export const DEFAULT_COST_CODES: [string, string][] = [
-  ['CC-01', 'Civil work'],
-  ['CC-02', 'Structural steel'],
-  ['CC-03', 'Electrical'],
-  ['CC-04', 'Plumbing'],
-  ['CC-05', 'Finishing'],
-  ['CC-06', 'Labour'],
-  ['CC-07', 'Site overheads'],
-  ['CC-08', 'Transport'],
-];
-
 /**
  * Creates a company with its system roles and starter masters, and makes `ownerUserId` its Admin.
  * Run inside a transaction.
@@ -64,9 +53,6 @@ export async function createCompanyWithOwner(
   });
   await tx.unit.createMany({
     data: DEFAULT_UNITS.map(([name, symbol]) => ({ companyId: company.id, name, symbol })),
-  });
-  await tx.costCode.createMany({
-    data: DEFAULT_COST_CODES.map(([code, name]) => ({ companyId: company.id, code, name })),
   });
   const member = await tx.companyMember.create({
     data: { companyId: company.id, userId: params.ownerUserId, roleId: adminRoleId, allProjects: true },

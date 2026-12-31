@@ -7,7 +7,8 @@ import { Lock, Plus } from "lucide-react";
 import { ACTIONS, MODULES, MODULE_HINTS, MODULE_LABELS, moduleActions, normalisePermissions, type ActionKey, type ModuleKey, type PermissionMatrix } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { ProjectAccess } from "@/features/settings/project-access";
+import { useCompany, useCompanyId, usePermission } from "@/lib/company";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export default function RolesPage() {
   const qc = useQueryClient();
   const { reloadMe } = useAuth();
   const roles = useRoles();
+  const admin = useCompany()?.role.isAdmin;
   const canEdit = usePermission("settings", "edit");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [edits, setEdits] = useState<{ roleId: string; base: PermissionMatrix; perms: PermissionMatrix } | null>(null);
@@ -71,6 +73,7 @@ export default function RolesPage() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
+      {admin && <ProjectAccess roles={roles.data ?? []} />}
       {phone ? (
         <div className="flex gap-2">
           <Select aria-label="Role" className="min-w-0 flex-1" value={selected.id} onChange={(e) => setSelectedId(e.target.value)}>

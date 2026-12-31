@@ -1,4 +1,4 @@
-import type { PermissionMatrix } from './permissions.js';
+import type { PermissionMatrix, ProjectSections } from './permissions.js';
 import type { ProjectStatus } from './schemas.js';
 
 export interface MeCompany {
@@ -6,6 +6,7 @@ export interface MeCompany {
   name: string;
   logoUrl: string | null;
   memberId: string;
+  projectSections: ProjectSections;
   role: { id: string; key: string | null; name: string; isAdmin: boolean; permissions: PermissionMatrix };
   allProjects: boolean;
 }

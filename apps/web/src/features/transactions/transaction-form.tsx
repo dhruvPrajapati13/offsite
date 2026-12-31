@@ -42,7 +42,7 @@ import { Drawer } from "@/components/ui/overlay";
 import { SearchSelect, type SearchOption } from "@/components/ui/search-select";
 import { AutoNumberField } from "@/components/common/auto-number-field";
 import { MoreDetails } from "@/components/common/more-details";
-import { useCompanyProfile, useMasters } from "@/features/settings/api";
+import { useCompanyProfile } from "@/features/settings/api";
 import { OTHER_PARTY, pickable, useInvalidateParties, useParties, useTeamWithoutParty } from "@/features/parties/api";
 import { PartyFormDrawer } from "@/features/parties/party-form";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
@@ -69,7 +69,6 @@ const PREFERRED_PARTIES: Record<TransactionType, PartyType[]> = {
   // Has a form of its own.
   party_payment: [],
 };
-const COST_CODE_TYPES: TransactionType[] = ["expense", "purchase", "payment_out", "debit_note"];
 const MODE_TYPES: TransactionType[] = ["payment_in", "payment_out", "expense"];
 /** Option value of a team member who has no party yet. */
 const TEAM = "member:";
@@ -108,7 +107,6 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
       date: todayIso(),
       partyId: prefill?.partyId ?? "",
       otherParty: false,
-      costCodeId: "",
       paymentMode: "",
       staffPaymentType: "petty_cash",
       equipmentId: "",
@@ -140,7 +138,6 @@ function defaults(type: TransactionType, t?: TransactionDetail, projectId?: stri
     date: t.date,
     partyId: t.party?.id ?? "",
     otherParty: t.otherParty,
-    costCodeId: t.costCodeId ?? "",
     paymentMode: (t.paymentMode ?? "") as CompanyTransactionInput["paymentMode"],
     staffPaymentType: t.staffPaymentType ?? "petty_cash",
     chargedToPartyId: t.chargedTo?.id ?? "",
@@ -208,7 +205,6 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
   const companyScope = !("projectId" in scope);
   const invalidate = useInvalidateMoney();
   const parties = useParties();
-  const costCodes = useMasters("cost-codes");
   const accounts = useAccountOptions();
   const projects = useProjectOptions(companyScope && !editing);
   const scopeProject = useProject("projectId" in scope ? scope.projectId : "");
@@ -419,20 +415,6 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
       )}
     </Field>
   );
-  const costCodeField = COST_CODE_TYPES.includes(type) && (
-    <Field label={numbered ? "Add cost code" : "Cost code"} error={errors.costCodeId?.message}>
-      {(p) => (
-        <Select {...p} {...r("costCodeId")}>
-          <option value="">{numbered ? "Select cost code" : "None"}</option>
-          {costCodes.data?.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.code} · {c.name}
-            </option>
-          ))}
-        </Select>
-      )}
-    </Field>
-  );
   const paidByField = canSpendPetty && holders.length > 0 && (
     <fieldset className="col-span-2">
       <legend className="mb-1.5 text-[13px] font-medium">Paid by</legend>
@@ -601,7 +583,6 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
                 </fieldset>
                 {accountField && <div className={chequeField ? undefined : "col-span-2"}>{accountField}</div>}
                 {chequeField}
-                <div className="col-span-2">{costCodeField}</div>
                 <div className="col-span-2">{referenceField}</div>
               </section>
               <MoreDetails open={moreOpen} onToggle={() => setMoreToggled(!moreOpen)} summary={moreSummary}>
@@ -652,7 +633,6 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
                     {(p) => <Input {...p} type="date" {...r("dueDate")} />}
                   </Field>
                 )}
-                {costCodeField}
                 {canTagEquipment && (
                   <Field label="Equipment" required={equipment} error={errors.equipmentId?.message} hint={equipment ? undefined : "When this is spent on a machine"}>
                     {(p) => <EquipmentSelect {...p} value={equipmentId ?? ""} onChange={(v) => { form.setValue("equipmentId", v, { shouldDirty: true }); form.clearErrors("equipmentId"); }} current={transaction?.equipment} />}

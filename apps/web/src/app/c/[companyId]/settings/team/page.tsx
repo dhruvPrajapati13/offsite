@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Copy, Search, UserPlus } from "lucide-react";
-import type { Paginated, PendingInvitation, ProjectListItem } from "@offsite/shared";
+import type { PendingInvitation } from "@offsite/shared";
 import { api, ApiError } from "@/lib/api";
 import { useAuthOptions } from "@/lib/auth";
 import { useCompanyId, usePermission } from "@/lib/company";
@@ -13,22 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { Avatar, Badge, Card, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
-import { useCompanyProfile, useInvitations, useMembers, useRoles, type MemberRow } from "@/features/settings/api";
-
-function useAllProjects() {
-  const companyId = useCompanyId();
-  return useQuery({
-    queryKey: ["projects", companyId, "all-for-access"],
-    queryFn: async () => {
-      // Active and archived, so access can be set on any project.
-      const [active, archived] = await Promise.all([
-        api<Paginated<ProjectListItem>>(`/companies/${companyId}/projects?pageSize=200`),
-        api<Paginated<ProjectListItem>>(`/companies/${companyId}/projects?pageSize=200&status=archived`),
-      ]);
-      return [...active.items, ...archived.items].sort((a, b) => a.name.localeCompare(b.name));
-    },
-  });
-}
+import { useAllProjects, useCompanyProfile, useInvitations, useMembers, useRoles, type MemberRow } from "@/features/settings/api";
 
 const accessLabel = (a: { allProjects: boolean; projectIds: string[] }) =>
   a.allProjects ? "All projects" : a.projectIds.length === 1 ? "1 project" : `${a.projectIds.length} projects`;

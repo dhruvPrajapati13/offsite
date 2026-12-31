@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/overlay";
 import { ErrorState, Spinner } from "@/components/ui/misc";
-import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { ReceiptDocuments } from "@/features/materials/receipt-docs";
 import { HistoryPanel } from "@/features/audit/history";
@@ -48,7 +47,6 @@ export function TransactionDetailDrawer({
 }) {
   const companyId = useCompanyId();
   const query = useTransaction(scope, transactionId);
-  const costCodes = useMasters("cost-codes");
   const canEdit = usePermission(moneyModule(scope), "edit");
   const phone = useIsPhone();
   const canDeleteTx = useCanDeleteTransaction(scope);
@@ -73,7 +71,6 @@ export function TransactionDetailDrawer({
 
   // A plain payment is one amount, already at the top.
   const hasBreakup = !!t && (t.items.length > 0 || !!t.billPayment || t.subtotal !== t.total);
-  const costCode = t?.costCodeId ? costCodes.data?.find((c) => c.id === t.costCodeId) : null;
 
   return (
     <>
@@ -156,7 +153,6 @@ export function TransactionDetailDrawer({
               {t.paymentMode && <Item label="Payment mode">{modeLabel(t.paymentMode)}</Item>}
               {t.chequeDate && <Item label="Cheque date">{formatDate(t.chequeDate)}</Item>}
               {t.staffPaymentType && <Item label="Payment type">{STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]}</Item>}
-              {costCode && <Item label="Cost code">{costCode.code} · {costCode.name}</Item>}
               <Item label="Added by">
                 {t.createdByName ?? "—"} <span className="text-muted">· {formatDate(t.createdAt)}</span>
               </Item>

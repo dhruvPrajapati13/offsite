@@ -489,45 +489,45 @@ const paymentRequests: ReportDef = {
 
 // ---------------- Purchase & expense ----------------
 
-const expenseByCostCode: ReportDef = {
-  key: 'expense-by-cost-code',
+const expenseByProject: ReportDef = {
+  key: 'expense-by-project',
   group: 'purchase',
-  title: 'Expense by cost code',
-  description: 'Purchase bills, site expenses and salaries per cost code, with each code’s share.',
+  title: 'Expense by project',
+  description: 'Purchase bills, site expenses and salaries per project, with each project’s share.',
   filters: ['dateRange', 'project'],
   defaultRange: 'fy',
   needs: FINANCE,
   async run(ctx) {
-    const [codes, sums] = await Promise.all([
-      ctx.prisma.costCode.findMany({ where: { companyId: ctx.member.companyId }, select: { id: true, code: true, name: true } }),
+    const [projects, sums] = await Promise.all([
+      projectsInScope(ctx),
       ctx.prisma.transaction.groupBy({
-        by: ['costCodeId', 'type', 'otherParty'],
+        by: ['projectId', 'type', 'otherParty'],
         where: { ...ctx.txScope, date: ctx.dateWhere, type: { in: [...COST_TYPES, 'payment_out'] } },
         _sum: { subtotal: true },
       }),
     ]);
-    const byCode = new Map<string, { purchases: number; expenses: number; salaries: number }>();
+    const byProject = new Map<string, { purchases: number; expenses: number; salaries: number }>();
     for (const s of sums) {
       const kind = costKind(s);
       // Payments to a party settle bills already counted.
       if (kind === 'payment_out') continue;
-      const k = s.costCodeId ?? 'none';
-      const v = byCode.get(k) ?? { purchases: 0, expenses: 0, salaries: 0 };
+      const k = s.projectId ?? 'none';
+      const v = byProject.get(k) ?? { purchases: 0, expenses: 0, salaries: 0 };
       const amt = money(s._sum.subtotal);
       if (kind === 'purchase') v.purchases += amt;
       else if (kind === 'expense') v.expenses += amt;
       else if (kind === 'salary') v.salaries += amt;
       // Returns, debit notes and write-offs.
       else v.purchases -= amt;
-      byCode.set(k, v);
+      byProject.set(k, v);
     }
-    const grand = [...byCode.values()].reduce((s, v) => s + v.purchases + v.expenses + v.salaries, 0);
-    const codeLabel = new Map(codes.map((c) => [c.id, `${c.code} ${c.name}`]));
-    const rows = [...byCode.entries()]
+    const grand = [...byProject.values()].reduce((s, v) => s + v.purchases + v.expenses + v.salaries, 0);
+    const projectName = new Map(projects.map((p) => [p.id, p.name]));
+    const rows = [...byProject.entries()]
       .map(([k, v]) => {
         const total = round2(v.purchases + v.expenses + v.salaries);
         return {
-          costCode: k === 'none' ? 'No cost code' : codeLabel.get(k) ?? 'Removed code',
+          project: k === 'none' ? 'Office' : projectName.get(k) ?? 'Removed project',
           purchases: round2(v.purchases),
           expenses: round2(v.expenses),
           salaries: round2(v.salaries),
@@ -538,7 +538,7 @@ const expenseByCostCode: ReportDef = {
       .sort((a, b) => b.total - a.total);
     return {
       columns: [
-        { key: 'costCode', label: 'Cost code', type: 'text' },
+        { key: 'project', label: 'Project', type: 'text' },
         { key: 'purchases', label: 'Purchase bills', type: 'money', total: true },
         { key: 'expenses', label: 'Expenses', type: 'money', total: true },
         { key: 'salaries', label: 'Salaries', type: 'money', total: true },
@@ -546,7 +546,7 @@ const expenseByCostCode: ReportDef = {
         { key: 'share', label: 'Share', type: 'percent' },
       ],
       rows,
-      notes: ['Amounts are before GST (input GST is recoverable). Salaries carry no cost code, so they show under “No cost code”. Payments to Others count as expenses.'],
+      notes: ['Amounts are before GST (input GST is recoverable). Payments to Others count as expenses.'],
     };
   },
 };
@@ -779,7 +779,7 @@ export const MONEY_REPORTS: ReportDef[] = [
   accountStatement,
   projectPayments,
   paymentRequests,
-  expenseByCostCode,
+  expenseByProject,
   budgetVsActual,
   purchaseRegister,
   partyStatement,

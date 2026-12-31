@@ -75,6 +75,7 @@ export class MembersController {
       role: m.role,
       department: m.department,
       allProjects: m.allProjects || m.role.isAdmin,
+      projectSections: m.projectSections,
       projectIds: m.projectMembers.map((p) => p.projectId),
       isYou: m.id === member.id,
       joinedAt: m.createdAt,
@@ -153,6 +154,14 @@ export class MembersController {
     }
     if (body.projectIds) await this.assertProjects(member.companyId, body.projectIds);
     const current = target.projectMembers.map((p) => p.projectId);
+    if (body.projectSections) {
+      if (!member.isAdmin || target.role.isAdmin) throw new ForbiddenException('Only an Admin can set sections for a non-Admin');
+      const ids = Object.keys(body.projectSections);
+      await this.assertProjects(member.companyId, ids);
+      if (!(body.allProjects ?? target.allProjects) && ids.some((id) => !(body.projectIds ?? current).includes(id))) {
+        throw new BadRequestException('Assign the project before selecting its sections');
+      }
+    }
     const added = (body.projectIds ?? []).filter((id) => !current.includes(id));
     const removed = body.projectIds ? current.filter((id) => !body.projectIds!.includes(id)) : [];
     const hadAll = target.allProjects || target.role.isAdmin;
@@ -170,7 +179,7 @@ export class MembersController {
       if (identity.email) await tx.passwordReset.deleteMany({ where: { userId: target.userId } });
       await tx.companyMember.update({
         where: { id: memberId },
-        data: { roleId: body.roleId, allProjects: body.allProjects },
+        data: { roleId: body.roleId, allProjects: body.allProjects, projectSections: body.projectSections },
       });
       if (body.projectIds) await this.invitations.setProjects(tx, memberId, body.projectIds);
       if (body.phone !== undefined) {

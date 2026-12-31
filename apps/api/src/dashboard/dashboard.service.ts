@@ -14,6 +14,7 @@ import {
   type CompanyDashboard,
   type DashboardProjectRow,
   type ProjectDashboard,
+  type ProjectSection,
   type TransactionKind,
 } from '@offsite/shared';
 import { treeTask } from '../tasks/tasks.service.js';
@@ -448,19 +449,17 @@ export class DashboardService {
     const [financial, commercial, operational] = await Promise.all([
       canFinance ? this.projectFinancial(member, project, today) : null,
       canFinance && hasPermission(member, 'boq', 'view') ? this.commercial.project(member, project.id) : null,
-      this.projectOperational(project, today, canTeam),
+      this.projectOperational(project, today, canTeam, member.projectSections?.[project.id]),
     ]);
     return { financial, commercial, operational };
   }
 
   private async projectFinancial(member: MemberContext, project: { id: string; startDate: Date | null; estimatedBudget: Prisma.Decimal | null }, today: string) {
     const where = { projectId: project.id, ...POSTED };
-    const [byType, byCode, parties, first, codes] = await Promise.all([
+    const [byType, parties, first] = await Promise.all([
       this.prisma.transaction.groupBy({ by: ['type', 'otherParty', 'chargedToPartyId'], where, _sum: { total: true } }),
-      this.prisma.transaction.groupBy({ by: ['costCodeId', 'type', 'otherParty'], where: { ...where, type: { in: [...EXPENSE_TYPES, ...EXPENSE_CREDITS, 'payment_out'] } }, _sum: { total: true } }),
       this.finance.scopedBalances({ companyId: member.companyId, projectId: project.id }),
       this.prisma.transaction.findFirst({ where, orderBy: { date: 'asc' }, select: { date: true } }),
-      this.prisma.costCode.findMany({ where: { companyId: member.companyId } }),
     ]);
     const get = (types: readonly string[], from = byType) => round2(from.filter((r) => types.includes(r.type)).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
     const moneyIn = get(MONEY_IN_TYPES);
@@ -468,24 +467,6 @@ export class DashboardService {
     const cost = (types: readonly string[]) => round2(byType.filter((r) => types.includes(costKind(r))).reduce((s, r) => s + Number(r._sum.total ?? 0), 0));
     const expense = round2(cost(EXPENSE_TYPES) - cost(EXPENSE_CREDITS));
     const budget = project.estimatedBudget === null ? null : Number(project.estimatedBudget);
-
-    // Cost codes; salaries carry none, so they get their own line, and uncoded bills/expenses another.
-    const code = new Map(codes.map((c) => [c.id, c]));
-    const lines = new Map<string, { code: string; name: string; amount: number }>();
-    for (const r of byCode) {
-      // Payments to a party settle bills already counted.
-      if (costKind(r) === 'payment_out') continue;
-      const key = r.type === 'salary' ? 'salary' : r.costCodeId ?? 'none';
-      const c = r.costCodeId ? code.get(r.costCodeId) : null;
-      const line = lines.get(key) ?? {
-        code: r.type === 'salary' ? '—' : c?.code ?? '—',
-        name: r.type === 'salary' ? 'Salaries' : c?.name ?? 'No cost code',
-        amount: 0,
-      };
-      const sign = (EXPENSE_CREDITS as readonly string[]).includes(r.type) ? -1 : 1;
-      line.amount = round2(line.amount + sign * Number(r._sum.total ?? 0));
-      lines.set(key, line);
-    }
 
     // Month by month in vs out, from the first entry (or project start) to this month, at most the last 12 months.
     const startMonth = [first?.date, project.startDate].filter(Boolean).map((d) => monthOf(d!)).sort()[0] ?? today.slice(0, 7);
@@ -516,14 +497,14 @@ export class DashboardService {
       receivables: parties.receivables,
       payables: parties.payables,
       netPosition: round2(projectBalance + parties.receivables - parties.payables),
-      byCostCode: [...lines.values()].sort((a, b) => b.amount - a.amount),
       monthly: { months, moneyIn: mIn.map(round2), moneyOut: mOut.map(round2) },
     };
   }
 
-  private async projectOperational(project: { id: string; startDate: Date | null }, today: string, canTeam: boolean) {
+  private async projectOperational(project: { id: string; startDate: Date | null }, today: string, canTeam: boolean, sections?: ProjectSection[]) {
+    const allowed = (key: ProjectSection) => !sections || sections.includes(key);
     const todayDate = dayDate(today);
-    const tasks = await this.prisma.task.findMany({ where: { projectId: project.id, deletedAt: null } });
+    const tasks = allowed('task') ? await this.prisma.task.findMany({ where: { projectId: project.id, deletedAt: null } }) : [];
     const rolled = rollUpTasks(tasks.map(treeTask), today);
     // Cancelled tasks count for nothing in the progress.
     const leaves = tasks.filter((t) => !rolled.get(t.id)!.isGroup && t.status !== 'cancelled');
@@ -537,11 +518,11 @@ export class DashboardService {
 
     const [progress, labourRows, workers, staff, photos] = await Promise.all([
       this.progressSeries(project, leaves, today),
-      this.prisma.attendance.findMany({
+      !allowed('attendance') ? [] : this.prisma.attendance.findMany({
         where: { projectId: project.id, date: { gte: dayDate(addDaysIso(today, -29)), lte: todayDate }, status: { in: ['present', 'half_day'] } },
         select: { date: true, status: true },
       }),
-      this.prisma.projectWorker.count({ where: { projectId: project.id, worker: { deletedAt: null } } }),
+      !allowed('attendance') ? 0 : this.prisma.projectWorker.count({ where: { projectId: project.id, worker: { deletedAt: null } } }),
       canTeam
         ? this.prisma.staffAttendance.findMany({
             where: { projectId: project.id, date: todayDate },
@@ -554,7 +535,10 @@ export class DashboardService {
           projectId: project.id,
           deletedAt: null,
           mimeType: { startsWith: 'image/' },
-          OR: [{ purpose: 'project_file' }, { purpose: 'attachment', ownerType: 'task_progress' }],
+          OR: [
+            ...(allowed('files') ? [{ purpose: 'project_file' as const }] : []),
+            ...(allowed('task') ? [{ purpose: 'attachment' as const, ownerType: 'task_progress' }] : []),
+          ],
         },
         orderBy: { createdAt: 'desc' },
         take: 8,

@@ -16,7 +16,6 @@ import { PartySelect } from "@/features/materials/party-select";
 import { useApiErrors } from "@/features/materials/form-bits";
 import { useParties } from "@/features/parties/api";
 import { useProject } from "@/features/projects/api";
-import { useMasters } from "@/features/settings/api";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { txBase, useInvalidateMoney, useNextPaymentNumber, useOpenBills, type TransactionDetail, type TxScope } from "./api";
 import { allocate, SettleBills } from "./settle-bills";
@@ -44,11 +43,10 @@ function PartyPaymentForm({ scope, transaction: t, receiver, onClose, projectId 
   const err = useApiErrors();
   const project = useProject(projectId ?? "");
   const parties = useParties();
-  const costCodes = useMasters("cost-codes");
   const nextNumber = useNextPaymentNumber("party_payment", !t);
   const [v, setV] = useState({
     number: t?.number ?? "", date: t?.date ?? today(), chargedToPartyId: t?.chargedTo?.id ?? "", partyId: t?.party?.id ?? receiver?.id ?? "", amount: t ? String(t.total) : "",
-    paymentMode: t?.paymentMode ?? "", chequeDate: t?.chequeDate ?? "", costCodeId: t?.costCodeId ?? "", reference: t?.reference ?? "", notes: t?.notes ?? "",
+    paymentMode: t?.paymentMode ?? "", chequeDate: t?.chequeDate ?? "", reference: t?.reference ?? "", notes: t?.notes ?? "",
   });
   const [bills, setBills] = useState<string[]>(t?.settles.filter((x) => x.billType === "purchase").map((x) => x.billId) ?? []);
   const [invoices, setInvoices] = useState<string[]>(t?.settles.filter((x) => x.billType === "sales_invoice").map((x) => x.billId) ?? []);
@@ -140,14 +138,6 @@ function PartyPaymentForm({ scope, transaction: t, receiver, onClose, projectId 
           </Field>
           <Field label="Reference no." error={err.get("reference")} hint="Cheque, UTR or receipt no.">{(p) => <Input {...p} value={v.reference} onChange={(e) => set("reference", e.target.value)} />}</Field>
           {v.paymentMode === "cheque" && <Field label="Cheque date" error={err.get("chequeDate")}>{(p) => <Input {...p} type="date" value={v.chequeDate} onChange={(e) => set("chequeDate", e.target.value)} />}</Field>}
-          <Field label="Cost code" error={err.get("costCodeId")}>
-            {(p) => (
-              <Select {...p} value={v.costCodeId} onChange={(e) => set("costCodeId", e.target.value)}>
-                <option value="">None</option>
-                {costCodes.data?.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-              </Select>
-            )}
-          </Field>
         </section>
         <Field label="Notes" error={err.get("notes")}>{(p) => <Textarea {...p} rows={2} value={v.notes} onChange={(e) => set("notes", e.target.value)} />}</Field>
         <AttachmentPicker companyId={companyId} projectId={projectId} value={files} onChange={setFiles} label="Attach receipt" />

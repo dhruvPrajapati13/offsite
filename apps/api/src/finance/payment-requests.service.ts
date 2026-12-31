@@ -10,7 +10,7 @@ import { paymentRequestLink } from '../common/links.js';
 import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { memberNames } from '../common/names.js';
 import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { getAccessibleProject, sectionMember } from '../common/project-access.js';
 import { lockTransactions } from '../common/locks.js';
 import { claimDocNumber } from '../common/numbering.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -72,14 +72,12 @@ export class PaymentRequestsService implements OnModuleInit {
   }
 
   private async toDtos(rows: Row[]) {
-    const [names, approvals, codes] = await Promise.all([
+    const [names, approvals] = await Promise.all([
       memberNames(this.prisma, rows.map((r) => r.requestedById)),
       this.approvals.latestFor('payment_request', rows.filter((r) => r.status === 'pending').map((r) => r.id)),
-      this.prisma.costCode.findMany({ where: { id: { in: rows.map((r) => r.costCodeId).filter(Boolean) as string[] } }, select: { id: true, code: true, name: true } }),
     ]);
     const bills = await this.prisma.transaction.findMany({ where: { id: { in: rows.flatMap((r) => r.billId ?? []) } }, select: { id: true, reference: true, date: true } });
     const bill = new Map(bills.map((b) => [b.id, b]));
-    const code = new Map(codes.map((c) => [c.id, c]));
     return rows.map((r) => ({
       id: r.id,
       number: r.number,
@@ -98,7 +96,6 @@ export class PaymentRequestsService implements OnModuleInit {
       project: r.project,
       party: r.party,
       otherParty: r.otherParty,
-      costCode: r.costCodeId ? code.get(r.costCodeId) ?? null : null,
       neededBy: isoDate(r.neededBy),
       requestedById: r.requestedById,
       requestedByName: names.get(r.requestedById) ?? 'Unknown',
@@ -153,6 +150,7 @@ export class PaymentRequestsService implements OnModuleInit {
   }
 
   async create(member: MemberContext, body: RequestBody) {
+    if (body.projectId && !hasPermission(member, 'companyFinance', 'create')) member = sectionMember(member, body.projectId, 'transaction');
     // A request for the office needs company finance; for a project, that project.
     if (!(body.projectId ? hasPermission(member, 'project', 'view') : hasPermission(member, 'companyFinance', 'create'))) {
       throw new ForbiddenException('Payment requests must be raised from an accessible project');
@@ -197,7 +195,6 @@ export class PaymentRequestsService implements OnModuleInit {
       date: body.date,
       partyId: req.partyId,
       otherParty: req.otherParty,
-      costCodeId: req.costCodeId,
       accountId: body.accountId,
       paymentMode: body.paymentMode,
       reference: body.reference,
@@ -231,6 +228,7 @@ export class PaymentRequestsService implements OnModuleInit {
   /** The requester may withdraw a request that isn't paid; company finance "delete" may remove any unpaid one. */
   async remove(member: MemberContext, requestId: string, projectId?: string) {
     const req = await this.find(member, requestId, projectId);
+    if (req.projectId && !hasPermission(member, 'companyFinance', 'delete')) sectionMember(member, req.projectId, 'transaction');
     if (req.status === 'paid') throw new BadRequestException('A paid request can’t be deleted; delete its payment in Transactions instead');
     if (req.requestedById !== member.id && !hasPermission(member, 'companyFinance', 'delete')) {
       throw new ForbiddenException('Only the person who raised this request can withdraw it');
@@ -274,7 +272,7 @@ export class PaymentRequestsService implements OnModuleInit {
   }
 
   private async assertRefs(member: MemberContext, body: RequestBody) {
-    const { partyId, costCodeId, accountId } = body;
+    const { partyId, accountId } = body;
     if (partyId) {
       const party = await this.prisma.party.findFirst({ where: { id: partyId, companyId: member.companyId, deletedAt: null }, select: { type: true } });
       if (!party) throw bad('partyId', 'Pick a valid party');
@@ -285,9 +283,6 @@ export class PaymentRequestsService implements OnModuleInit {
       const account = await this.prisma.account.findFirst({ where: { id: accountId, companyId: member.companyId, deletedAt: null }, select: { type: true } });
       if (!account) throw bad('accountId', 'Pick a valid account');
       if (BANK_MODES.includes(body.paymentMode ?? '') && account.type !== 'bank') throw bad('accountId', 'Pick a bank account for a bank transfer or cheque');
-    }
-    if (costCodeId && !(await this.prisma.costCode.count({ where: { id: costCodeId, companyId: member.companyId, deletedAt: null } }))) {
-      throw bad('costCodeId', 'Pick a valid cost code');
     }
   }
 }

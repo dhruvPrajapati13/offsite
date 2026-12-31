@@ -201,7 +201,7 @@ describe('Client billing (e2e)', () => {
     expect((await report('project-profitability')).rows[0]).toMatchObject({ margin: 26750, boqValue: 95000 });
     expect((await report('client-bills')).totals).toMatchObject({ received: 30000, total: inv.totals.total });
     expect((await report('boq-status')).totals).toMatchObject({ value: 95000, done: 76000, billed: 47500 });
-    expect((await report('budget-by-cost-code')).totals.actual).toBe(21500);
+    expect((await report('project-budget')).totals.actual).toBe(21500);
   });
 
   it('lets the accountant bill, but not someone without finance rights', async () => {

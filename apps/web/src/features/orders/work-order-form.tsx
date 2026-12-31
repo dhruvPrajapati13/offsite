@@ -15,7 +15,6 @@ import { useBoq, useBoqs } from "@/features/boq/api";
 import { fmtQty, GstSelect, str, today } from "@/features/boq/bits";
 import { Labelled, LineCard, toNum, useApiErrors } from "@/features/materials/form-bits";
 import { PartySelect } from "@/features/materials/party-select";
-import { useMasters } from "@/features/settings/api";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
 import { ordersBase, useInvalidateOrders, type WorkOrder } from "./api";
 
@@ -36,7 +35,6 @@ export function WorkOrderFormDrawer({ projectId, order, onClose, onSaved }: { pr
   const companyId = useCompanyId();
   const invalidate = useInvalidateOrders();
   const err = useApiErrors();
-  const costCodes = useMasters("cost-codes");
   const canPickBoq = usePermission("boq");
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -44,7 +42,7 @@ export function WorkOrderFormDrawer({ projectId, order, onClose, onSaved }: { pr
   const [items, setItems] = useState<Item[]>(() => order?.items.map((i) => ({ id: i.id, boqItemId: i.boqItemId, description: i.description, unit: i.unit, quantity: str(i.quantity), rate: str(i.rate), gstRate: str(i.gstRate), hsn: i.hsn ?? "" })) ?? [newItem()]);
   const [v, setV] = useState({
     number: order?.number ?? "", title: order?.title ?? "", date: order?.date ?? today(), partyId: order?.party.id ?? "", startDate: order?.startDate ?? "", endDate: order?.endDate ?? "",
-    costCodeId: order?.costCodeId ?? "", retentionPct: str(order?.retentionPct || ""), terms: order?.terms ?? "", notes: order?.notes ?? "",
+    retentionPct: str(order?.retentionPct || ""), terms: order?.terms ?? "", notes: order?.notes ?? "",
   });
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((x) => ({ ...x, [k]: e.target.value }));
   const change = (i: number, patch: Partial<Item>) => { err.clear(); setItems((xs) => xs.map((x, k) => (k === i ? { ...x, ...patch } : x))); };
@@ -92,14 +90,6 @@ export function WorkOrderFormDrawer({ projectId, order, onClose, onSaved }: { pr
           <Field label="Order date" required error={err.get("date")}>{(p) => <Input {...p} type="date" value={v.date} onChange={set("date")} />}</Field>
           <Field label="Start" error={err.get("startDate")}>{(p) => <Input {...p} type="date" value={v.startDate} onChange={set("startDate")} />}</Field>
           <Field label="Finish by" error={err.get("endDate")}>{(p) => <Input {...p} type="date" min={v.startDate || undefined} value={v.endDate} onChange={set("endDate")} />}</Field>
-          <Field label="Cost code" error={err.get("costCodeId")}>
-            {(p) => (
-              <Select {...p} value={v.costCodeId} onChange={set("costCodeId")}>
-                <option value="">None</option>
-                {costCodes.data?.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-              </Select>
-            )}
-          </Field>
           <Field label="Retention %" hint="Held back from each bill" error={err.get("retentionPct")}>{(p) => <Input {...p} inputMode="decimal" value={v.retentionPct} onChange={set("retentionPct")} placeholder="0" />}</Field>
         </section>
 

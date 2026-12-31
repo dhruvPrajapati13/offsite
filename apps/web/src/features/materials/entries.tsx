@@ -139,7 +139,6 @@ export function EntryDetailDrawer({ projectId, entryId, onClose }: { projectId: 
             {e.vehicleNo && <Item label="Vehicle no." value={e.vehicleNo} />}
             {e.eWayBillNo && <Item label="E-way bill no." value={e.eWayBillNo} />}
             {e.reference && <Item label="Reference" value={e.reference} />}
-            {e.costCode && <Item label="Cost code" value={`${e.costCode.code} ${e.costCode.name}`} />}
             {e.type === "transfer_out" && <Item label="Status" value={e.receivedOn ? `Received on ${formatDate(e.receivedOn)}` : "In transit"} />}
             <Item label="Entered by" value={e.createdByName ?? "—"} />
           </dl>

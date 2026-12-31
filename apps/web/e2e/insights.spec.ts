@@ -16,7 +16,7 @@ test("dashboard, project overview tabs, and a report with Excel download", async
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: "Riverfront Plaza", exact: true })).toBeVisible();
 
-  // One site expense of ₹25,000 on cost code CC-07.
+  // One site expense of ₹25,000.
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
   await expect(async () => {
     await page.getByRole("button", { name: "Transaction", exact: true }).click();
@@ -24,7 +24,7 @@ test("dashboard, project overview tabs, and a report with Excel download", async
   }).toPass();
   await page.getByRole("menuitem", { name: /I paid/ }).click();
   await page.getByLabel(/^Amount before GST/).fill("25000");
-  await page.getByLabel("Cost code").selectOption({ label: "CC-07 · Site overheads" });
+  await expect(page.getByLabel("Cost code")).toHaveCount(0);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("₹25,000.00").first()).toBeVisible();
 
@@ -41,10 +41,10 @@ test("dashboard, project overview tabs, and a report with Excel download", async
   await page.getByRole("tab", { name: "Table" }).first().click();
   await expect(page.getByRole("table").first()).toBeVisible();
 
-  // Reports: expense by cost code, on screen and as Excel.
+  // Reports: expense by project, on screen and as Excel.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Reports/ }).click();
-  await page.getByRole("link", { name: /Expense by cost code/ }).first().click();
-  await expect(page.getByRole("cell", { name: /Site overheads/ })).toBeVisible();
+  await page.getByRole("link", { name: /Expense by project/ }).first().click();
+  await expect(page.getByRole("cell", { name: /Riverfront Plaza/ })).toBeVisible();
   await expect(page.getByRole("cell", { name: "₹25,000.00" }).first()).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download Excel" }).click();

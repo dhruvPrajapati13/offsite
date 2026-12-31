@@ -9,7 +9,7 @@ import { isoDate, num } from '../common/assert.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { lockLabour } from '../common/locks.js';
 import { todayDate } from '../common/today.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { getAccessibleProject, sectionMember } from '../common/project-access.js';
 
 const uuid = { schema: z.uuid() };
 const dateQuery = z.object({ date: z.iso.date('Pick a date') });
@@ -49,7 +49,10 @@ export class AttendanceController {
   async createWorker(@CurrentMember() member: MemberContext, @Body({ schema: workerSchema }) body: z.output<typeof workerSchema>) {
     const { projectId, ...data } = body;
     await this.assertContractor(member, data.partyId);
-    if (projectId) await getAccessibleProject(this.prisma, member, projectId);
+    if (projectId) {
+      sectionMember(member, projectId, 'attendance');
+      await getAccessibleProject(this.prisma, member, projectId);
+    }
     const worker = await this.prisma.worker.create({
       data: { ...data, companyId: member.companyId, ...(projectId ? { projects: { create: { projectId } } } : {}) },
       include: { contractor: { select: { id: true, name: true } } },
