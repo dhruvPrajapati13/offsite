@@ -12,7 +12,7 @@ import { useIsPhone } from "@/lib/use-is-phone";
 import { useOpenParam } from "@/lib/use-open-param";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { Avatar, Badge, Card, EmptyState, ErrorState, ProgressBar, RowMenu, Spinner, segItem, segTrack } from "@/components/ui/misc";
@@ -169,26 +169,29 @@ function ProjectTasks() {
             search={<Input aria-label="Search tasks" placeholder="Search tasks" className="w-64" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />}
             count={[filter.status, filter.person].filter(Boolean).length}
             onClear={() => setFilter((f) => ({ ...NO_FILTER, search: f.search }))}
-            phoneClear
           >
-            <Select aria-label="Status" className="w-44" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value }))}>
-              <option value="">Any status</option>
-              <option value="late">Late</option>
-              {TASK_STATUSES.map((x) => (
-                <option key={x} value={x}>
-                  {TASK_STATUS_LABELS[x]}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Assigned to" className="w-44" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
-              <option value="">Anyone</option>
-              <option value="none">Unassigned</option>
-              {people.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
+            <FilterField label="Status">
+              <Select value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value }))}>
+                <option value="">Any status</option>
+                <option value="late">Late</option>
+                {TASK_STATUSES.map((x) => (
+                  <option key={x} value={x}>
+                    {TASK_STATUS_LABELS[x]}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+            <FilterField label="Assigned to">
+              <Select value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
+                <option value="">Anyone</option>
+                <option value="none">Unassigned</option>
+                {people.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
           </FilterBar>
         </div>
       )}

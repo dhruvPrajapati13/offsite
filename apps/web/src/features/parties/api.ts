@@ -12,7 +12,7 @@ export const OTHER_PARTY = "__others";
 export interface Party {
   id: string;
   type: PartyType;
-  /** Party ID shown to people: a number per company, editable. */
+  /** Party ID: a number per company, given by the API. */
   code?: string | null;
   /** Inactive parties keep their ledger but aren't offered for new entries. */
   active?: boolean;
@@ -91,12 +91,6 @@ export function usePartyDetail(partyId: string) {
     // Always edit from fresh data, and don't keep identity numbers around afterwards.
     gcTime: 0,
   });
-}
-
-/** The Party ID a new party gets. */
-export function useNextPartyCode(enabled = true) {
-  const companyId = useCompanyId();
-  return useQuery({ queryKey: ["parties", companyId, "next-code"], queryFn: () => api<{ code: string }>(`/companies/${companyId}/parties/next-code`), enabled });
 }
 
 export const projectPartiesQuery = (companyId: string, projectId: string) =>

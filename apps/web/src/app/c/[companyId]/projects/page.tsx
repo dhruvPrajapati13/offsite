@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowDownLeft, ArrowUpRight, Building2, CheckCircle2, CirclePause, Download, HardHat, LayoutGrid, List,
-  Pin, PinOff, Plus, Search, SlidersHorizontal, Stamp, X,
+  Pin, PinOff, Plus, Search, Stamp, X,
 } from "lucide-react";
 import {
   PROJECT_CATEGORIES,
@@ -22,6 +22,7 @@ import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { Avatar, Badge, Card, EmptyState, ErrorState, PageHeader, ProgressBar, RowMenu, Spinner } from "@/components/ui/misc";
@@ -58,7 +59,6 @@ function Projects() {
       return "grid";
     }
   });
-  const [showFilters, setShowFilters] = useState(false);
   const [creating, setCreating] = useState(false);
   const [toDelete, setToDelete] = useState<ProjectListItem | null>(null);
 
@@ -184,15 +184,43 @@ function Projects() {
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
-        <Button
-          variant="secondary"
-          className="ml-auto max-sm:px-3"
-          aria-expanded={showFilters}
-          aria-controls="project-filters"
-          onClick={() => setShowFilters(!showFilters)}
+        <FilterBar
+          compact
+          className="ml-auto"
+          count={filterCount}
+          onClear={() => setFilters((f) => ({ ...f, status: "", stage: "", category: "", page: 1 }))}
         >
-          <SlidersHorizontal size={16} /><span className="sr-only @sm:not-sr-only">Filters</span>{filterCount ? ` (${filterCount})` : ""}
-        </Button>
+          <FilterField label="Status">
+            <Select value={filters.status} onChange={(e) => setFilter("status", e.target.value)}>
+              <option value="">All except archived</option>
+              {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[]).map((s) => (
+                <option key={s} value={s}>
+                  {PROJECT_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+          <FilterField label="Stage">
+            <Select value={filters.stage} onChange={(e) => setFilter("stage", e.target.value)}>
+              <option value="">Any stage</option>
+              {PROJECT_STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {PROJECT_STAGE_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+          <FilterField label="Category">
+            <Select value={filters.category} onChange={(e) => setFilter("category", e.target.value)}>
+              <option value="">Any category</option>
+              {PROJECT_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {PROJECT_CATEGORY_LABELS[c]}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+        </FilterBar>
         <div className="flex rounded-[10px] border border-line-strong bg-white p-0.5 shadow-xs" role="group" aria-label="Project view">
           {(["grid", "list"] as const).map((mode) => {
             const Icon = mode === "grid" ? LayoutGrid : List;
@@ -218,32 +246,6 @@ function Projects() {
               </button>
             );
           })}
-        </div>
-        <div id="project-filters" className={cn("w-full flex-wrap gap-2.5", showFilters ? "flex" : "hidden")}>
-          <Select aria-label="Status" className="min-w-44 flex-1 @4xl:w-48 @4xl:flex-none" value={filters.status} onChange={(e) => setFilter("status", e.target.value)}>
-            <option value="">All except archived</option>
-            {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {PROJECT_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="Stage" className="min-w-36 flex-1 @4xl:w-36 @4xl:flex-none" value={filters.stage} onChange={(e) => setFilter("stage", e.target.value)}>
-            <option value="">Any stage</option>
-            {PROJECT_STAGES.map((s) => (
-              <option key={s} value={s}>
-                {PROJECT_STAGE_LABELS[s]}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="Category" className="min-w-40 flex-1 @4xl:w-40 @4xl:flex-none" value={filters.category} onChange={(e) => setFilter("category", e.target.value)}>
-            <option value="">Any category</option>
-            {PROJECT_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {PROJECT_CATEGORY_LABELS[c]}
-              </option>
-            ))}
-          </Select>
         </div>
         {filtered && (
           <div className="flex w-full flex-wrap items-center gap-3 text-sm">

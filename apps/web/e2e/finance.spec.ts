@@ -23,7 +23,8 @@ test("party with full details, then payment out and in from its ledger", async (
   await expect(page).toHaveURL(/finance\/parties$/);
   await page.getByRole("button", { name: "New party" }).click();
   const form = page.getByRole("dialog", { name: "Add party" });
-  await expect(form.getByLabel("Party ID", { exact: true })).toHaveValue("1");
+  await expect(form.getByLabel(/Party ID|Department/)).toHaveCount(0);
+  await expect(form.getByLabel("Party type").getByRole("option", { name: "Other", exact: true })).toBeAttached();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByText("Pick a party type")).toBeVisible();
   await form.getByLabel("Party name").fill("Sumit");
@@ -110,6 +111,7 @@ test("party with full details, then payment out and in from its ledger", async (
   await row.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Mark inactive" }).click();
   await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByLabel("Active or inactive").selectOption("inactive");
   await expect(row).toBeVisible();
 });
@@ -154,7 +156,7 @@ test("money given to a project member: payment out for the Admin, payment in for
   await shot(page, "two-1-form");
   await pay.getByRole("button", { name: "Save" }).click();
   await expect(pay).toBeHidden();
-  await expect(page.getByRole("row", { name: /Payment out.*Dhruv.*2,500/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Dhruv.*Payment out.*2,500/ })).toBeVisible();
   await shot(page, "two-2-admin");
 
   const context = await browser.newContext();
@@ -169,7 +171,7 @@ test("money given to a project member: payment out for the Admin, payment in for
   await theirs.getByRole("button", { name: "Update password" }).click();
   await expect(theirs.getByText("Password changed")).toBeVisible();
   await theirs.goto(`${projectUrl}/transaction`);
-  const row = theirs.getByRole("row", { name: /Payment in.*TR Prajapati.*2,500/ });
+  const row = theirs.getByRole("row", { name: /TR Prajapati.*Payment in.*2,500/ });
   await expect(row).toBeVisible();
   await row.click();
   const detail = theirs.getByRole("dialog", { name: "Payment in" });

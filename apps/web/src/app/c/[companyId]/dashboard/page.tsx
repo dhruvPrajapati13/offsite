@@ -20,7 +20,7 @@ import { shortMonthLabel, type ActivityItem, type CompanyDashboard } from "@offs
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Card, EmptyState, ErrorState, PageHeader, ProgressBar, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
@@ -65,43 +65,37 @@ function Dashboard() {
         )}
       />
 
-      {/* One filter row scopes everything below the "Today" tiles. */}
+      {/* The filters scope everything below the "Today" tiles. */}
       <div className="mb-5 phone:mb-4">
         <FilterBar
-          className="gap-3"
           count={[preset !== "6m", projectId, branchId].filter(Boolean).length}
           onClear={() => {
             setPreset("6m");
             setProjectId("");
             setBranchId("");
           }}
-          phoneClear
         >
-          <label className="space-y-1 text-[13px] font-medium">
-            <span className="sr-only">Period</span>
-            <Select className="w-48" value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)} aria-label="Period">
+          <FilterField label="Period" width="full">
+            <Select value={preset} onChange={(e) => setPreset(e.target.value as RangePreset)}>
               {RANGE_PRESETS.map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.label}
                 </option>
               ))}
             </Select>
-          </label>
+          </FilterField>
           {preset === "custom" && (
             <>
-              <label className="half space-y-1 text-[13px] font-medium">
-                <span className="block">From</span>
-                <Input type="date" className="w-40" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom((c) => ({ ...c, from: e.target.value }))} />
-              </label>
-              <label className="half space-y-1 text-[13px] font-medium">
-                <span className="block">To</span>
-                <Input type="date" className="w-40" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom((c) => ({ ...c, to: e.target.value }))} />
-              </label>
+              <FilterField label="From" width="half">
+                <Input type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom((c) => ({ ...c, from: e.target.value }))} />
+              </FilterField>
+              <FilterField label="To" width="half">
+                <Input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom((c) => ({ ...c, to: e.target.value }))} />
+              </FilterField>
             </>
           )}
-          <label className="space-y-1 text-[13px] font-medium">
-            <span className="sr-only">Project</span>
-            <Select className="w-56" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
+          <FilterField label="Project">
+            <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               <option value="">All projects</option>
               {projects.data?.items.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -109,11 +103,10 @@ function Dashboard() {
                 </option>
               ))}
             </Select>
-          </label>
+          </FilterField>
           {!!branches.data?.length && (
-            <label className="space-y-1 text-[13px] font-medium">
-              <span className="sr-only">Branch</span>
-              <Select className="w-44" value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Branch">
+            <FilterField label="Branch">
+              <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
                 <option value="">All branches</option>
                 {branches.data.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -121,7 +114,7 @@ function Dashboard() {
                   </option>
                 ))}
               </Select>
-            </label>
+            </FilterField>
           )}
         </FilterBar>
       </div>

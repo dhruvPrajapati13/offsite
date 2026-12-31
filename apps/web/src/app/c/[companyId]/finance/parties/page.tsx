@@ -3,13 +3,10 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Download, Link2, Pencil, Plus, Search, UserRound, Users } from "lucide-react";
+import { ArrowLeft, Download, Link2, Pencil, Plus, UserRound, Users } from "lucide-react";
 import {
   BILL_PAYMENT_STATUS_LABELS,
-  PARTY_STATUSES,
   PARTY_STATUS_LABELS,
-  PARTY_TYPES,
-  PARTY_TYPE_LABELS,
   partyTypeLabel,
   STAFF_PARTY_TYPES,
   STAFF_PAYMENT_TYPE_LABELS,
@@ -20,53 +17,19 @@ import {
 import { api, downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
-import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
-import { Input, Select } from "@/components/ui/form";
-import { Avatar, Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
+import { Avatar, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
 import { PartyFormDrawer } from "@/features/parties/lazy";
 import { useInvalidateParties, type Party } from "@/features/parties/api";
+import { PartyFilterBar, PartyTable, PartyTotals, PartyTypeBadge, TYPE_COLOR, usePartyFilter } from "@/features/parties/party-list";
 import { useCompanyLedger, useCompanyParties, type CompanyParty, type LedgerCategory, type LedgerEntry } from "@/features/finance/api";
 import { PartyPaymentDrawer, TransactionDetailDrawer, TransactionFormDrawer } from "@/features/transactions/lazy";
 import type { PaymentPrefill } from "@/features/transactions/transaction-form";
 import { entryLabel, type TransactionDetail } from "@/features/transactions/api";
 
 const COMPANY_SCOPE = { company: true } as const;
-
-/** Avatar colour per party type, so the list reads at a glance. */
-const TYPE_COLOR: Record<PartyType, string> = {
-  client: "#0369a1",
-  vendor: "#b45309",
-  subcontractor: "#475569",
-  labour_contractor: "#15803d",
-  staff: "#7c3aed",
-  worker: "#0f766e",
-};
-const TYPE_TONE: Record<PartyType, "blue" | "amber" | "brand" | "neutral" | "green"> = {
-  client: "blue",
-  vendor: "amber",
-  subcontractor: "neutral",
-  labour_contractor: "green",
-  staff: "brand",
-  worker: "green",
-};
-const STATUS_TONE: Record<PartyStatus, "green" | "red" | "amber" | "neutral"> = {
-  advance_paid: "green",
-  to_pay: "red",
-  to_receive: "amber",
-  advance_received: "green",
-  settled: "neutral",
-};
-/** The four summary cards, as in the walkthrough: advances on the green side, dues on the red side. */
-const CARDS: { status: Exclude<PartyStatus, "settled">; icon: typeof ArrowUpRight; className: string; tone: string }[] = [
-  { status: "advance_paid", icon: ArrowUpRight, className: "bg-emerald-50/70 ring-emerald-200/70", tone: "text-emerald-800" },
-  { status: "to_pay", icon: ArrowUpRight, className: "bg-red-50/70 ring-red-200/70", tone: "text-red-700" },
-  { status: "to_receive", icon: ArrowDownLeft, className: "bg-red-50/70 ring-red-200/70", tone: "text-red-700" },
-  { status: "advance_received", icon: ArrowDownLeft, className: "bg-emerald-50/70 ring-emerald-200/70", tone: "text-emerald-800" },
-];
 
 export default function FinancePartiesPage() {
   return (
@@ -80,35 +43,18 @@ function Parties() {
   const companyId = useCompanyId();
   const canCreate = usePermission("companyFinance", "create");
   const canEdit = usePermission("companyFinance", "edit");
-  const phone = useIsPhone();
   const q = useCompanyParties();
-  /** A party type, or "role:<id>" for staff with that role. */
-  const [type, setType] = useState("");
-  const [status, setStatus] = useState<PartyStatus | "">("");
-  const [search, setSearch] = useState("");
   const [form, setForm] = useState<{ party?: Party } | null>(null);
   // The open party is in the address (?party_id=…), so its ledger can be linked to and Back returns to the list.
   const router = useRouter();
   const pathname = usePathname();
   const selectedId = useSearchParams().get("party_id");
   const setSelectedId = (id: string | null) => router.push(id ? `${pathname}?party_id=${id}` : pathname, { scroll: false });
-  const [activity, setActivity] = useState<"active" | "inactive" | "all">("active");
   const invalidate = useInvalidateParties();
   const [exporting, setExporting] = useState(false);
 
   const all = useMemo(() => q.data ?? [], [q.data]);
-  const roles = useMemo(() => [...new Map(all.flatMap((p) => (p.role ? [[p.role.id, p.role] as const] : []))).values()].sort((a, b) => a.name.localeCompare(b.name)), [all]);
-  const rows = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    const digits = s.replace(/\D/g, "");
-    const matches = (p: CompanyParty) => !s || p.name.toLowerCase().includes(s) || (digits.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(digits));
-    return all.filter((p) => (activity === "all" || p.active === (activity === "active")) && (!type || p.type === type || `role:${p.role?.id}` === type) && (!status || p.status === status) && matches(p));
-  }, [all, activity, type, status, search]);
-  const totals = useMemo(() => {
-    const t: Record<PartyStatus, number> = { advance_paid: 0, to_pay: 0, to_receive: 0, advance_received: 0, settled: 0 };
-    for (const p of all) t[p.status] += Math.abs(p.balance);
-    return t;
-  }, [all]);
+  const { rows, filter, set } = usePartyFilter(all);
   const selected = all.find((p) => p.id === selectedId) ?? null;
 
   async function exportXlsx() {
@@ -134,111 +80,12 @@ function Parties() {
 
   const toPartyForm = (p: CompanyParty): Party => ({ ...p, openingBalance: p.openingBalance, memberId: p.member?.id ?? null });
 
-  const narrow = !!selected;
-  const clear = () => {
-    setType("");
-    setStatus("");
-    setSearch("");
-  };
-  const searchBox = (
-    <div className={cn("relative", narrow && "col-span-2")}>
-      <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
-      <Input className={cn("pl-8", narrow || phone ? "w-full" : "w-60")} placeholder="Search parties" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search parties" />
-    </div>
-  );
-  const fields = (
-    <>
-      <Select className={narrow ? "w-full" : "w-40"} value={status} onChange={(e) => setStatus(e.target.value as PartyStatus | "")} aria-label="Payment type">
-        <option value="">Payment type</option>
-        {PARTY_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {PARTY_STATUS_LABELS[s]}
-          </option>
-        ))}
-      </Select>
-      <Select className={narrow ? "w-full" : "w-44"} value={type} onChange={(e) => setType(e.target.value)} aria-label="Party type">
-        <option value="">Party type</option>
-        {PARTY_TYPES.map((t) => (
-          <option key={t} value={t}>
-            {PARTY_TYPE_LABELS[t]}
-          </option>
-        ))}
-        {roles.length > 0 && (
-          <optgroup label="Team roles">
-            {roles.map((r) => (
-              <option key={r.id} value={`role:${r.id}`}>
-                {r.name}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </Select>
-      {!narrow && (
-        <Select className="w-32" value={activity} onChange={(e) => setActivity(e.target.value as typeof activity)} aria-label="Active or inactive">
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-          <option value="all">All</option>
-        </Select>
-      )}
-      {!phone && (type || status || search) && (
-        <Button variant="ghost" className={cn(narrow && "col-span-2")} onClick={clear}>
-          Clear
-        </Button>
-      )}
-    </>
-  );
-  const filters = narrow ? (
-    <div className="grid grid-cols-2 gap-2">
-      {searchBox}
-      {fields}
-    </div>
-  ) : (
-    <FilterBar
-      search={searchBox}
-      count={[type, status, activity !== "active"].filter(Boolean).length}
-      onClear={() => {
-        clear();
-        setActivity("active");
-      }}
-      phoneClear
-    >
-      {fields}
-    </FilterBar>
-  );
-
   return (
     <div className="space-y-4">
       {!selected && (
-        <div className="grid gap-3 phone:grid-cols-2 phone:gap-2 md:grid-cols-2 xl:grid-cols-4">
-          {CARDS.map((c) => {
-            const active = status === c.status;
-            const Icon = c.icon;
-            return (
-              <button
-                key={c.status}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setStatus(active ? "" : c.status)}
-                className={cn(
-                  "rounded-xl px-4 py-3.5 phone:px-3 phone:py-2.5 text-left ring-1 ring-inset transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                  c.className,
-                  active && "ring-2 ring-brand-500",
-                )}
-              >
-                <span className={cn("flex items-center gap-1.5 text-[13px] font-medium", c.tone)}>
-                  <Icon className="h-4 w-4" aria-hidden /> {PARTY_STATUS_LABELS[c.status]}
-                </span>
-                <span className="num mt-1 block text-xl font-semibold tracking-[-0.01em] phone:text-base">{q.data ? formatINR(totals[c.status], true) : "—"}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {!selected && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {filters}
-          <div className="flex gap-2 phone:w-full phone:*:grow">
+        <div className="flex flex-wrap items-center gap-3">
+          <PartyFilterBar parties={all} filter={filter} set={set} money />
+          <div className="ml-auto flex gap-2 phone:w-full phone:*:grow">
             <Button variant="secondary" onClick={exportXlsx} loading={exporting}>
               <Download className="h-4 w-4" /> Export
             </Button>
@@ -248,6 +95,7 @@ function Parties() {
               </Button>
             )}
           </div>
+          {q.data && <PartyTotals parties={all} picked={filter.status} onPick={(status) => set({ status })} />}
         </div>
       )}
 
@@ -262,7 +110,7 @@ function Parties() {
       ) : selected ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
           <div className="hidden space-y-3 lg:block">
-            {filters}
+            <PartyFilterBar parties={all} filter={filter} set={set} money narrow />
             <Card className="max-h-[calc(100vh-220px)] overflow-y-auto">
               <ul>
                 {rows.map((p) => (
@@ -296,76 +144,23 @@ function Parties() {
             onEdit={canEdit ? () => setForm({ party: toPartyForm(selected) }) : undefined}
           />
         </div>
-      ) : (
+      ) : !rows.length ? (
         <Card>
-          {!rows.length ? (
-            <EmptyState icon={<Users className="h-5 w-5" />} title={all.length ? "No parties match" : "No parties yet"}>
-              {all.length ? "Try a different search, status or type." : "Clients, suppliers, contractors, staff and workers appear here with their balances."}
-            </EmptyState>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="card-table w-full text-sm">
-                <thead>
-                  <tr className="border-b border-line text-left text-xs text-muted">
-                    <th className="px-4 py-2.5 font-medium">Party details</th>
-                    <th className="px-4 py-2.5 font-medium">Type</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Balance (₹)</th>
-                    <th className="px-4 py-2.5 font-medium">Status</th>
-                    <th className="w-12" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((p) => (
-                    <tr
-                      key={p.id}
-                      tabIndex={0}
-                      className="cursor-pointer border-b border-line last:border-0 hover:bg-surface/70 focus:bg-surface/70 focus:outline-none"
-                      onClick={() => setSelectedId(p.id)}
-                      onKeyDown={(e) => e.key === "Enter" && setSelectedId(p.id)}
-                    >
-                      <td data-cell="title" className="px-4 py-2.5">
-                        <div className="flex items-center gap-3">
-                          <Avatar name={p.name} color={TYPE_COLOR[p.type]} />
-                          <div className="min-w-0">
-                            <p className="truncate font-medium phone:whitespace-normal">
-                              {p.name}
-                              {!p.active && <span className="ml-1.5 text-xs font-normal text-muted">(inactive)</span>}
-                            </p>
-                            <p className="flex items-center gap-1 truncate text-xs text-muted">
-                              {p.phone ?? (p.gstin ? `GSTIN ${p.gstin}` : "")}
-                              {p.member && (
-                                <span className="inline-flex items-center gap-0.5 text-brand-700" title={`Linked to ${p.member.name}'s login`}>
-                                  {p.phone ? " · " : ""}
-                                  <Link2 className="h-3 w-3" aria-hidden /> {p.member.name}
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td data-cell="meta" className="px-4 py-2.5 phone:ml-12">
-                        <Badge tone={TYPE_TONE[p.type]}>{partyTypeLabel(p)}</Badge>
-                      </td>
-                      <td data-cell="amount" className="num whitespace-nowrap px-4 py-2.5 text-right font-medium">{formatINR(Math.abs(p.balance), true)}</td>
-                      <td data-cell="status" className="px-4 py-2.5">
-                        <Badge tone={STATUS_TONE[p.status]}>{PARTY_STATUS_LABELS[p.status]}</Badge>
-                      </td>
-                      <td data-cell="menu" className="px-2" onClick={(e) => e.stopPropagation()}>
-                        <RowMenu
-                          items={[
-                            { label: "Open ledger", onClick: () => setSelectedId(p.id) },
-                            { label: "Edit party", onClick: () => setForm({ party: toPartyForm(p) }), hidden: !canEdit },
-                            { label: p.active ? "Mark inactive" : "Mark active", onClick: () => setActive(p, !p.active), hidden: !canEdit },
-                          ]}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <EmptyState icon={<Users className="h-5 w-5" />} title={all.length ? "No parties match" : "No parties yet"}>
+            {all.length ? "Try a different search, status or type." : "Clients, suppliers, contractors, staff and workers appear here with their balances."}
+          </EmptyState>
         </Card>
+      ) : (
+        <PartyTable
+          rows={rows}
+          money
+          onOpen={(p) => setSelectedId(p.id)}
+          actions={(p) => [
+            { label: "Open ledger", onClick: () => setSelectedId(p.id) },
+            { label: "Edit party", onClick: () => setForm({ party: toPartyForm(p) }), hidden: !canEdit },
+            { label: p.active ? "Mark inactive" : "Mark active", onClick: () => setActive(p, !p.active), hidden: !canEdit },
+          ]}
+        />
       )}
 
       {(!q.isLoading || form) && <PartyFormDrawer open={!!form} party={form?.party} onClose={() => setForm(null)} onSaved={(p) => !form?.party && setSelectedId(p.id)} />}
@@ -437,7 +232,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold tracking-[-0.01em]">{party.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-            <Badge tone={TYPE_TONE[party.type]}>{partyTypeLabel(party)}</Badge>
+            <PartyTypeBadge party={party} />
             {party.phone && <span>{party.phone}</span>}
             {staff &&
               (party.member ? (
@@ -542,6 +337,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
       <TransactionDetailDrawer
         scope={COMPANY_SCOPE}
         transactionId={openId}
+        linkParty={false}
         onClose={() => setOpenId(null)}
         onEdit={(t) => {
           setOpenId(null);

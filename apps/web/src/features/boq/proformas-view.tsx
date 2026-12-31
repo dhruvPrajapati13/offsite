@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useOpenParam } from "@/lib/use-open-param";
 import { PrintSheet, SheetParty } from "@/components/common/print-sheet";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Badge, Card, EmptyState, ErrorState, RowMenu, Spinner } from "@/components/ui/misc";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
@@ -46,21 +46,19 @@ export function ProformasView({ projectId }: { projectId?: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2 phone:*:grow">
         <FilterBar count={Object.values(filters).filter(Boolean).length} onClear={() => setFilters({ status: "", projectId: "" })}>
-          <label className="text-xs text-muted">
-            <span className="mb-1 block">Status</span>
-            <Select className="w-44" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
+          <FilterField label="Status">
+            <Select value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
               <option value="">Any status</option>
               {PROFORMA_STATUSES.map((s) => <option key={s} value={s}>{PROFORMA_STATUS_LABELS[s]}</option>)}
             </Select>
-          </label>
+          </FilterField>
           {!projectId && (
-            <label className="text-xs text-muted">
-              <span className="mb-1 block">Project</span>
-              <Select className="w-52" value={filters.projectId} onChange={(e) => setFilters((f) => ({ ...f, projectId: e.target.value }))}>
+            <FilterField label="Project">
+              <Select value={filters.projectId} onChange={(e) => setFilters((f) => ({ ...f, projectId: e.target.value }))}>
                 <option value="">All projects</option>
                 {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </Select>
-            </label>
+            </FilterField>
           )}
         </FilterBar>
         {canCreate && projectId && <Button onClick={() => setForm({ projectId })}><Plus className="h-4 w-4" /> Proforma invoice</Button>}

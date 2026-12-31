@@ -131,7 +131,7 @@ test("BOQ agreed, measured, billed with retention and received", async ({ page }
   await shot(page, "boq-8-budget");
 
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
-  await page.getByText("INV-1").first().click();
+  await page.getByRole("row", { name: /Sales invoice.*INV-1/ }).click();
   await expect(page.getByRole("link", { name: "Open the bill" })).toBeVisible();
   await shot(page, "boq-9-transaction");
 });

@@ -228,12 +228,11 @@ export function useTransaction(scope: TxScope, id: string | null) {
 }
 
 /** The people who entered something here, for the "Entered by" filter. */
-export function useEnteredBy(scope: TxScope, enabled: boolean) {
+export function useEnteredBy(scope: TxScope) {
   const companyId = useCompanyId();
   return useQuery({
     queryKey: ["transactions", companyId, scopeKey(scope), "entered-by"],
     queryFn: () => api<{ id: string; name: string }[]>(`${txBase(companyId, scope)}/entered-by`),
-    enabled,
     staleTime: 60_000,
   });
 }
@@ -300,31 +299,6 @@ export const isSystemType = (t: TransactionKind) => (SYSTEM_TRANSACTION_TYPES as
 
 /** Changed or removed as a whole, never edited. */
 export const isWriteOff = (t: TransactionKind) => (WRITE_OFF_TYPES as readonly string[]).includes(t);
-
-/** Money moving in reads green; money out stays in text ink (paying is normal, not an error). Bills don't move money. */
-export function amountTone(t: TransactionKind) {
-  if (t === "payment_in" || t === "material_return") return "text-money-in";
-  if (t === "payment_out" || t === "expense" || t === "salary" || t === "salary_advance") return "text-text";
-  return "text-text-2";
-}
-
-/** Badge tone per type: money in green, money out red, bills amber/blue. */
-export const TYPE_TONE: Record<TransactionKind, "green" | "red" | "amber" | "blue" | "neutral"> = {
-  payment_in: "green",
-  payment_out: "red",
-  expense: "red",
-  purchase: "amber",
-  sales_invoice: "blue",
-  salary: "neutral",
-  salary_advance: "neutral",
-  material_return: "green",
-  material_transfer: "neutral",
-  debit_note: "green",
-  credit_note: "amber",
-  party_payment: "blue",
-  write_off_payable: "neutral",
-  write_off_receivable: "neutral",
-};
 
 export const NEW_TITLES: Record<TransactionType, string> = {
   payment_in: "Payment in",

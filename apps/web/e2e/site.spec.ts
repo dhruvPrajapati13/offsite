@@ -36,6 +36,13 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await partyForm.getByLabel("GSTIN").fill("23ABCDE1234F1Z5");
   await partyForm.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("cell", { name: /Shree Cement Traders/ }).first()).toBeVisible();
+  // One that fits none of the types.
+  await page.getByRole("button", { name: "Add party" }).click();
+  await page.getByRole("button", { name: "New party" }).click();
+  await partyForm.getByLabel("Party type").selectOption({ label: "Other" });
+  await partyForm.getByLabel("Party name").fill("Village Panchayat");
+  await partyForm.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("row", { name: /Village Panchayat.*Other.*₹0.*Settled/ })).toBeVisible();
 
   // Transactions: a purchase bill at 18% GST splits into 9% CGST + 9% SGST.
   await tab("Transactions");
@@ -57,9 +64,21 @@ test("party, purchase bill with GST, task progress, labour attendance and drawin
   await expect(totals.getByText("₹47,200.00", { exact: true })).toBeVisible();
   await shot(page, "m2-01-purchase-bill");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("₹47,200.00").first()).toBeVisible();
+  await expect(page.getByRole("row", { name: /Shree Cement Traders.*₹47,200.*Unpaid/ })).toBeVisible();
   await tab("Party");
-  await expect(page.getByText(/To pay ₹47,200/)).toBeVisible();
+  // The list has the name, type, balance and status; a row opens the rest.
+  await expect(page.getByRole("columnheader")).toHaveText(["Party details", "Type", "Balance (₹)", "Status", ""]);
+  const vendor = page.getByRole("row", { name: /Shree Cement Traders.*Material supplier.*₹47,200.*To pay/ });
+  await expect(vendor).toBeVisible();
+  await shot(page, "m2-01b-parties");
+  await page.getByRole("button", { name: /^To pay ₹47,200/ }).click();
+  await expect(page.getByRole("row", { name: /Village Panchayat/ })).toHaveCount(0);
+  await vendor.click();
+  const ledger = page.getByRole("dialog", { name: "Shree Cement Traders" });
+  await expect(ledger.getByText("Billed ₹47,200 · Paid ₹0")).toBeVisible();
+  await expect(ledger.getByText("Material supplier · GSTIN 23ABCDE1234F1Z5")).toBeVisible();
+  await shot(page, "m2-01c-party-ledger");
+  await page.keyboard.press("Escape");
 
   // Tasks: a 10 m³ task, 4 m³ done → 40% and project progress follows.
   await tab("Tasks");

@@ -14,11 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ErrorState, Spinner } from "@/components/ui/misc";
 import { Drawer } from "@/components/ui/overlay";
-import { AutoNumberField } from "@/components/common/auto-number-field";
 import { MoreDetails } from "@/components/common/more-details";
-import { useDirectory, useMasters, useRoleOptions } from "@/features/settings/api";
+import { useDirectory, useRoleOptions } from "@/features/settings/api";
 import { AttachmentPicker, type FileDto } from "@/features/site/attachments";
-import { useInvalidateParties, useNextPartyCode, usePartyDetail, type Party, type PartyDetail } from "./api";
+import { useInvalidateParties, usePartyDetail, type Party, type PartyDetail } from "./api";
 
 interface Props {
   open: boolean;
@@ -75,6 +74,7 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
       roleId: party?.role?.id ?? "",
       // A plain staff party or worker keeps matching its login by mobile number.
       memberId: party?.role ? party.memberId ?? "" : "",
+      // Not in the form, but sent back so an edit keeps them. A new party gets the next number.
       code: party?.code ?? "",
       departmentId: party?.departmentId ?? "",
       joiningDate: party?.joiningDate ?? "",
@@ -84,11 +84,9 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
   });
   const { errors, isSubmitting } = form.formState;
   const r = form.register;
-  const [type, roleId, memberId, code] = useWatch({ control: form.control, name: ["type", "roleId", "memberId", "code"] }) as [PartyType | "", string, string, string];
+  const [type, roleId, memberId] = useWatch({ control: form.control, name: ["type", "roleId", "memberId"] }) as [PartyType | "", string, string];
   const roles = useRoleOptions();
   const directory = useDirectory();
-  const departments = useMasters("departments");
-  const nextCode = useNextPartyCode(!party?.code);
   // Team members with the picked role, plus the one already linked if their role has changed since.
   const members = (directory.data ?? []).filter((m) => m.roleId === roleId || m.id === memberId);
 
@@ -245,28 +243,6 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
           </div>
         )}
 
-        <Field label="Department" error={errors.departmentId?.message}>
-          {(p) => (
-            <Select {...p} {...r("departmentId")}>
-              <option value="">Select department</option>
-              {departments.data?.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <AutoNumberField
-          label="Party ID"
-          error={errors.code?.message}
-          value={code}
-          suggested={party?.code ?? nextCode.data?.code}
-          onChange={(v) => {
-            form.setValue("code", v, { shouldDirty: true });
-            form.clearErrors("code");
-          }}
-        />
         <Field label="Date of joining" error={errors.joiningDate?.message}>
           {(p) => <Input {...p} type="date" {...r("joiningDate")} />}
         </Field>

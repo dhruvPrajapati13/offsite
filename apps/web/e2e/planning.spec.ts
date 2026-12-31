@@ -150,8 +150,17 @@ test("adds a repeating to-do and a private one, filters and ticks off", async ({
   await expect(page.getByText("Every Mon")).toBeVisible();
   await shot(page, "todos");
 
-  await page.getByLabel("Type").selectOption({ label: "Quality" });
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  await filters.getByLabel("Type").selectOption({ label: "Quality" });
   await expect(page.getByText("Talk to Ravi about pay")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(filters).toBeHidden();
+  // A press anywhere else closes it too.
+  await page.getByRole("button", { name: "Filters 1" }).click();
+  await expect(filters).toBeVisible();
+  await page.getByLabel("Search to-dos").click();
+  await expect(filters).toBeHidden();
   await page.getByRole("button", { name: /Check curing/ }).click();
   const panel = page.getByRole("dialog", { name: "Check curing" });
   await expect(panel.getByText(/^Next on/)).toBeVisible();

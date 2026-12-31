@@ -209,7 +209,7 @@ test("work order measured, billed with retention, paid and released", async ({ p
   await shot(page, "wo-5-list");
 
   await page.getByRole("link", { name: "Transactions", exact: true }).click();
-  await page.getByRole("row", { name: /RM-1/ }).first().click();
+  await page.getByRole("row", { name: /Subcontract bill.*RM-1/ }).first().click();
   await expect(page.getByRole("link", { name: "Open the work order" })).toBeVisible();
 });
 

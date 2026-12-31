@@ -7,6 +7,9 @@ export function formatINR(value: number | null | undefined, precise = false) {
   return (precise ? inrPrecise : inr).format(value);
 }
 
+/** ₹1,84,500, with paise only when there are any. */
+export const formatMoney = (value: number | null | undefined) => formatINR(value, !!value && !Number.isInteger(value));
+
 /** Short form for cards: ₹4.85 Cr, ₹23.5 L, ₹9,800. */
 export function formatINRShort(value: number | null | undefined) {
   if (value === null || value === undefined) return "—";
@@ -25,6 +28,15 @@ export function formatDate(value: string | Date | null | undefined) {
   if (!value) return "—";
   const d = typeof value === "string" ? new Date(value.length === 10 ? `${value}T00:00:00` : value) : value;
   return Number.isNaN(d.getTime()) ? "—" : dateFmt.format(d);
+}
+
+const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short" });
+
+/** 27 Nov, or 27 Nov 25 in another year. */
+export function formatDay(value: string) {
+  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.getFullYear() === new Date().getFullYear() ? dayFmt.format(d) : `${dayFmt.format(d)} ${String(d.getFullYear()).slice(2)}`;
 }
 
 export function formatFileSize(bytes: number) {

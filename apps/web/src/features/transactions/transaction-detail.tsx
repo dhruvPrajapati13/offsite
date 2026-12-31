@@ -3,21 +3,22 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
-import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, partyTypeLabel, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
+import { PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/overlay";
-import { Badge, ErrorState, Spinner } from "@/components/ui/misc";
+import { ErrorState, Spinner } from "@/components/ui/misc";
 import { useMasters } from "@/features/settings/api";
 import { AttachmentList } from "@/features/site/attachments";
 import { ReceiptDocuments } from "@/features/materials/receipt-docs";
 import { HistoryPanel } from "@/features/audit/history";
 import { ApprovalBadge, ApprovalPanel } from "@/features/approvals/components";
 import { PaymentRequestFormDrawer } from "@/features/finance/payment-requests";
-import { BILL_STATUS_TONE, entryLabel, isSystemType, isWriteOff, moneyModule, shownType, TYPE_TONE, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { entryLabel, isSystemType, isWriteOff, moneyModule, useTransaction, type TransactionDetail, type TxScope } from "./api";
+import { EntryCard } from "./entry-card";
 import { SettlementDrawer } from "./settlement-editor";
 import { WriteOffDialog } from "./write-off";
 import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
@@ -32,6 +33,7 @@ export function TransactionDetailDrawer({
   onEdit,
   onPayOut,
   onOpen,
+  linkParty,
 }: {
   scope: TxScope;
   transactionId: string | null;
@@ -41,6 +43,8 @@ export function TransactionDetailDrawer({
   onPayOut?: (bill: TransactionDetail) => void;
   /** Opens another transaction (a payment of the bill, or a bill the payment settled). */
   onOpen?: (id: string) => void;
+  /** Off where the party's ledger is already on screen. */
+  linkParty?: boolean;
 }) {
   const companyId = useCompanyId();
   const query = useTransaction(scope, transactionId);
@@ -67,6 +71,8 @@ export function TransactionDetailDrawer({
   const title = t ? entryLabel(t) : "Transaction";
   const overdue = !!t?.dueDate && t.dueDate < today && (t.billPayment?.balanceDue ?? 0) > 0;
 
+  // A plain payment is one amount, already at the top.
+  const hasBreakup = !!t && (t.items.length > 0 || !!t.billPayment || t.subtotal !== t.total);
   const costCode = t?.costCodeId ? costCodes.data?.find((c) => c.id === t.costCodeId) : null;
 
   return (
@@ -75,7 +81,6 @@ export function TransactionDetailDrawer({
         open={!!transactionId}
         onClose={onClose}
         title={title}
-        description={t ? `${t.number ? `${t.number} · ` : ""}${formatDate(t.date)}${t.reference ? ` · ${t.reference}` : ""}` : undefined}
         width="max-w-2xl"
         footer={
           t && (showEdit || showDelete) ? (
@@ -100,14 +105,7 @@ export function TransactionDetailDrawer({
           <ErrorState error={query.error} onRetry={() => query.refetch()} />
         ) : (
           <div className="space-y-6 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="flex flex-wrap items-center gap-2">
-                <Badge tone={TYPE_TONE[shownType(t)]}>{title}</Badge>
-                {t.billPayment && <Badge tone={BILL_STATUS_TONE[t.billPayment.status]}>{BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}</Badge>}
-                <ApprovalBadge status={t.approvalStatus} />
-              </span>
-              <p className="num text-2xl font-semibold">{formatINR(t.total, true)}</p>
-            </div>
+            <EntryCard entry={t} linkParty={linkParty} />
 
             {t.approvalStatus !== "approved" && (
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -149,30 +147,16 @@ export function TransactionDetailDrawer({
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
               <Item label="Project">{t.project?.name ?? "Company (office)"}</Item>
-              {t.type === "party_payment" ? (
-                <Item label="Paid by">{t.chargedTo ? `${t.chargedTo.name} (${partyTypeLabel(t.chargedTo)})` : "—"}</Item>
-              ) : t.chargedTo ? (
-                <Item label="Paid from">Petty cash of {t.chargedTo.name}</Item>
-              ) : (
-                <Item label="Account">{t.account?.name ?? "—"}</Item>
-              )}
-              {t.myType ? (
-                <Item label={t.myType === "payment_in" ? "Received from" : "Returned to"}>{t.createdByName ?? "Company (office)"}</Item>
-              ) : (
-                <Item label={t.type === "party_payment" ? "Received by" : "Party"}>{t.party ? `${t.party.name} (${partyTypeLabel(t.party)})` : t.otherParty ? OTHER_PARTY_LABEL : "—"}</Item>
-              )}
-              <Item label="Date">{formatDate(t.date)}</Item>
-              {t.number && <Item label={t.type.startsWith("payment") ? "Payment number" : "Number"}>{t.number}</Item>}
-              <Item label={t.type === "purchase" ? "Bill no." : sale ? "Invoice no." : "Reference"}>{t.reference ?? "—"}</Item>
+              {t.number && t.reference && <Item label="Reference">{t.reference}</Item>}
               {t.dueDate && <Item label="Due date"><span className={cn(overdue && "font-medium text-red-700")}>{formatDate(t.dueDate)}{overdue && " · overdue"}</span></Item>}
               {t.writeOffKind && <Item label="Reason">{WRITE_OFF_KIND_LABELS[t.writeOffKind]}</Item>}
               {t.equipment && <Item label="Equipment">{t.equipment.name} ({t.equipment.code})</Item>}
               {(t.periodFrom || t.periodTo) && <Item label="Hired for">{formatDate(t.periodFrom ?? null)} to {formatDate(t.periodTo ?? null)}</Item>}
               {t.task && <Item label="Task">{t.task.name}</Item>}
-              <Item label="Payment mode">{t.paymentMode ? PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] : "—"}</Item>
+              {t.paymentMode && <Item label="Payment mode">{modeLabel(t.paymentMode)}</Item>}
               {t.chequeDate && <Item label="Cheque date">{formatDate(t.chequeDate)}</Item>}
               {t.staffPaymentType && <Item label="Payment type">{STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]}</Item>}
-              <Item label="Cost code">{costCode ? `${costCode.code} · ${costCode.name}` : "—"}</Item>
+              {costCode && <Item label="Cost code">{costCode.code} · {costCode.name}</Item>}
               <Item label="Added by">
                 {t.createdByName ?? "—"} <span className="text-muted">· {formatDate(t.createdAt)}</span>
               </Item>
@@ -211,47 +195,49 @@ export function TransactionDetailDrawer({
               </div>
             )}
 
-            <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3 phone:max-w-none">
-              <Total label="Subtotal">{formatINR(t.subtotal, true)}</Total>
-              {t.igst > 0 && <Total label={perLineGst ? "IGST" : `IGST (${t.gstRate}%)`}>{formatINR(t.igst, true)}</Total>}
-              {perLineGst && (t.cgst > 0 || t.sgst > 0) && (
-                <>
-                  <Total label="CGST">{formatINR(t.cgst, true)}</Total>
-                  <Total label="SGST">{formatINR(t.sgst, true)}</Total>
-                </>
-              )}
-              {!!t.extras?.charges && <Total label="Additional charges">{formatINR(t.extras.charges, true)}</Total>}
-              {!!t.extras?.discount && <Total label="Discount">−{formatINR(t.extras.discount, true)}</Total>}
-              {!!t.extras?.deduction && <Total label="Deduction">−{formatINR(t.extras.deduction, true)}</Total>}
-              {!!t.extras?.roundOff && <Total label="Round off">{formatINR(t.extras.roundOff, true)}</Total>}
-              {!perLineGst && t.gstRate > 0 && !t.igst && (
-                <>
-                  <Total label={`CGST (${t.gstRate / 2}%)`}>{formatINR(t.cgst, true)}</Total>
-                  <Total label={`SGST (${t.gstRate / 2}%)`}>{formatINR(t.sgst, true)}</Total>
-                </>
-              )}
-              <div className="flex justify-between border-t border-line pt-1.5 font-semibold">
-                <dt>Total</dt>
-                <dd className="num">{formatINR(t.total, true)}</dd>
-              </div>
-              {t.billPayment && (
-                <>
-                  <Total label={sale ? "Received" : "Settled amount"}>
-                    {formatINR(t.billPayment.settled, true)}
-                    {canSettle && (
-                      <button type="button" onClick={() => setSettling(true)} className="ml-2 font-medium text-brand-700 hover:underline phone:-my-2 phone:py-2" aria-label="View settled amount">
-                        View
-                      </button>
-                    )}
-                  </Total>
-                  {t.billPayment.retentionHeld > 0 && <Total label="Retention held">{formatINR(t.billPayment.retentionHeld, true)}</Total>}
-                  <div className={cn("-mx-2 mt-1 flex justify-between rounded-md px-2 py-1.5 font-semibold", t.billPayment.balanceDue > 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800")}>
-                    <dt>Balance due</dt>
-                    <dd className="num">{formatINR(t.billPayment.balanceDue, true)}</dd>
-                  </div>
-                </>
-              )}
-            </dl>
+            {hasBreakup && (
+              <dl className="ml-auto max-w-xs space-y-1 rounded-lg bg-surface px-4 py-3 phone:max-w-none">
+                <Total label="Subtotal">{formatINR(t.subtotal, true)}</Total>
+                {t.igst > 0 && <Total label={perLineGst ? "IGST" : `IGST (${t.gstRate}%)`}>{formatINR(t.igst, true)}</Total>}
+                {perLineGst && (t.cgst > 0 || t.sgst > 0) && (
+                  <>
+                    <Total label="CGST">{formatINR(t.cgst, true)}</Total>
+                    <Total label="SGST">{formatINR(t.sgst, true)}</Total>
+                  </>
+                )}
+                {!!t.extras?.charges && <Total label="Additional charges">{formatINR(t.extras.charges, true)}</Total>}
+                {!!t.extras?.discount && <Total label="Discount">−{formatINR(t.extras.discount, true)}</Total>}
+                {!!t.extras?.deduction && <Total label="Deduction">−{formatINR(t.extras.deduction, true)}</Total>}
+                {!!t.extras?.roundOff && <Total label="Round off">{formatINR(t.extras.roundOff, true)}</Total>}
+                {!perLineGst && t.gstRate > 0 && !t.igst && (
+                  <>
+                    <Total label={`CGST (${t.gstRate / 2}%)`}>{formatINR(t.cgst, true)}</Total>
+                    <Total label={`SGST (${t.gstRate / 2}%)`}>{formatINR(t.sgst, true)}</Total>
+                  </>
+                )}
+                <div className="flex justify-between border-t border-line pt-1.5 font-semibold">
+                  <dt>Total</dt>
+                  <dd className="num">{formatINR(t.total, true)}</dd>
+                </div>
+                {t.billPayment && (
+                  <>
+                    <Total label={sale ? "Received" : "Settled amount"}>
+                      {formatINR(t.billPayment.settled, true)}
+                      {canSettle && (
+                        <button type="button" onClick={() => setSettling(true)} className="ml-2 font-medium text-brand-700 hover:underline phone:-my-2 phone:py-2" aria-label="View settled amount">
+                          View
+                        </button>
+                      )}
+                    </Total>
+                    {t.billPayment.retentionHeld > 0 && <Total label="Retention held">{formatINR(t.billPayment.retentionHeld, true)}</Total>}
+                    <div className={cn("-mx-2 mt-1 flex justify-between rounded-md px-2 py-1.5 font-semibold", t.billPayment.balanceDue > 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800")}>
+                      <dt>Balance due</dt>
+                      <dd className="num">{formatINR(t.billPayment.balanceDue, true)}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            )}
 
             {t.billPayment && t.billPayment.balanceDue > 0 && t.party && t.approvalStatus !== "rejected" && canRequest && (
               <div className="ml-auto flex max-w-xs flex-col gap-2 phone:max-w-none">
