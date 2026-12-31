@@ -95,8 +95,8 @@ test("expenses paid later, settlements, party to party, and filters", async ({ p
   await expense.getByLabel("Cheque date").fill(day(3));
   await shot(page, "flow-02-other-expense");
   await saved(page, expense);
-  await expect(page.getByRole("row", { name: /Other expense.*Shree Traders.*₹100.00.*Partly paid/ })).toBeVisible();
-  await expect(page.getByRole("row", { name: /Payment out.*Shree Traders.*₹40.00/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Shree Traders.*Other expense.*₹100.*Unpaid ₹60/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Shree Traders.*Payment out.*₹40/ })).toBeVisible();
 
   await add(page, /^Equipment expense/);
   const hire = page.getByRole("dialog", { name: "Equipment expense" });
@@ -111,7 +111,7 @@ test("expenses paid later, settlements, party to party, and filters", async ({ p
   await hire.getByLabel("Hired to").fill(day(-1));
   await shot(page, "flow-03-equipment");
   await saved(page, hire);
-  await expect(page.getByRole("row", { name: /Equipment expense.*₹500.00.*Unpaid/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Equipment expense.*₹500.*Unpaid/ })).toBeVisible();
 
   // An advance paid earlier is moved onto the bill from its settled amount.
   await w.tx({ type: "payment_out", partyId: w.vendor, amount: 300, accountId: w.bank });
@@ -142,12 +142,13 @@ test("expenses paid later, settlements, party to party, and filters", async ({ p
   await direct.getByRole("checkbox").last().check();
   await shot(page, "flow-05-party-to-party");
   await saved(page, direct);
-  const across = page.getByRole("row", { name: /Party to party.*Green Homes → Shree Traders.*₹250.00/ });
+  const across = page.getByRole("row", { name: /Green Homes → Shree Traders.*Party to party.*₹250/ });
   await expect(across).toBeVisible();
   await across.click();
   const detail = page.getByRole("dialog", { name: "Party to party" });
-  await expect(detail.getByText("Green Homes (Client)")).toBeVisible();
-  await expect(detail.getByText("Shree Traders (Material supplier)")).toBeVisible();
+  const sides = detail.getByRole("region", { name: "Summary" });
+  await expect(sides).toContainText(/Paid by.*Green Homes.*Client.*Paid to.*Shree Traders.*Material supplier/);
+  await expect(sides).toContainText("Rupees Two Hundred Fifty Only");
   await expect(detail.getByText("Sales invoice", { exact: false }).first()).toBeVisible();
   await shot(page, "flow-06-party-to-party-detail");
   await detail.getByRole("button", { name: "Edit" }).click();
@@ -155,7 +156,7 @@ test("expenses paid later, settlements, party to party, and filters", async ({ p
   await expect(change.getByLabel(/^Amount/)).toHaveValue("250");
   await change.getByLabel(/^Amount/).fill("200");
   await saved(page, change);
-  await expect(page.getByRole("row", { name: /Green Homes → Shree Traders.*₹200.00/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Green Homes → Shree Traders.*₹200/ })).toBeVisible();
 
   // Journal entry: what is left on a bill is written off.
   await add(page, /^Journal entry/);
@@ -178,18 +179,30 @@ test("expenses paid later, settlements, party to party, and filters", async ({ p
   await paid.getByLabel(/^Amount before GST/).fill("75");
   await shot(page, "flow-08-i-paid");
   await saved(page, paid);
-  await expect(page.getByRole("row", { name: /Site expense.*₹75.00/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Site expense.*₹75/ })).toBeVisible();
 
   // Filters: cards, rows and the export follow them.
-  await page.getByRole("button", { name: "More filters" }).click();
-  await pick(page, page.getByRole("main"), "Party", /Green Homes/);
-  await expect(page.getByRole("row", { name: /Sales invoice.*₹1,000.00/ })).toBeVisible();
+  await expect(page.getByLabel("Method")).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filters" });
+  await expect(filters.getByRole("button", { name: "Show results" })).toBeInViewport({ ratio: 1 });
+  await shot(page, "flow-09-filters-panel");
+  // Escape in the list of parties closes the list; picking one leaves the panel open.
+  await filters.getByRole("combobox", { name: "Party" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option", { name: /Green Homes/ })).toHaveCount(0);
+  await expect(filters).toBeVisible();
+  await pick(page, filters, "Party", /Green Homes/);
+  await expect(page.getByRole("row", { name: /Sales invoice.*₹1,000/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Site expense/ })).toHaveCount(0);
-  await expect(page.getByText("Cards, rows and export follow the filters. Cards count approved entries only.")).toBeVisible();
-  await page.getByRole("button", { name: "Clear" }).click();
-  await page.getByLabel("Method").selectOption("cheque");
+  await expect(page.getByText("Totals and export follow the filters.")).toBeVisible();
+  await filters.getByRole("button", { name: "Clear" }).click();
+  await filters.getByLabel("Method").selectOption("cheque");
+  await filters.getByRole("button", { name: "Show results" }).click();
+  await expect(filters).toBeHidden();
+  await expect(page.getByRole("button", { name: "Filters 1" })).toBeFocused();
   await expect(page.getByRole("row", { name: /Payment out/ })).toHaveCount(1);
-  await expect(page.getByRole("main").getByText("Money out").locator("..")).toContainText("₹40");
+  await expect(page.getByRole("main").getByText(/^Out/)).toHaveText("Out ₹40");
   await shot(page, "flow-09-filters");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export" }).click();
@@ -224,7 +237,7 @@ test("material sale and proforma invoices", async ({ page }) => {
   await expect(sale.getByText("₹2,360.00")).toBeVisible();
   await shot(page, "flow-11-material-sale");
   await saved(page, sale);
-  const row = page.getByRole("row", { name: /Material sale.*Green Homes.*₹2,360.00.*Unpaid/ });
+  const row = page.getByRole("row", { name: /Green Homes.*Material sale.*₹2,360.*Unpaid/ });
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.getByRole("dialog", { name: "Material sale" }).getByText(/puts the material back in stock/)).toBeVisible();
@@ -327,7 +340,8 @@ test("payment requests on bills and orders, subcontract bills, and accounts", as
   await expect(page.getByRole("dialog", { name: "Payment request PR-2" }).getByText("Advance on a purchase order")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("row", { name: /PR-1.*Paid.*₹600.00/ })).toBeVisible();
-  await page.getByLabel(/^For/).selectOption({ label: "Advance on a purchase order" });
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filters" }).getByLabel("For").selectOption({ label: "Advance on a purchase order" });
   await expect(page.getByRole("row", { name: /PR-2/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /PR-1/ })).toHaveCount(0);
   await shot(page, "flow-18-requests");
@@ -340,7 +354,7 @@ test("payment requests on bills and orders, subcontract bills, and accounts", as
   await expect(work.getByText("₹14,160.00").first()).toBeVisible();
   await shot(page, "flow-19-subcontract");
   await work.getByRole("button", { name: /^Save/ }).click();
-  await expect(page.getByRole("row", { name: /Subcontract bill.*Patel Plaster.*₹14,160.00.*Unpaid/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Patel Plaster.*Subcontract bill.*₹14,160.*Unpaid/ })).toBeVisible();
 
   // Accounts: bank details, a warning past the overdraft limit, and the statement as a sheet.
   await page.goto(`${w.home}/finance/accounts`);

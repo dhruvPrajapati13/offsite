@@ -8,10 +8,9 @@ import { ArrowLeft, Download, FileBarChart2, Printer } from "lucide-react";
 import { reportRangePreset, type ReportCatalogueItem, type ReportResult } from "@offsite/shared";
 import { ApiError, downloadFile } from "@/lib/api";
 import { useCompanyId } from "@/lib/company";
-import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { Card, EmptyState, ErrorState, PageHeader, Spinner } from "@/components/ui/misc";
@@ -147,7 +146,6 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
   const parties = useParties();
   const accounts = useAccountOptions();
   const people = useDirectory();
-  const phone = useIsPhone();
   const from = value("from");
   const to = value("to");
   const preset = PRESETS.find(([p]) => {
@@ -157,8 +155,8 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
 
   const pickers = {
     project: !projects.error && (
-      <Labeled key="project" label="Project">
-        <Select className="w-56" value={value("projectId")} onChange={(e) => set({ projectId: e.target.value })}>
+      <FilterField key="project" label="Project">
+        <Select value={value("projectId")} onChange={(e) => set({ projectId: e.target.value })}>
           <option value="">All projects</option>
           {projects.data?.map((p) => (
             <option key={p.id} value={p.id}>
@@ -166,12 +164,11 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
             </option>
           ))}
         </Select>
-      </Labeled>
+      </FilterField>
     ),
     party: (
-      <Labeled key="party" label="Party">
+      <FilterField key="party" label="Party" as="div">
         <SearchSelect
-          className="w-56"
           aria-label="Party"
           value={value("partyId")}
           onChange={(v) => set({ partyId: v })}
@@ -182,11 +179,11 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
             ...(parties.data ?? []).map((p) => ({ value: p.id, label: p.name })),
           ]}
         />
-      </Labeled>
+      </FilterField>
     ),
     account: (
-      <Labeled key="account" label="Account">
-        <Select className="w-52" value={value("accountId")} onChange={(e) => set({ accountId: e.target.value })}>
+      <FilterField key="account" label="Account">
+        <Select value={value("accountId")} onChange={(e) => set({ accountId: e.target.value })}>
           <option value="">{info.required.includes("account") ? "Pick an account" : "All accounts"}</option>
           {accounts.data?.map((a) => (
             <option key={a.id} value={a.id}>
@@ -194,11 +191,11 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
             </option>
           ))}
         </Select>
-      </Labeled>
+      </FilterField>
     ),
     member: (
-      <Labeled key="member" label="Person">
-        <Select className="w-52" value={value("memberId")} onChange={(e) => set({ memberId: e.target.value })}>
+      <FilterField key="member" label="Person">
+        <Select value={value("memberId")} onChange={(e) => set({ memberId: e.target.value })}>
           <option value="">Everyone</option>
           {people.data?.map((m) => (
             <option key={m.id} value={m.id}>
@@ -206,29 +203,28 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
             </option>
           ))}
         </Select>
-      </Labeled>
+      </FilterField>
     ),
   };
   const shown = (["project", "party", "account", "member"] as const).filter(has);
-  // On a phone, a filter the report can't run without stays in view instead of behind the Filters button.
-  const inView = phone ? shown.filter((f) => (info.required as string[]).includes(f)) : [];
-  const optional = shown.filter((f) => !(info.required as string[]).includes(f));
-  const rest = shown.filter((f) => !inView.includes(f));
+  // A filter the report can't run without stays in view instead of behind the Filters button.
+  const isRequired = (f: (typeof shown)[number]) => (info.required as string[]).includes(f);
+  const inView = shown.filter(isRequired);
+  const optional = shown.filter((f) => !isRequired(f));
+  const required = inView.length > 0 && <div className="filter-fields w-full md:w-64">{inView.map((f) => pickers[f])}</div>;
+  if (inView.length === info.filters.length) return <div className="mb-4">{required}</div>;
 
   return (
-    <div className="mb-4 phone:space-y-3">
-      {inView.length > 0 && <div className="filter-fields">{inView.map((f) => pickers[f])}</div>}
+    <div className="mb-4">
       <FilterBar
-        className="gap-3"
+        search={required}
         count={optional.filter((f) => value(`${f}Id`)).length}
         onClear={optional.length ? () => set(Object.fromEntries(optional.map((f) => [`${f}Id`, ""]))) : undefined}
-        phoneClear
       >
         {has("dateRange") && (
           <>
-            <Labeled label="Period">
+            <FilterField label="Period" width="full">
               <Select
-                className="w-48"
                 value={preset ?? "custom"}
                 onChange={(e) => e.target.value !== "custom" && set(reportRangePreset(e.target.value as (typeof PRESETS)[number][0]))}
               >
@@ -239,37 +235,28 @@ function FilterRow({ info, value, set }: { info: ReportCatalogueItem; value: (k:
                 ))}
                 <option value="custom">Custom</option>
               </Select>
-            </Labeled>
-            <Labeled label="From" className="half">
-              <Input type="date" className="w-40" value={from} max={to || undefined} onChange={(e) => e.target.value && set({ from: e.target.value })} />
-            </Labeled>
-            <Labeled label="To" className="half">
-              <Input type="date" className="w-40" value={to} min={from || undefined} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-            </Labeled>
+            </FilterField>
+            <FilterField label="From" width="half">
+              <Input type="date" value={from} max={to || undefined} onChange={(e) => e.target.value && set({ from: e.target.value })} />
+            </FilterField>
+            <FilterField label="To" width="half">
+              <Input type="date" value={to} min={from || undefined} onChange={(e) => e.target.value && set({ to: e.target.value })} />
+            </FilterField>
           </>
         )}
         {has("asOf") && (
-          <Labeled label="As of">
-            <Input type="date" className="w-40" value={to} onChange={(e) => e.target.value && set({ to: e.target.value })} />
-          </Labeled>
+          <FilterField label="As of">
+            <Input type="date" value={to} onChange={(e) => e.target.value && set({ to: e.target.value })} />
+          </FilterField>
         )}
         {has("month") && (
-          <Labeled label="Month">
-            <Input type="month" className="w-44" value={value("month")} onChange={(e) => e.target.value && set({ month: e.target.value })} />
-          </Labeled>
+          <FilterField label="Month">
+            <Input type="month" value={value("month")} onChange={(e) => e.target.value && set({ month: e.target.value })} />
+          </FilterField>
         )}
-        {rest.map((f) => pickers[f])}
+        {optional.map((f) => pickers[f])}
       </FilterBar>
     </div>
-  );
-}
-
-function Labeled({ label, className, children }: { label: string; className?: string; children: React.ReactElement<{ "aria-label"?: string }> }) {
-  return (
-    <label className={cn("block", className)}>
-      <span className="mb-1 block text-xs font-medium text-muted">{label}</span>
-      {children}
-    </label>
   );
 }
 

@@ -2,39 +2,37 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Download, Paperclip, ReceiptIndianRupee, Trash2, Truck } from "lucide-react";
-import { BILL_PAYMENT_STATUS_LABELS, OTHER_PARTY_LABEL, PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS } from "@offsite/shared";
+import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
+import { PAYMENT_MODE_LABELS, round2, STAFF_PAYMENT_TYPE_LABELS } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
 import { useCompanyId, usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
-import { formatDate, formatINR, formatINRShort } from "@/lib/format";
-import { useIsPhone } from "@/lib/use-is-phone";
+import { formatINR, formatINRShort, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
 import { ApprovalBadge } from "@/features/approvals/components";
 import {
-  amountTone,
   BILL_STATUS_TONE,
   EMPTY_FILTERS,
   entryLabel,
   shownType,
   transactionQuery,
   txBase,
-  TYPE_TONE,
   useTransactions,
   type TransactionDetail,
   type TransactionFilters,
   type TransactionRow,
+  type TransactionSummary,
   moneyModule,
   type TxScope,
 } from "./api";
 import { AddTransactionMenu } from "./add-menu";
 import type { EntryKind } from "./entry-kinds";
+import { entryDetails, entryName, EntryTile } from "./entry-look";
 import { TransactionFilterBar } from "./filters";
 import { useUnbilledVendors } from "@/features/materials/api";
 import type { UnbilledItem } from "@/features/materials/api";
-import { DeleteTransactionDialog, useCanDeleteTransaction } from "./delete-transaction";
 import { MaterialBillDrawer, NewEntry, PartyPaymentDrawer, TransactionDetailDrawer, TransactionFormDrawer, UnbilledItemsDrawer } from "./lazy";
 import type { PaymentPrefill } from "./transaction-form";
 
@@ -45,7 +43,6 @@ import type { PaymentPrefill } from "./transaction-form";
 export function TransactionsView({ scope }: { scope: TxScope }) {
   const companyId = useCompanyId();
   const company = !("projectId" in scope);
-  const phone = useIsPhone();
   const canView = usePermission(moneyModule(scope), "view");
   const canCreate = usePermission(moneyModule(scope), "create");
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY_FILTERS);
@@ -55,9 +52,6 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const [payOut, setPayOut] = useState<(PaymentPrefill & { billId: string; type: "payment_in" | "payment_out" }) | null>(null);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
-  const canDeleteTx = useCanDeleteTransaction(scope);
-  const canDelete = usePermission(moneyModule(scope), "delete");
-  const [toDelete, setToDelete] = useState<TransactionRow | null>(null);
   const projectId = "projectId" in scope ? scope.projectId : null;
   const [showUnbilled, setShowUnbilled] = useState(false);
   const [billFrom, setBillFrom] = useState<{ partyId: string; items: UnbilledItem[] } | null>(null);
@@ -68,6 +62,13 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const filtered = Object.values(filters).some(Boolean);
   // The forms wait for the list, so loading them doesn't slow it down; asking for one brings them at once.
   const formsReady = !list.isLoading || !!openId || showUnbilled;
+
+  // Said only when it matters, so the page stays quiet.
+  const notes = [
+    filtered && "Totals and export follow the filters.",
+    list.rows.some((t) => t.approvalStatus !== "approved") && "Totals leave out entries that aren’t approved.",
+    list.rows.some((t) => t.myType) && "Totals are the company’s: money given to you shows as Payment in below, and counts there as Out.",
+  ].filter(Boolean);
 
   async function exportXlsx() {
     setExporting(true);
@@ -81,26 +82,11 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   }
 
   return (
-    <div className="space-y-5">
-      {data?.summary && (
-        <div className="grid grid-cols-2 gap-3 phone:grid-cols-6 phone:gap-2 phone:*:col-span-2 phone:[&>:nth-child(n+4)]:col-span-3 lg:grid-cols-5">
-          <Stat label="Money in" value={data.summary.moneyIn} tone="text-emerald-700" />
-          <Stat label="Money out" value={data.summary.moneyOut} hint="Petty cash counts when given, not when spent" hintOnPhone={false} />
-          <Stat label="Net" value={data.summary.net} tone={data.summary.net >= 0 ? "text-money-in" : "text-red-700"} />
-          <Stat label="Purchases" value={data.summary.purchases} hint={`Input GST ${formatINRShort(data.summary.inputGst)}`} />
-          <Stat
-            label="Expenses"
-            value={data.summary.expenses}
-            hint={`Sales ${formatINRShort(data.summary.sales)} · Output GST ${formatINRShort(data.summary.outputGst)}`}
-          />
-        </div>
-      )}
-
+    <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2">
-        <div className="phone:grow">
-          <TransactionFilterBar scope={scope} filters={filters} onChange={setFilters} />
-        </div>
+        {data?.summary && <Totals summary={data.summary} />}
         <div className="ml-auto flex flex-wrap justify-end gap-2 phone:contents phone:*:grow">
+          <TransactionFilterBar scope={scope} filters={filters} onChange={setFilters} />
           {canView && (
             <Button variant="secondary" onClick={exportXlsx} loading={exporting}>
               <Download className="h-4 w-4" /> Export
@@ -117,12 +103,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       </div>
 
       {data?.ownOnly && <p className="text-xs text-muted">You can see the entries you added and the money given to you.</p>}
-      {data?.summary && (
-        <p className="-mt-2 text-xs text-muted">
-          Cards, rows and export follow the filters. Cards count approved entries only.
-          {list.rows.some((t) => t.myType) && " They are the company’s totals: money given to you shows as Payment in below, and counts there as Money out."}
-        </p>
-      )}
+      {data?.summary && notes.length > 0 && <p className="text-xs text-muted">{notes.join(" ")}</p>}
 
       <Card>
         {list.isLoading ? (
@@ -144,94 +125,14 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
             <table className="card-table w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
-                  <th className="px-4 py-2.5 font-medium">Date</th>
-                  <th className="px-4 py-2.5 font-medium">Type</th>
-                  {company && <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Project</th>}
-                  <th className="px-4 py-2.5 font-medium">Party</th>
-                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">Reference</th>
+                  <th colSpan={2} className="px-4 py-2.5 font-medium">Party</th>
+                  <th className="px-4 py-2.5 font-medium">Details</th>
                   <th className="px-4 py-2.5 text-right font-medium">Amount</th>
-                  <th className="w-12 px-2 py-2.5" aria-label="Attachments" />
-                  {canDelete && <th className="w-10 px-1 py-2.5" aria-label="Actions" />}
                 </tr>
               </thead>
               <tbody>
                 {list.rows.map((t) => (
-                  <tr
-                    key={t.id}
-                    tabIndex={0}
-                    onClick={() => setOpenId(t.id)}
-                    onKeyDown={(e) => e.key === "Enter" && setOpenId(t.id)}
-                    className={cn(
-                      "cursor-pointer border-b border-line last:border-0 hover:bg-surface/70 focus:bg-surface/70 focus:outline-none",
-                      t.approvalStatus === "rejected" && "opacity-60",
-                    )}
-                  >
-                    <td data-cell="meta" className="whitespace-nowrap px-4 py-2.5 text-muted phone:order-1 phone:truncate">
-                      {formatDate(t.date)}
-                      {phone && company && ` · ${t.project?.name ?? "Company (office)"}`}
-                    </td>
-                    <td data-cell="meta" className="px-4 py-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={TYPE_TONE[shownType(t)]}>{entryLabel(t)}</Badge>
-                        <ApprovalBadge status={t.approvalStatus} waitingOn={t.waitingOn} />
-                      </div>
-                    </td>
-                    {company && (
-                      <td className="hidden max-w-48 truncate px-4 py-2.5 lg:table-cell">{t.project?.name ?? <span className="text-muted">Company (office)</span>}</td>
-                    )}
-                    <td data-cell="title" className="max-w-56 truncate px-4 py-2.5 phone:font-medium">
-                      {t.type === "party_payment" ? `${t.chargedTo?.name ?? "—"} → ${t.party?.name ?? "—"}` : (t.myType ? t.createdByName ?? "Company (office)" : t.party?.name) ?? (
-                        <>
-                          {t.otherParty && OTHER_PARTY_LABEL}
-                          <span className="text-muted">{t.otherParty ? t.notes && ` · ${t.notes}` : t.notes ?? "—"}</span>
-                        </>
-                      )}
-                    </td>
-                    <td className="hidden px-4 py-2.5 text-muted md:table-cell">
-                      {t.number ?? t.reference ?? "—"}
-                      {t.number && t.reference && <span className="block text-xs">{t.reference}</span>}
-                    </td>
-                    <td data-cell="side" className={cn("num whitespace-nowrap px-4 py-2.5 text-right font-medium", amountTone(shownType(t)))}>
-                      {formatINR(t.total, true)}
-                      {t.billPayment && t.approvalStatus !== "rejected" ? (
-                        <Badge tone={BILL_STATUS_TONE[t.billPayment.status]} className="mt-1 block w-fit ml-auto">
-                          {BILL_PAYMENT_STATUS_LABELS[t.billPayment.status]}
-                        </Badge>
-                      ) : t.paymentMode || t.staffPaymentType ? (
-                        <span className="mt-1 block text-xs font-normal text-muted">
-                          {[t.paymentMode && (PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] ?? t.paymentMode), t.staffPaymentType && STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType]]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-2 py-2.5 text-xs text-muted">
-                      {t.attachmentCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5" title={`${t.attachmentCount} attachment(s)`}>
-                          <Paperclip className="h-3.5 w-3.5" /> {t.attachmentCount}
-                        </span>
-                      )}
-                    </td>
-                    {canDelete && (
-                      <td className="px-1 py-2.5 text-right">
-                        {canDeleteTx(t) && (
-                          <button
-                            type="button"
-                            aria-label="Delete transaction"
-                            title="Delete"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setToDelete(t);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                            className="rounded-md p-1.5 text-muted transition-colors hover:bg-red-50 hover:text-red-700"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
+                  <Row key={t.id} entry={t} company={company} onOpen={() => setOpenId(t.id)} />
                 ))}
               </tbody>
             </table>
@@ -240,12 +141,6 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
         )}
       </Card>
 
-      <DeleteTransactionDialog
-        scope={scope}
-        transaction={toDelete}
-        onClose={() => setToDelete(null)}
-        onDeleted={() => toDelete?.id === openId && setOpenId(null)}
-      />
       {formsReady && (
         <>
           <TransactionDetailDrawer
@@ -311,14 +206,82 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   );
 }
 
-function Stat({ label, value, tone, hint, hintOnPhone = true }: { label: string; value: number; tone?: string; hint?: string; hintOnPhone?: boolean }) {
+/** One entry: who, what for and how much. The rest is in the drawer it opens. */
+function Row({ entry: t, company, onOpen }: { entry: TransactionRow; company: boolean; onOpen: () => void }) {
+  const name = entryName(t);
+  const label = entryLabel(t);
+  const details = entryDetails(t);
+  const number = t.number ?? t.reference;
+  const kind = [name !== label && label, t.staffPaymentType && STAFF_PAYMENT_TYPE_LABELS[t.staffPaymentType], number && `#${number}`].filter(Boolean).join(" · ");
+  const bill = t.approvalStatus !== "rejected" ? t.billPayment : null;
   return (
-    <Card className="p-4 phone:px-3 phone:py-2.5 lg:p-5">
-      <p className="text-[13px] text-muted">{label}</p>
-      <p className={cn("num mt-2 text-2xl font-semibold tracking-[-0.015em] phone:mt-0.5 phone:text-lg", tone)} title={formatINR(value, true)}>
+    <tr
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => e.key === "Enter" && onOpen()}
+      className={cn("cursor-pointer border-b border-line last:border-0 hover:bg-surface/70 focus:bg-surface/70 focus:outline-none", t.approvalStatus === "rejected" && "opacity-60")}
+    >
+      <td data-cell="check" className="w-px py-2.5 pl-4">
+        <EntryTile entry={t} />
+      </td>
+      <td data-cell="title" className="w-2/5 px-3 py-2.5">
+        <span className="font-medium phone:line-clamp-2">{name}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+          {kind}
+          {t.attachmentCount > 0 && (
+            <span className="inline-flex items-center gap-0.5" title={`${t.attachmentCount} attachment(s)`}>
+              <Paperclip className="h-3 w-3" aria-hidden /> {t.attachmentCount}
+            </span>
+          )}
+          <ApprovalBadge status={t.approvalStatus} waitingOn={t.waitingOn} />
+        </span>
+      </td>
+      <td data-cell={company || details ? "wide" : undefined} className="max-w-md px-4 py-2.5 phone:text-[13px] phone:text-text-2">
+        {company && <span className="block phone:truncate">{t.project?.name ?? "Company (office)"}</span>}
+        {details ? <span className={cn("line-clamp-2 phone:line-clamp-1", company && "text-xs text-muted")}>{details}</span> : !company && <span className="text-muted">—</span>}
+      </td>
+      <td data-cell="amount" className="whitespace-nowrap px-4 py-2.5 text-right">
+        <span className={cn("num block font-semibold", shownType(t) === "payment_in" && "text-money-in")}>{formatMoney(t.total)}</span>
+        {bill ? (
+          <Badge tone={BILL_STATUS_TONE[bill.status]} className="mt-1">
+            {bill.status === "paid" ? "Paid" : bill.balanceDue === t.total ? "Unpaid" : `Unpaid ${formatMoney(bill.balanceDue)}`}
+          </Badge>
+        ) : t.paymentMode ? (
+          <Badge className="mt-1">{PAYMENT_MODE_LABELS[t.paymentMode as keyof typeof PAYMENT_MODE_LABELS] ?? t.paymentMode}</Badge>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+/** Cash in hand from these entries, and what they earn: before GST, like the margin on the project's dashboard. */
+function Totals({ summary: s }: { summary: TransactionSummary }) {
+  const sales = round2(s.sales - s.outputGst);
+  const cost = round2(s.purchases + s.expenses + (s.salaries ?? 0) - s.inputGst);
+  return (
+    <div className="flex gap-3 phone:grid phone:w-full phone:grid-cols-2 phone:gap-2">
+      <Total label="Balance" value={s.net} parts={[["In", s.moneyIn], ["Out", s.moneyOut]]} />
+      <Total label="Margin" hint="before GST" value={round2(sales - cost)} parts={[["Sales", sales], ["Expense", cost]]} />
+    </div>
+  );
+}
+
+function Total({ label, hint, value, parts }: { label: string; hint?: string; value: number; parts: [string, number][] }) {
+  return (
+    <Card className="min-w-56 px-4 py-3 phone:min-w-0 phone:px-3 phone:py-2.5">
+      <p className="text-[13px] text-muted">
+        {label} {hint && <span className="text-xs">({hint})</span>}
+      </p>
+      <p className={cn("num mt-0.5 text-xl font-semibold tracking-[-0.015em] phone:text-lg", value > 0 && "text-money-in", value < 0 && "text-red-700")} title={formatINR(value, true)}>
         {formatINRShort(value)}
       </p>
-      {hint && <p className={cn("mt-1 text-xs text-muted phone:mt-0.5 phone:text-[11px]", !hintOnPhone && "phone:hidden")}>{hint}</p>}
+      <p className="mt-1 flex gap-x-4 text-xs text-muted phone:flex-col">
+        {parts.map(([name, amount]) => (
+          <span key={name} title={formatINR(amount, true)} className="whitespace-nowrap phone:flex phone:justify-between">
+            {name} <span className="num font-medium text-text-2">{formatINRShort(amount)}</span>
+          </span>
+        ))}
+      </p>
     </Card>
   );
 }

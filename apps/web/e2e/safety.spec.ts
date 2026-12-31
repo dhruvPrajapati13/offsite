@@ -51,6 +51,7 @@ test("a dropped connection saves once, a stale edit is refused, and both show in
   await expect(page.getByText("9000000001")).toBeVisible();
   await expect(page.getByText("Added project")).toHaveCount(1);
   await shot(page, "safety-2-activity");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByLabel("Kind of record").selectOption("project");
   await expect(page.getByText("Changed company")).toHaveCount(0);
 

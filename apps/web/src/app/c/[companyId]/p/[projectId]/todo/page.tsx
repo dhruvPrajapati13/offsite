@@ -7,7 +7,7 @@ import { addDaysIso } from "@offsite/shared";
 import { usePermission } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Checkbox, Input, Select } from "@/components/ui/form";
 import { Card, EmptyState, ErrorState, Spinner, segItem, segTrack } from "@/components/ui/misc";
 import { todayIso } from "@/features/tasks/api";
@@ -82,33 +82,38 @@ function ProjectTodos() {
             search={<Input aria-label="Search to-dos" placeholder="Search to-dos" className="w-56" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />}
             count={[filter.due, filter.person, filter.type].filter(Boolean).length}
             onClear={() => setFilter((f) => ({ ...NO_FILTER, search: f.search }))}
-            phoneClear
           >
-            <Select aria-label="Due" className="w-40" value={filter.due} onChange={(e) => setFilter((f) => ({ ...f, due: e.target.value as keyof typeof DUE }))}>
-              {Object.entries(DUE).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="Assigned to" className="w-40" value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
-              <option value="">Anyone</option>
-              <option value="none">Unassigned</option>
-              {people.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-            {!!types.data?.length && (
-              <Select aria-label="Type" className="w-40" value={filter.type} onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value }))}>
-                <option value="">Any type</option>
-                {types.data.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
+            <FilterField label="Due">
+              <Select value={filter.due} onChange={(e) => setFilter((f) => ({ ...f, due: e.target.value as keyof typeof DUE }))}>
+                {Object.entries(DUE).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
                   </option>
                 ))}
               </Select>
+            </FilterField>
+            <FilterField label="Assigned to">
+              <Select value={filter.person} onChange={(e) => setFilter((f) => ({ ...f, person: e.target.value }))}>
+                <option value="">Anyone</option>
+                <option value="none">Unassigned</option>
+                {people.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+            {!!types.data?.length && (
+              <FilterField label="Type">
+                <Select value={filter.type} onChange={(e) => setFilter((f) => ({ ...f, type: e.target.value }))}>
+                  <option value="">Any type</option>
+                  {types.data.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              </FilterField>
             )}
           </FilterBar>
         </div>

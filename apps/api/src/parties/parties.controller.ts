@@ -178,7 +178,7 @@ export class PartiesController {
     const existing = await this.findParty(member, partyId);
     await claimVersion(this.prisma, 'party', partyId);
     const { aadhaarFileIds, panFileIds, ...fields } = body;
-    const links = await this.links(member, body);
+    const links = await this.links(member, body, existing.departmentId);
     const party = await this.prisma.$transaction(async (tx) => {
       // Left empty, the party keeps the ID it has.
       const code = existing.code && (!body.code || body.code === existing.code) ? existing.code : await claimPartyCode(tx, member.companyId, body.code, partyId);
@@ -345,14 +345,14 @@ export class PartiesController {
     throw new ForbiddenException("Your role doesn't allow this action");
   }
 
-  /** The login, role and department a party points at, checked against the company's. */
-  private async links(member: MemberContext, body: PartyBody) {
-    const [memberId, roleId, department] = await Promise.all([
+  /** The login, role and department a party points at, checked against the company's. The department it already has may since be deleted. */
+  private async links(member: MemberContext, body: PartyBody, department: string | null = null) {
+    const [memberId, roleId, departmentOk] = await Promise.all([
       partyMemberId(this.prisma, member.companyId, body),
       this.partyRoleId(member, body),
-      body.departmentId ? this.prisma.department.count({ where: { id: body.departmentId, companyId: member.companyId, deletedAt: null } }) : 1,
+      body.departmentId && body.departmentId !== department ? this.prisma.department.count({ where: { id: body.departmentId, companyId: member.companyId, deletedAt: null } }) : 1,
     ]);
-    if (!department) throw new BadRequestException({ message: 'Pick a valid department', errors: [{ path: 'departmentId', message: 'Pick a valid department' }] });
+    if (!departmentOk) throw new BadRequestException({ message: 'Pick a valid department', errors: [{ path: 'departmentId', message: 'Pick a valid department' }] });
     return { memberId, roleId };
   }
 

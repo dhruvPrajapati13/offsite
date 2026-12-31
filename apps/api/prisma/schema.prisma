@@ -502,6 +502,7 @@ enum PartyType {
   labour_contractor
   staff // own staff paid petty cash or salary from a project (not a company member)
   worker
+  other // anyone who fits none of the above; their money works like a supplier's
 }
 
 /**

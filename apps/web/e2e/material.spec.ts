@@ -155,7 +155,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await shot(page, "mat-06-bill");
   await bill.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Material purchase added")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "₹1,58,120.00" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /^₹1,58,120/ })).toBeVisible();
 
   // Pay the bill: it shows Unpaid with its balance due, "+ Payment out" in cash settles it, and it reads Paid.
   await page.getByRole("row", { name: /Material purchase.*Unpaid/ }).click();
@@ -201,7 +201,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await shot(page, "mat-06d-petty-cash");
   await staffPay.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Payment out saved")).toBeVisible();
-  await expect(page.getByText("Cash · Petty cash")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Payment out · Petty cash.*₹500.*Cash/ })).toBeVisible();
 
   await expect(async () => {
     await page.getByRole("button", { name: "Transaction", exact: true }).click();
@@ -219,7 +219,7 @@ test("material request, receive, use, transfer, bill and return", async ({ page 
   await ret.getByLabel("Note").fill("10 bags hard and torn on arrival");
   await ret.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Material return saved")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "₹3,350.00" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Material return.*₹3,350/ })).toBeVisible();
 
   // Material history and reports.
   await page.goto(`/c/${companyId}/p/${towerA}/material`);

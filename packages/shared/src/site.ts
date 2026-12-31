@@ -36,7 +36,7 @@ export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 10
 // ---------- Parties ----------
 /** Front and back of a card. */
 const identityFileIds = z.array(z.uuid()).max(2, 'Attach up to 2 files').default([]);
-export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor', 'staff', 'worker'] as const;
+export const PARTY_TYPES = ['client', 'vendor', 'subcontractor', 'labour_contractor', 'staff', 'worker', 'other'] as const;
 export type PartyType = (typeof PARTY_TYPES)[number];
 export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   client: 'Client',
@@ -45,6 +45,7 @@ export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   labour_contractor: 'Labour contractor',
   staff: 'Staff',
   worker: 'Worker',
+  other: 'Other',
 };
 /** What a party is, for display: a staff party with a company role (Supervisor, HR, ...) shows the role. */
 export const partyTypeLabel = (p: { type: PartyType; role?: { name: string } | null }) => p.role?.name ?? PARTY_TYPE_LABELS[p.type];

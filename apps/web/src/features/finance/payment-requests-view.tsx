@@ -11,7 +11,7 @@ import { formatDate, formatINR } from "@/lib/format";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/components/ui/filter-bar";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Select } from "@/components/ui/form";
 import { SearchSelect } from "@/components/ui/search-select";
 import { Card, EmptyState, ErrorState, LoadMore, Spinner } from "@/components/ui/misc";
@@ -63,9 +63,8 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
 
       <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2">
         <FilterBar count={Object.values(filters).filter(Boolean).length} onClear={() => setFilters(EMPTY)}>
-          <label className="text-xs text-muted">
-            <span className="mb-1 block">Status</span>
-            <Select className="w-44" value={filters.status} onChange={set("status")}>
+          <FilterField label="Status">
+            <Select value={filters.status} onChange={set("status")}>
               <option value="">Any status</option>
               {PAYMENT_REQUEST_STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -73,10 +72,9 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
                 </option>
               ))}
             </Select>
-          </label>
-          <label className="text-xs text-muted">
-            <span className="mb-1 block">For</span>
-            <Select className="w-52" value={filters.kind} onChange={set("kind")}>
+          </FilterField>
+          <FilterField label="For">
+            <Select value={filters.kind} onChange={set("kind")}>
               <option value="">Anything</option>
               {PAYMENT_REQUEST_KINDS.map((k) => (
                 <option key={k} value={k}>
@@ -84,23 +82,20 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
                 </option>
               ))}
             </Select>
-          </label>
-          <div className="text-xs text-muted">
-            <span className="mb-1 block">Party</span>
+          </FilterField>
+          <FilterField label="Party" as="div">
             <SearchSelect
               aria-label="Party"
-              className="w-52"
               value={filters.partyId}
               placeholder="Any party"
               searchPlaceholder="Search parties"
               options={[{ value: "", label: "Any party" }, ...(parties.data ?? []).map((p) => ({ value: p.id, label: p.name, hint: partyTypeLabel(p) }))]}
               onChange={(value) => set("partyId")({ target: { value } })}
             />
-          </div>
+          </FilterField>
           {!projectId && (
-            <label className="text-xs text-muted">
-              <span className="mb-1 block">Project</span>
-              <Select className="w-52" value={filters.projectId} onChange={set("projectId")}>
+            <FilterField label="Project">
+              <Select value={filters.projectId} onChange={set("projectId")}>
                 <option value="">All</option>
                 <option value="company">Company (office) only</option>
                 {projects.data?.map((p) => (
@@ -109,7 +104,7 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
                   </option>
                 ))}
               </Select>
-            </label>
+            </FilterField>
           )}
         </FilterBar>
         <div className="flex gap-2 phone:contents phone:*:grow">

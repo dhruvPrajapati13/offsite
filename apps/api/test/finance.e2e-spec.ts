@@ -413,6 +413,20 @@ describe('Company Finance (e2e)', () => {
         const bad = await as(owner.token).post(url()).send({ ...body, [field]: value }).expect(400);
         expect(bad.body.errors[0].path).toBe(field);
       }
+
+      // The party form doesn't show the department: one deleted since doesn't get in the way of an edit.
+      await as(owner.token).del(`/companies/${owner.companyId}/masters/departments/${department}`).expect(204);
+      await as(owner.token).patch(`${url()}/${saved.id}`).send({ ...body, name: 'Ravi Kumar' }).expect(200);
+    });
+
+    it('takes a party of another type, whose balance reads like a supplier’s', async () => {
+      const other = (await as(owner.token).post(url()).send({ type: 'other', name: 'Village Panchayat' }).expect(201)).body;
+      await as(owner.token).post(`${c}/transactions`).send({ type: 'payment_out', date: '2026-11-20', partyId: other.id, amount: 1200, paymentMode: 'cash' }).expect(201);
+      expect((await as(owner.token).get(`${url()}?type=other`).expect(200)).body).toMatchObject([{ id: other.id, type: 'other' }]);
+      const row = (await as(owner.token).get(`${c}/parties`).expect(200)).body.find((p: { id: string }) => p.id === other.id);
+      expect(row).toMatchObject({ type: 'other', balance: 1200, paid: 1200 });
+      const listed = (await as(owner.token).get(`/companies/${owner.companyId}/finance/parties`).expect(200)).body.find((p: { id: string }) => p.id === other.id);
+      expect(listed).toMatchObject({ balance: 1200, status: 'advance_paid' });
     });
 
     it('numbers parties itself, takes a typed ID, and refuses one in use', async () => {
