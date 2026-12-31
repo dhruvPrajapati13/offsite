@@ -10,7 +10,7 @@ export type EntryKind =
 interface EntryOption {
   kind: EntryKind;
   label: string;
-  hint: string;
+  hint?: string;
   /** What it needs besides the right to enter money. */
   needs?: "projectEdit" | "moneyEdit" | "subcontracts" | "equipment";
 }
@@ -53,6 +53,21 @@ export const ENTRY_GROUPS: { title: string; items: EntryOption[] }[] = [
       { kind: "i_received", label: "I received", hint: "A party gave you money" },
     ],
   },
+];
+
+/** What a Supervisor enters: the site's expenses, and their own money. */
+export const SITE_GROUPS: { title: string; items: EntryOption[] }[] = [
+  {
+    title: "Expense",
+    items: [
+      { kind: "material_purchase", label: "Material purchase" },
+      { kind: "material_return", label: "Material return" },
+      { kind: "material_transfer", label: "Material transfer", needs: "projectEdit" },
+      { kind: "other_expense", label: "Other expense" },
+      { kind: "equipment_expense", label: "Equipment expense", needs: "equipment" },
+    ],
+  },
+  { title: "My account", items: [{ kind: "i_paid", label: "I paid" }, { kind: "i_received", label: "I received" }] },
 ];
 
 /** What only a project can have. Entered from company Finance, the project is picked first. */

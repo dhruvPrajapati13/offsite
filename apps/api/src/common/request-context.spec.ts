@@ -7,6 +7,7 @@ const member = (over: Partial<MemberContext> = {}): MemberContext => ({
   userId: 'u1',
   roleId: 'r1',
   isAdmin: false,
+  siteStaff: false,
   allProjects: false,
   permissions: {},
   ...over,

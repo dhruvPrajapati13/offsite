@@ -9,6 +9,7 @@ import { CurrentMember, hasPermission, RequirePermission, type MemberContext } f
 import { getAccessibleProject } from '../common/project-access.js';
 import { isCompanyMoney, touchesParty } from '../common/money.js';
 import { ownEntries, seenBy, typeFilter } from '../common/own-transactions.js';
+import { assertNotSiteStaff, assertSiteStaffEntry } from '../common/site-staff.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { TRANSACTION_INCLUDE, TransactionsService, type TransactionBody } from './transactions.service.js';
@@ -184,6 +185,7 @@ export class TransactionsController {
   @RequirePermission('finance', 'create')
   async create(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: transactionSchema }) body: TransactionBody) {
     await getAccessibleProject(this.prisma, member, projectId);
+    await assertSiteStaffEntry(this.prisma, member, body);
     const id = await this.transactions.create(member, projectId, body);
     return this.detail(member, projectId, id);
   }
@@ -215,6 +217,7 @@ export class TransactionsController {
   @Post('write-off')
   @RequirePermission('finance', 'edit')
   async writeOff(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
+    assertNotSiteStaff(member);
     await getAccessibleProject(this.prisma, member, projectId);
     return this.detail(member, projectId, await this.transactions.writeOff(member, this.scope(member, projectId), body));
   }

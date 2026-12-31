@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
 import { PAYMENT_MODE_LABELS, round2, STAFF_PAYMENT_TYPE_LABELS } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { formatINR, formatINRShort, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -46,6 +46,8 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   const company = !("projectId" in scope);
   const canView = usePermission(moneyModule(scope), "view");
   const canCreate = usePermission(moneyModule(scope), "create");
+  // Supervisors get the list and their own few entries; totals and company payments are for the office.
+  const site = useSiteStaff();
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY_FILTERS);
   const [adding, setAdding] = useState<EntryKind | null>(null);
   const [editing, setEditing] = useState<TransactionDetail | null>(null);
@@ -86,7 +88,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 phone:gap-2">
-        {data?.summary && <Totals summary={data.summary} />}
+        {!site && data?.summary && <Totals summary={data.summary} />}
         <div className="ml-auto flex flex-wrap justify-end gap-2 phone:contents phone:*:grow">
           <TransactionFilterBar scope={scope} filters={filters} onChange={setFilters} />
           {canView && (
@@ -105,7 +107,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
       </div>
 
       {data?.ownOnly && <p className="text-xs text-muted">You can see the entries you added and the money given to you.</p>}
-      {data?.summary && notes.length > 0 && <p className="text-xs text-muted">{notes.join(" ")}</p>}
+      {!site && data?.summary && notes.length > 0 && <p className="text-xs text-muted">{notes.join(" ")}</p>}
 
       <Card>
         {list.isLoading ? (
@@ -154,7 +156,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
               setEditing(t);
             }}
             onOpen={setOpenId}
-            onPayOut={(bill) => {
+            onPayOut={site ? undefined : (bill) => {
               setOpenId(null);
               setPayOut({
                 type: bill.type === "sales_invoice" ? "payment_in" : "payment_out",

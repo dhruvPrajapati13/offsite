@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { usePermission } from "@/lib/company";
+import { usePermission, useSiteStaff } from "@/lib/company";
 import { loadPart } from "@/lib/load-part";
 import { cn } from "@/lib/utils";
 import { RequirePermission } from "@/components/common/guard";
@@ -36,13 +36,16 @@ const VIEWS = [
 function ProjectMoney() {
   const { projectId } = useParams<{ projectId: string }>();
   const param = useSearchParams().get("view");
-  const view = VIEWS.some((v) => v.key === param) ? param : null;
+  // Proforma invoices are the office's; a Supervisor has the other two.
+  const site = useSiteStaff();
+  const views = VIEWS.filter((v) => !site || v.key !== "proformas");
+  const view = views.some((v) => v.key === param) ? param : null;
   const pathname = usePathname();
   const router = useRouter();
   return (
     <div className="space-y-5">
-      <div className={cn(segTrack, "phone:w-full")} role="tablist" aria-label="Transactions, proforma invoices and payment requests">
-        {VIEWS.map((v) => (
+      <div className={cn(segTrack, "phone:w-full")} role="tablist" aria-label={views.map((v) => v.label).join(", ")}>
+        {views.map((v) => (
           <button key={v.label} type="button" role="tab" aria-selected={view === v.key} className={segItem(view === v.key, "phone:flex-1 phone:px-1.5 phone:py-1 phone:text-[13px] phone:leading-4 phone:whitespace-normal")} onClick={() => router.replace(v.key ? `${pathname}?view=${v.key}` : pathname, { scroll: false })}>
             {v.label}
           </button>

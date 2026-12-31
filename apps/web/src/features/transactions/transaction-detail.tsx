@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { PAYMENT_MODE_LABELS, STAFF_PAYMENT_TYPE_LABELS, TRANSACTION_TYPE_LABELS, WRITE_OFF_KIND_LABELS } from "@offsite/shared";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
@@ -53,6 +53,7 @@ export function TransactionDetailDrawer({
   const [confirm, setConfirm] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const canRequest = usePermission(moneyModule(scope), "create");
+  const site = useSiteStaff();
   const [writingOff, setWritingOff] = useState(false);
   const [settling, setSettling] = useState(false);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -247,7 +248,7 @@ export function TransactionDetailDrawer({
                     <Plus className="h-4 w-4" /> Payment request
                   </Button>
                 )}
-                {canEdit && t.approvalStatus === "approved" && (
+                {canEdit && !site && t.approvalStatus === "approved" && (
                   <Button variant="ghost" onClick={() => setWritingOff(true)}>
                     Write off the balance
                   </Button>

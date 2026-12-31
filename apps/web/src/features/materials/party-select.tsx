@@ -17,6 +17,7 @@ export function PartySelect({
   type,
   first = type ?? "vendor",
   exclude,
+  without,
   label = type === "client" ? "Client" : "Party",
 }: {
   value: string;
@@ -28,13 +29,15 @@ export function PartySelect({
   first?: PartyType;
   /** Left out, e.g. the party on the other end. */
   exclude?: string;
+  /** Types not offered. */
+  without?: readonly PartyType[];
   label?: string;
 }) {
   const parties = useParties(type);
   // Creating a party needs Finance "create" (same as the Party tab).
   const canCreate = usePermission("finance", "create");
   const [creating, setCreating] = useState(false);
-  const sorted = pickable(parties.data, value).filter((p) => p.id !== exclude).sort((a, b) => (a.type === first ? 0 : 1) - (b.type === first ? 0 : 1) || a.name.localeCompare(b.name));
+  const sorted = pickable(parties.data, value).filter((p) => p.id !== exclude && !without?.includes(p.type)).sort((a, b) => (a.type === first ? 0 : 1) - (b.type === first ? 0 : 1) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-1">
       <SearchSelect

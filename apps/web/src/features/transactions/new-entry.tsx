@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { TRANSACTION_TYPE_LABELS, type BillType } from "@offsite/shared";
-import { useCompanyId } from "@/lib/company";
+import { useCompanyId, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { WorkBillFormDrawer } from "@/features/orders/work-bill-form";
 import { useProject } from "@/features/projects/api";
 import { useOpenBills, type OpenBill, type TxScope } from "./api";
 import { FORM_TYPES, PROJECT_ONLY, type EntryKind } from "./entry-kinds";
+import { MyMoneyDrawer } from "./my-money-form";
 import { PartyPaymentDrawer } from "./party-payment-form";
 import { TransactionFormDrawer } from "./transaction-form";
 import { WriteOffDialog } from "./write-off";
@@ -31,9 +32,11 @@ import { WriteOffDialog } from "./write-off";
 export function NewEntry({ kind, scope, onClose }: { kind: EntryKind; scope: TxScope; onClose: () => void }) {
   const [picked, setPicked] = useState<string | null | undefined>("projectId" in scope ? scope.projectId : undefined);
   const projectOnly = PROJECT_ONLY.includes(kind);
+  const ownMoney = useSiteStaff() && (kind === "i_paid" || kind === "i_received");
   // The other forms ask for the project themselves.
-  if (picked === undefined && (projectOnly || kind === "i_paid")) return <ProjectPickerDialog projectOnly={projectOnly} onPick={setPicked} onClose={onClose} />;
+  if (picked === undefined && (projectOnly || ownMoney || kind === "i_paid")) return <ProjectPickerDialog projectOnly={projectOnly} onPick={setPicked} onClose={onClose} />;
 
+  if (ownMoney) return <MyMoneyDrawer scope={scope} projectId={picked ?? null} received={kind === "i_received"} onClose={onClose} />;
   const type = FORM_TYPES[kind];
   if (type) return <TransactionFormDrawer scope={scope} type={type} equipment={kind === "equipment_expense"} onClose={onClose} />;
   if (kind === "party_payment") return <PartyPaymentDrawer scope={scope} onClose={onClose} />;

@@ -3,19 +3,19 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProjectTabs } from "@/features/projects/tabs";
-import { usePermission } from "@/lib/company";
+import { usePermission, useSiteStaff } from "@/lib/company";
 import { Button } from "@/components/ui/button";
 import { Menu } from "@/components/ui/menu";
 import { moneyModule, type TxScope } from "./api";
-import { ENTRY_GROUPS, PROJECT_ONLY, type EntryKind } from "./entry-kinds";
+import { ENTRY_GROUPS, PROJECT_ONLY, SITE_GROUPS, type EntryKind } from "./entry-kinds";
 
-/** "+ Transaction": everything this person may enter, in groups. */
+/** "+ Transaction": everything this person may enter, in groups. A Supervisor gets a short list. */
 export function AddTransactionMenu({ scope, onPick }: { scope: TxScope; onPick: (kind: EntryKind) => void }) {
   const [billWork, seeRates] = [usePermission("subcontracts", "create"), usePermission("finance", "view")];
   const allowed = { projectEdit: usePermission("project", "edit"), moneyEdit: usePermission(moneyModule(scope), "edit"), subcontracts: billWork && seeRates, equipment: usePermission("equipment") };
   const material = useProjectTabs().some((t) => t.slug === "material") || !("projectId" in scope);
   const onProjects = usePermission("finance", "create");
-  const groups = ENTRY_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => (material || !i.kind.startsWith("material_")) && (!i.needs || allowed[i.needs]) && (onProjects || !PROJECT_ONLY.includes(i.kind))) })).filter((g) => g.items.length);
+  const groups = (useSiteStaff() ? SITE_GROUPS : ENTRY_GROUPS).map((g) => ({ ...g, items: g.items.filter((i) => (material || !i.kind.startsWith("material_")) && (!i.needs || allowed[i.needs]) && (onProjects || !PROJECT_ONLY.includes(i.kind))) })).filter((g) => g.items.length);
   return (
     <Menu
       title="New transaction"

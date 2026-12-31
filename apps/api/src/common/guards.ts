@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { can, type ProjectSection, type ProjectSections, type PermissionMatrix } from '@offsite/shared';
+import { can, isSiteStaff, type ProjectSection, type ProjectSections, type PermissionMatrix } from '@offsite/shared';
 import { sectionMember } from './project-access.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { config } from '../config.js';
@@ -83,6 +83,7 @@ export class AuthGuard implements CanActivate {
         userId: membership.userId,
         roleId: membership.roleId,
         isAdmin: membership.role.isAdmin,
+        siteStaff: isSiteStaff(membership.role),
         allProjects: membership.allProjects,
         permissions: (membership.role.permissions ?? {}) as PermissionMatrix,
         projectSections: overrides,

@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { Plus, Wallet } from "lucide-react";
 import { STAFF_PAYMENT_TYPE_LABELS, type TransactionType } from "@offsite/shared";
-import { usePermission } from "@/lib/company";
+import { usePermission, useSiteStaff } from "@/lib/company";
 import { formatINR } from "@/lib/format";
 import { usePreload } from "@/lib/load-part";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { useMyPettyCash, type LedgerEntry } from "@/features/finance/api";
-import { loadMoneyForms, TransactionFormDrawer } from "@/features/transactions/lazy";
+import { loadMoneyForms, NewEntry, TransactionFormDrawer } from "@/features/transactions/lazy";
 import type { PaymentPrefill } from "@/features/transactions/transaction-form";
 
 const COMPANY_SCOPE = { company: true } as const;
@@ -23,6 +23,8 @@ export default function MyPettyCashPage() {
   const q = useMyPettyCash();
   const canCreate = usePermission("companyFinance", "create");
   const [adding, setAdding] = useState<{ type: TransactionType; prefill: PaymentPrefill } | null>(null);
+  const site = useSiteStaff();
+  const [ownMoney, setOwnMoney] = useState<"i_paid" | "i_received" | null>(null);
   usePreload(loadMoneyForms);
 
   if (q.isLoading) return <Spinner label="Loading your petty cash" />;
@@ -58,7 +60,17 @@ export default function MyPettyCashPage() {
             </Card>
           </div>
 
-          {canCreate && (
+          {canCreate && site && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setOwnMoney("i_paid")}>
+                <Plus className="h-4 w-4" /> I paid
+              </Button>
+              <Button variant="secondary" onClick={() => setOwnMoney("i_received")}>
+                <Plus className="h-4 w-4" /> I received
+              </Button>
+            </div>
+          )}
+          {canCreate && !site && (
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => setAdding({ type: "expense", prefill: { chargedToPartyId: a.party.id } })}>
                 <Plus className="h-4 w-4" /> Add site expense
@@ -83,6 +95,7 @@ export default function MyPettyCashPage() {
         </section>
       ))}
       <p className="text-xs text-muted">Entries waiting for approval are shown but don&rsquo;t change your balance until they&rsquo;re approved. The Admin is told about everything you spend.</p>
+      {ownMoney && <NewEntry kind={ownMoney} scope={COMPANY_SCOPE} onClose={() => setOwnMoney(null)} />}
       {adding && <TransactionFormDrawer scope={COMPANY_SCOPE} type={adding.type} prefill={adding.prefill} onClose={() => setAdding(null)} />}
     </div>
   );

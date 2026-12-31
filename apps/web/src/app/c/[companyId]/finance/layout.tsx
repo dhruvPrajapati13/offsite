@@ -5,6 +5,7 @@ import { SectionLinks } from "@/components/layout/section-links";
 import { useParams, usePathname } from "next/navigation";
 import { RequirePermission } from "@/components/common/guard";
 import { useMyPettyCash } from "@/features/finance/api";
+import { useSiteStaff } from "@/lib/company";
 import { PageHeader } from "@/components/ui/misc";
 
 const TABS = [
@@ -26,6 +27,7 @@ function FinanceWorkspace({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const base = `/c/${companyId}/finance`;
   const mine = useMyPettyCash();
+  const site = useSiteStaff();
   const holdsPettyCash = (mine.data?.accounts.length ?? 0) > 0;
   const onMyPettyCash = pathname.startsWith(`${base}/${MY_PETTY_CASH}`);
 
@@ -36,7 +38,7 @@ function FinanceWorkspace({ children }: { children: React.ReactNode }) {
         title="Finance"
         base={base}
         sections={[
-          ...TABS,
+          ...TABS.filter((t) => !site || t.slug !== "proformas"),
           ...(holdsPettyCash || onMyPettyCash ? [{ slug: MY_PETTY_CASH, label: "My petty cash", icon: Wallet }] : []),
         ]}
       />

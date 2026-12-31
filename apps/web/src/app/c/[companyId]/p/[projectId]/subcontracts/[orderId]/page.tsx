@@ -7,7 +7,7 @@ import { ArrowLeft, Pencil, Plus, Printer, Ruler } from "lucide-react";
 import { toast } from "sonner";
 import { round3, type OrderStatus, type WorkOrderItemView } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { usePreload } from "@/lib/load-part";
 import { RequirePermission } from "@/components/common/guard";
@@ -48,6 +48,8 @@ function OrderView() {
   const canEdit = usePermission("subcontracts", "edit");
   const mayCreate = usePermission("subcontracts", "create");
   const finCreate = usePermission("finance", "create");
+  const site = useSiteStaff();
+  const canPay = finCreate && !site;
   const finEdit = usePermission("finance", "edit");
   const finDelete = usePermission("finance", "delete");
   const [tab, setTab] = useState<"work" | "bills" | "details">("work");
@@ -178,7 +180,7 @@ function OrderView() {
                       <p className="text-xs text-muted">{formatDate(b.date)} · {b.lines.map((l) => `${fmtQty(l.quantity)} ${itemName(l.itemId)?.unit ?? ""} ${itemName(l.itemId)?.description ?? ""}`).join(", ")}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      {approved && b.dueNow > 0 && finCreate && <Button size="sm" onClick={() => setOpen({ kind: "pay", bill: b })}><Plus className="h-3.5 w-3.5" /> Payment out</Button>}
+                      {approved && b.dueNow > 0 && canPay && <Button size="sm" onClick={() => setOpen({ kind: "pay", bill: b })}><Plus className="h-3.5 w-3.5" /> Payment out</Button>}
                       <RowMenu
                         label={`Actions for bill ${b.reference ?? formatDate(b.date)}`}
                         items={[

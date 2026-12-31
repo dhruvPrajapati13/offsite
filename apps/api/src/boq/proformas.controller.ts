@@ -4,6 +4,7 @@ import { proformaListQuerySchema, proformaSchema, requiredDate, type ProformaBod
 import { PrismaService } from '../prisma/prisma.service.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { assertNotSiteStaff } from '../common/site-staff.js';
 import { ProformasService } from './proformas.service.js';
 
 const uuid = { schema: z.uuid() };
@@ -34,6 +35,7 @@ export class ProformasController {
   @Post()
   @RequirePermission('finance', 'create')
   async create(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: proformaSchema }) body: ProformaBody) {
+    assertNotSiteStaff(m);
     await getAccessibleProject(this.prisma, m, projectId);
     return this.proformas.detail(m, projectId, await this.proformas.save(m, projectId, body));
   }
@@ -41,6 +43,7 @@ export class ProformasController {
   @Patch(':id')
   @RequirePermission('finance', 'create')
   async update(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string, @Body({ schema: proformaSchema }) body: ProformaBody) {
+    assertNotSiteStaff(m);
     await getAccessibleProject(this.prisma, m, projectId);
     return this.proformas.detail(m, projectId, await this.proformas.save(m, projectId, body, id));
   }
@@ -48,6 +51,7 @@ export class ProformasController {
   @Post(':id/convert')
   @RequirePermission('finance', 'create')
   async convert(@CurrentMember() m: MemberContext, @Param('projectId', uuid) projectId: string, @Param('id', uuid) id: string, @Body({ schema: dateBody }) body: z.output<typeof dateBody>) {
+    assertNotSiteStaff(m);
     await getAccessibleProject(this.prisma, m, projectId);
     return { invoiceId: await this.proformas.convert(m, projectId, id, body.date) };
   }

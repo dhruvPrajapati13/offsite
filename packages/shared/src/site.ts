@@ -193,8 +193,9 @@ export const MONEY_OUT_TYPES: readonly TransactionKind[] = ['payment_out', 'expe
 export const MONEY_IN_TYPES: readonly TransactionKind[] = ['payment_in'];
 /** Payments and notes carry a number of their own (PAY-1, DN-1, CN-1, ...). */
 export const NUMBER_PREFIXES: Partial<Record<TransactionKind, string>> = {
-  payment_in: 'PAY-', payment_out: 'PAY-', debit_note: 'DN-', credit_note: 'CN-', party_payment: 'PP-', write_off_payable: 'JV-', write_off_receivable: 'JV-',
+  payment_in: 'PAY-', payment_out: 'PAY-', debit_note: 'DN-', credit_note: 'CN-', party_payment: 'PP-', expense: 'RE-', write_off_payable: 'JV-', write_off_receivable: 'JV-',
 };
+/** Always numbered. An expense gets a receipt number only when a Supervisor enters it. */
 export const NUMBERED_TYPES: readonly TransactionType[] = ['payment_in', 'payment_out', 'debit_note', 'credit_note', 'party_payment'];
 export const PAYMENT_NUMBER_PREFIX = 'PAY-';
 /** Bills carry line items; the others are a single amount. */

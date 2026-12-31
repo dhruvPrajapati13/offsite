@@ -713,9 +713,7 @@ describe('Company Finance (e2e)', () => {
     const boss = await registerCompany(app, 'Any Role Builders');
     const base = `/companies/${boss.companyId}`;
     const site = (await as(boss.token).post(`${base}/projects`).send({ name: 'Any Role Site' }).expect(201)).body.id;
-    const role = (await as(boss.token).get(`${base}/roles`).expect(200)).body.find((r: { key: string }) => r.key === 'site_engineer');
-    // Site engineers here can see the books too.
-    await as(boss.token).patch(`${base}/roles/${role.id}`).send({ name: role.name, permissions: { ...role.permissions, finance: ['view', 'create'] } }).expect(200);
+    const role = (await as(boss.token).get(`${base}/roles`).expect(200)).body.find((r: { key: string }) => r.key === 'project_manager');
     const join = async (name: string) => {
       const email = uniqueEmail(name.toLowerCase());
       const res = await as(boss.token).post(`${base}/members`).send({ name, email, phone: '', roleId: role.id, projectIds: [site] }).expect(201);

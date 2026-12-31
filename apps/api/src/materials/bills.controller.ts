@@ -4,6 +4,7 @@ import { materialBillSchema, materialReturnSchema, materialSaleSchema } from '@o
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
+import { assertNotSiteStaff } from '../common/site-staff.js';
 import { MaterialBillsService } from './bills.service.js';
 
 const uuid = { schema: z.uuid() };
@@ -48,6 +49,7 @@ export class MaterialBillsController {
   @Post('sales')
   @RequirePermission('finance', 'create')
   async createSale(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Body({ schema: materialSaleSchema }) body: z.output<typeof materialSaleSchema>) {
+    assertNotSiteStaff(member);
     await getAccessibleProject(this.prisma, member, projectId);
     return this.bills.createSale(member, projectId, body);
   }

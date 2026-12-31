@@ -476,7 +476,7 @@ export class TransactionsService implements OnModuleInit {
         data: {
           companyId: member.companyId,
           projectId,
-          number: NUMBERED_TYPES.includes(body.type) ? await claimPaymentNumber(tx, member.companyId, body.number, undefined, NUMBER_PREFIXES[body.type]) : null,
+          number: NUMBERED_TYPES.includes(body.type) || (body.type === 'expense' && member.siteStaff) ? await claimPaymentNumber(tx, member.companyId, body.number, undefined, NUMBER_PREFIXES[body.type]) : null,
           ...this.fields(body, totals),
           createdById: member.userId,
           items: { create: this.items(body, totals) },

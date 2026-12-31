@@ -15,7 +15,7 @@ import {
   type TransactionType,
 } from "@offsite/shared";
 import { api, downloadFile } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -195,7 +195,8 @@ function actionsFor(type: PartyType): LedgerAction[] {
 
 function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: () => void; onEdit?: () => void }) {
   const companyId = useCompanyId();
-  const canCreate = usePermission("companyFinance", "create");
+  const site = useSiteStaff();
+  const canCreate = usePermission("companyFinance", "create") && !site;
   const q = useCompanyLedger(party.id);
   const data = q.data;
   // Opens on the first tab with entries, like a passbook; the person icon shows everything together.

@@ -9,6 +9,7 @@ import { nextPaymentNumber } from '../common/numbering.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
 import { getAccessibleProject } from '../common/project-access.js';
 import { seenBy } from '../common/own-transactions.js';
+import { assertNotSiteStaff, assertSiteStaffEntry } from '../common/site-staff.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
 import { enteredBy, openBillsQuerySchema, transactionFilters, transactionSummary } from '../transactions/transactions.controller.js';
@@ -90,7 +91,7 @@ export class FinanceTransactionsController {
   /** The number a new payment gets if it's left as suggested. */
   @Get('next-number')
   @RequirePermission('finance', 'create')
-  async nextNumber(@CurrentMember() member: MemberContext, @Query({ schema: z.object({ type: z.enum(NUMBERED_TYPES as [TransactionType, ...TransactionType[]]).optional() }) }) q: { type?: TransactionType }) {
+  async nextNumber(@CurrentMember() member: MemberContext, @Query({ schema: z.object({ type: z.enum(['expense', ...NUMBERED_TYPES] as [TransactionType, ...TransactionType[]]).optional() }) }) q: { type?: TransactionType }) {
     return { number: await nextPaymentNumber(this.prisma, member.companyId, NUMBER_PREFIXES[q.type ?? 'payment_out']) };
   }
 
@@ -105,6 +106,7 @@ export class FinanceTransactionsController {
   async create(@CurrentMember() member: MemberContext, @Body({ schema: companyTransactionSchema }) body: Body) {
     const { projectId, ...rest } = body;
     if (projectId) await getAccessibleProject(this.prisma, member, projectId);
+    await assertSiteStaffEntry(this.prisma, member, rest);
     const id = await this.transactions.create(member, projectId, rest);
     return this.detail(member, id);
   }
@@ -127,6 +129,7 @@ export class FinanceTransactionsController {
   @Post('write-off')
   @RequirePermission('companyFinance', 'edit')
   async writeOff(@CurrentMember() member: MemberContext, @Body({ schema: writeOffSchema }) body: z.output<typeof writeOffSchema>) {
+    assertNotSiteStaff(member);
     return this.detail(member, await this.transactions.writeOff(member, this.finance.transactionScope(member), body));
   }
 

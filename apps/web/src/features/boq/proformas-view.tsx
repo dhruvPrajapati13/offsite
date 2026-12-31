@@ -7,7 +7,7 @@ import { FileText, Pencil, Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { amountInWords, INVOICE_KIND_LABELS, PROFORMA_STATUS_LABELS, PROFORMA_STATUSES, type ProformaRow, type ProformaStatus } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { useIsPhone } from "@/lib/use-is-phone";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,8 @@ export const proformaSource = (p: Pick<ProformaRow, "kind" | "boq">) => (p.kind 
 
 /** Proforma invoices of one project (on its Transactions page), or of every project in company Finance. */
 export function ProformasView({ projectId }: { projectId?: string }) {
-  const canCreate = usePermission("finance", "create");
+  const site = useSiteStaff();
+  const canCreate = usePermission("finance", "create") && !site;
   const [filters, setFilters] = useState({ status: "", projectId: "" });
   const [openId, setOpenId] = useOpenParam();
   const [form, setForm] = useState<{ proforma?: ProformaDetail; projectId: string } | null>(null);

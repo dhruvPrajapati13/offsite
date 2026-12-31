@@ -14,6 +14,8 @@ export interface MemberContext {
   userId: string;
   roleId: string;
   isAdmin: boolean;
+  /** In the Supervisor role (see isSiteStaff). */
+  siteStaff: boolean;
   allProjects: boolean;
   permissions: PermissionMatrix;
   projectSections?: ProjectSections;

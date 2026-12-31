@@ -125,6 +125,12 @@ export function normalisePermissions(matrix: PermissionMatrix): PermissionMatrix
   return out;
 }
 
+/**
+ * The Supervisor role. People in it enter only site expenses and the money they paid or received themselves; the
+ * company's own payments, sales and notes are for the office, whatever finance rights an Admin ticks for the role.
+ */
+export const isSiteStaff = (role: { key: string | null; isAdmin: boolean }) => !role.isAdmin && role.key === 'site_engineer';
+
 export function can(matrix: PermissionMatrix | null | undefined, module: ModuleKey, action: ActionKey): boolean {
   return !!matrix?.[module]?.includes(action);
 }

@@ -7,7 +7,7 @@ import { ArrowLeft, Pencil, Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { amountInWords, INVOICE_KIND_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useSiteStaff } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { usePreload } from "@/lib/load-part";
 import { RequirePermission } from "@/components/common/guard";
@@ -45,6 +45,8 @@ function BillView() {
   const project = useProject(projectId);
   const invalidate = useInvalidateBoq();
   const canBill = usePermission("finance", "create");
+  const site = useSiteStaff();
+  const canReceive = canBill && !site;
   const canEdit = usePermission("finance", "edit");
   const canDelete = usePermission("finance", "delete");
   const [open, setOpen] = useState<null | "edit" | "receive" | "convert" | "release" | "delete" | "cancel">(null);
@@ -80,7 +82,7 @@ function BillView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href={back} className="inline-flex items-center gap-1 text-xs text-muted hover:text-text"><ArrowLeft className="h-3.5 w-3.5" /> Back to {boq.data.number}</Link>
         <div className="flex flex-wrap items-center gap-2 phone:w-full phone:[&>button]:grow">
-          {!proforma && b.approvalStatus === "approved" && b.dueNow > 0 && canBill && <Button onClick={() => setOpen("receive")}><Plus className="h-4 w-4" /> Payment in</Button>}
+          {!proforma && b.approvalStatus === "approved" && b.dueNow > 0 && canReceive && <Button onClick={() => setOpen("receive")}><Plus className="h-4 w-4" /> Payment in</Button>}
           {proforma && b.status === "open" && canBill && <Button onClick={() => setOpen("convert")}>Convert to invoice</Button>}
           {proforma && b.invoiceId && <Link href={`${back}/bill/${b.invoiceId}`} className="text-sm font-medium text-brand-700 hover:underline">Open the invoice</Link>}
           {(proforma ? b.status === "open" && canBill : canEdit && !b.retentionReleasedAt) && <Button variant="secondary" onClick={() => setOpen("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
