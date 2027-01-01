@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { can, projectPermissions, type ActionKey, type MeCompany, type ModuleKey } from "@offsite/shared";
+import { can, projectPermissions, SUPERVISOR_ROLE, type ActionKey, type MeCompany, type ModuleKey } from "@offsite/shared";
 import { useAuth } from "./auth";
 
 /** The company named by the current URL (/c/[companyId]/...). */
@@ -23,4 +23,9 @@ export function usePermission(module: ModuleKey, action: ActionKey = "view"): bo
   if (!company) return false;
   const sections = projectId ? company.projectSections?.[projectId] : undefined;
   return company.role.isAdmin || can(projectPermissions(company.role.permissions, sections), module, action);
+}
+
+export function useProjectFinanceOnly() {
+  const role = useCompany()?.role;
+  return !role?.isAdmin && role?.key === SUPERVISOR_ROLE;
 }

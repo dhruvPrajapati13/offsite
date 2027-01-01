@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { SUPERVISOR_ROLE, type ProjectSections } from '@offsite/shared';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -60,8 +61,10 @@ export class NotificationsService {
         role: { isAdmin: false, permissions: { path: ['companyFinance'], array_contains: ['approve'] } },
         ...(projectId ? { OR: [{ allProjects: true }, { projectMembers: { some: { projectId } } }] } : {}),
       },
-      select: { id: true },
+      select: { id: true, role: { select: { key: true } }, projectSections: true },
     });
-    return rows.map((r) => r.id);
+    return rows.filter((r) => r.role.key !== SUPERVISOR_ROLE ||
+      (projectId && ((r.projectSections as ProjectSections)[projectId]?.includes('transaction') ?? true))
+    ).map((r) => r.id);
   }
 }

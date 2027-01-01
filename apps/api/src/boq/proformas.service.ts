@@ -6,7 +6,8 @@ import { isoDate } from '../common/assert.js';
 import { resolveInterState } from '../common/gst.js';
 import { lockKey } from '../common/locks.js';
 import { claimDocNumber } from '../common/numbering.js';
-import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
+import { financeProjectWhere } from '../common/project-access.js';
+import { hasPermission, type MemberContext } from '../common/request-context.js';
 import { claimVersion } from '../common/unit-of-work.js';
 import { fieldError } from '../materials/common.js';
 import { transactionBody, TransactionsService } from '../transactions/transactions.service.js';
@@ -30,7 +31,7 @@ export class ProformasService {
 
   /** Finance viewers see them all on projects they can open; others who enter money see the ones they made. */
   private scope(member: MemberContext): Prisma.ProformaInvoiceWhereInput {
-    const base: Prisma.ProformaInvoiceWhereInput = { companyId: member.companyId, deletedAt: null, project: { deletedAt: null, ...projectAccessWhere(member) } };
+    const base: Prisma.ProformaInvoiceWhereInput = { companyId: member.companyId, deletedAt: null, project: financeProjectWhere(member) };
     if (hasPermission(member, 'finance', 'view')) return base;
     if (hasPermission(member, 'finance', 'create')) return { ...base, createdById: member.userId };
     throw new ForbiddenException("Your role doesn't allow this action");

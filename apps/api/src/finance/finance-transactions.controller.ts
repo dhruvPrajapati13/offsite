@@ -7,7 +7,7 @@ import { nextCursor, page, pageQuery, type PageQuery } from '../common/paging.js
 import { userNames } from '../common/names.js';
 import { nextPaymentNumber } from '../common/numbering.js';
 import { CurrentMember, hasPermission, RequirePermission, type MemberContext } from '../common/request-context.js';
-import { getAccessibleProject } from '../common/project-access.js';
+import { getAccessibleProject, sectionMember } from '../common/project-access.js';
 import { seenBy } from '../common/own-transactions.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { TRANSACTION_INCLUDE, TransactionsService } from '../transactions/transactions.service.js';
@@ -58,7 +58,7 @@ export class FinanceTransactionsController {
     ]);
     const canView = hasPermission(member, 'finance', 'view');
     return {
-      items: rows.map((r) => ({ ...this.transactions.toDto(r, names), ...seenBy(member, r), attachmentCount: counts.get(r.id) ?? 0, waitingOn: approvals.get(r.id)?.waitingOn ?? null })),
+      items: rows.map((r) => ({ ...this.transactions.toDto(r, names, member), ...seenBy(member, r), attachmentCount: counts.get(r.id) ?? 0, waitingOn: approvals.get(r.id)?.waitingOn ?? null })),
       // Totals of the filtered entries (approved only), for finance viewers.
       summary: canView ? await transactionSummary(this.prisma, where) : null,
       ownOnly: !canView,
@@ -104,6 +104,10 @@ export class FinanceTransactionsController {
   @RequirePermission('companyFinance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: companyTransactionSchema }) body: Body) {
     const { projectId, ...rest } = body;
+    if (member.projectFinanceOnly) {
+      if (!projectId) throw new ForbiddenException('Choose an assigned project');
+      sectionMember(member, projectId, 'transaction');
+    }
     if (projectId) await getAccessibleProject(this.prisma, member, projectId);
     const id = await this.transactions.create(member, projectId, rest);
     return this.detail(member, id);
@@ -113,7 +117,7 @@ export class FinanceTransactionsController {
   @Get(':transactionId/settlements')
   async settlements(@CurrentMember() member: MemberContext, @Param('transactionId', uuid) transactionId: string) {
     this.assertSeesAll(member);
-    return this.transactions.settlementOptions(this.finance.transactionScope(member), transactionId);
+    return this.transactions.settlementOptions(member, this.finance.transactionScope(member), transactionId);
   }
 
   @Put(':transactionId/settlements')

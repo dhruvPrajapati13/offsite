@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, round2, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { financeEntries, financeRestriction } from '../common/project-access.js';
 import { POSTED } from '../common/money.js';
 import { ownEntries } from '../common/own-transactions.js';
-import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
+import { hasPermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export interface AccountMovement {
@@ -26,7 +27,7 @@ export class FinanceService {
     const base: Prisma.TransactionWhereInput = {
       companyId: member.companyId,
       deletedAt: null,
-      OR: [{ projectId: null }, { project: { deletedAt: null, ...projectAccessWhere(member) } }],
+      ...financeEntries(member),
     };
     if (hasPermission(member, 'finance', 'view')) return base;
     return { AND: [base, ownEntries(member)] };
@@ -36,21 +37,22 @@ export class FinanceService {
    * Money through each account: approved payments in, approved payments out (payments, expenses, salaries,
    * advances), and transfers. Optionally only movements before `before` (for a statement's opening balance).
    */
-  async movements(companyId: string, opts: { accountIds?: string[]; before?: Date } = {}) {
+  async movements(member: MemberContext, opts: { accountIds?: string[]; before?: Date } = {}) {
+    const { companyId, projectFinanceOnly } = member;
     const dateFilter = opts.before ? { date: { lt: opts.before } } : {};
     const accountFilter = opts.accountIds ? { in: opts.accountIds } : { not: null };
     const [tx, out, inn] = await Promise.all([
       this.prisma.transaction.groupBy({
         by: ['accountId', 'type'],
-        where: { companyId, ...POSTED, accountId: accountFilter, ...dateFilter },
+        where: { companyId, ...financeRestriction(member), ...POSTED, accountId: accountFilter, ...dateFilter },
         _sum: { total: true },
       }),
-      this.prisma.accountTransfer.groupBy({
+      projectFinanceOnly ? [] : this.prisma.accountTransfer.groupBy({
         by: ['fromAccountId'],
         where: { companyId, deletedAt: null, ...(opts.accountIds ? { fromAccountId: { in: opts.accountIds } } : {}), ...dateFilter },
         _sum: { amount: true },
       }),
-      this.prisma.accountTransfer.groupBy({
+      projectFinanceOnly ? [] : this.prisma.accountTransfer.groupBy({
         by: ['toAccountId'],
         where: { companyId, deletedAt: null, ...(opts.accountIds ? { toAccountId: { in: opts.accountIds } } : {}), ...dateFilter },
         _sum: { amount: true },
@@ -94,9 +96,9 @@ export class FinanceService {
     return { receivables: round2(receivables), payables: round2(payables) };
   }
 
-  /** Company-wide receivables and payables, opening balances included. The one figure Finance and the dashboard show. */
-  async companyBalances(companyId: string) {
-    return FinanceService.split([...(await this.partyTotals(companyId)).values()].map((p) => p.balance));
+  /** Receivables and payables for the member’s scope. The one figure Finance and the dashboard show. */
+  async companyBalances(member: MemberContext) {
+    return FinanceService.split([...(await this.partyTotals(member)).values()].map((p) => p.balance));
   }
 
   /** Receivables and payables over some of the entries, e.g. one project. Opening balances belong to no project, so they are left out. */
@@ -114,24 +116,26 @@ export class FinanceService {
   }
 
   /**
-   * Balance per party across all projects (and office entries), over approved entries, from its opening balance.
+   * Approved entries per party. Only company-wide balances include the opening amount.
    * Positive: the party owes the company (or holds an advance); negative: the company owes the party.
    * What a party paid for the company (petty cash spent, or another party paid) lowers their balance.
    */
-  async partyTotals(companyId: string, partyIds?: string[]) {
+  async partyTotals(member: MemberContext) {
+    const { companyId } = member;
+    const scope = financeRestriction(member);
     const [sums, spent, openings] = await Promise.all([
       this.prisma.transaction.groupBy({
         by: ['partyId', 'type'],
-        where: { companyId, ...POSTED, partyId: partyIds ? { in: partyIds } : { not: null } },
+        where: { companyId, ...scope, ...POSTED, partyId: { not: null } },
         _sum: { total: true },
       }),
       this.prisma.transaction.groupBy({
         by: ['chargedToPartyId', 'type'],
-        where: { companyId, ...POSTED, chargedToPartyId: partyIds ? { in: partyIds } : { not: null } },
+        where: { companyId, ...scope, ...POSTED, chargedToPartyId: { not: null } },
         _sum: { total: true },
       }),
-      this.prisma.party.findMany({
-        where: { companyId, deletedAt: null, ...(partyIds ? { id: { in: partyIds } } : {}), openingBalance: { not: 0 } },
+      member.projectFinanceOnly ? [] : this.prisma.party.findMany({
+        where: { companyId, deletedAt: null, openingBalance: { not: 0 } },
         select: { id: true, openingBalance: true },
       }),
     ]);

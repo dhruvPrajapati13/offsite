@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ArrowLeftRight, Banknote, Landmark, Plus } from "lucide-react";
 import { ACCOUNT_TYPE_LABELS } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -25,9 +25,10 @@ export default function AccountsPage() {
 
 function Accounts() {
   const companyId = useCompanyId();
-  const canCreate = usePermission("companyFinance", "create");
-  const canEdit = usePermission("companyFinance", "edit");
-  const canDelete = usePermission("companyFinance", "delete");
+  const scoped = useProjectFinanceOnly();
+  const canCreate = usePermission("companyFinance", "create") && !scoped;
+  const canEdit = usePermission("companyFinance", "edit") && !scoped;
+  const canDelete = usePermission("companyFinance", "delete") && !scoped;
   const accounts = useAccounts();
   const transfers = useTransfers();
   const invalidate = useInvalidateFinance();
@@ -62,7 +63,7 @@ function Accounts() {
         <p className="text-sm text-muted">
           {list.length > 0 && (
             <>
-              Total across accounts <span className="num font-semibold text-text">{formatINR(total)}</span>
+              {scoped ? "Net movement on assigned projects" : "Total across accounts"} <span className="num font-semibold text-text">{formatINR(total)}</span>
             </>
           )}
         </p>
@@ -84,8 +85,8 @@ function Accounts() {
         <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />
       ) : !list.length ? (
         <Card>
-          <EmptyState icon={<Landmark className="h-5 w-5" />} title="No bank or cash accounts yet">
-            Add your bank accounts and site cash boxes. Payments and expenses can then say which account the money moved through, and balances keep themselves up to date.
+          <EmptyState icon={<Landmark className="h-5 w-5" />} title={scoped ? "No account activity yet" : "No bank or cash accounts yet"}>
+            {scoped ? "Accounts appear here after a payment or expense on an assigned project." : "Add your bank accounts and site cash boxes. Payments and expenses can then say which account the money moved through, and balances keep themselves up to date."}
           </EmptyState>
         </Card>
       ) : (

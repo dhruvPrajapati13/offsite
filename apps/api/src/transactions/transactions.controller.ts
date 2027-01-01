@@ -125,7 +125,7 @@ export class TransactionsController {
     ]);
     return {
       items: rows.map((r) => ({
-        ...this.transactions.toDto(r, names),
+        ...this.transactions.toDto(r, names, member),
         ...seenBy(member, r),
         attachmentCount: counts.get(r.id) ?? 0,
         waitingOn: approvals.get(r.id)?.waitingOn ?? null,
@@ -193,7 +193,7 @@ export class TransactionsController {
   @RequirePermission('finance', 'view')
   async settlements(@CurrentMember() member: MemberContext, @Param('projectId', uuid) projectId: string, @Param('transactionId', uuid) transactionId: string) {
     await getAccessibleProject(this.prisma, member, projectId);
-    return this.transactions.settlementOptions(this.scope(member, projectId), transactionId);
+    return this.transactions.settlementOptions(member, this.scope(member, projectId), transactionId);
   }
 
   @Put(':transactionId/settlements')

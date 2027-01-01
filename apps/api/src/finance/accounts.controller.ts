@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import {
@@ -18,6 +18,7 @@ import { entryLabel, LABEL_ITEMS, POSTED } from '../common/money.js';
 import { isoDate, num } from '../common/assert.js';
 import { userNames } from '../common/names.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
+import { financeRestriction } from '../common/project-access.js';
 import { FinanceService } from './finance.service.js';
 import { statementWorkbook } from './account-export.js';
 
@@ -38,28 +39,29 @@ export class AccountsController {
   @Get('accounts')
   async list(@CurrentMember() member: MemberContext) {
     const rows = await this.prisma.account.findMany({ where: { companyId: member.companyId, deletedAt: null }, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
-    const moves = await this.finance.movements(member.companyId, { accountIds: rows.map((r) => r.id) });
-    return rows.map((a) => {
+    const moves = await this.finance.movements(member, { accountIds: rows.map((r) => r.id) });
+    return rows.filter((a) => !member.projectFinanceOnly || moves.has(a.id)).map((a) => {
       const m = moves.get(a.id);
-      const balance = FinanceService.balance(Number(a.openingBalance), m);
+      const openingBalance = member.projectFinanceOnly ? 0 : Number(a.openingBalance);
+      const balance = FinanceService.balance(openingBalance, m);
       return {
         id: a.id,
         version: a.version,
         name: a.name,
         type: a.type,
-        bankName: a.bankName,
-        accountNumber: a.accountNumber,
-        ifsc: a.ifsc,
-        holderName: a.holderName,
-        bankAddress: a.bankAddress,
-        iban: a.iban,
-        upiId: a.upiId,
-        overdraftLimit: num(a.overdraftLimit),
-        openingBalance: num(a.openingBalance)!,
+        bankName: member.projectFinanceOnly ? null : a.bankName,
+        accountNumber: member.projectFinanceOnly ? null : a.accountNumber,
+        ifsc: member.projectFinanceOnly ? null : a.ifsc,
+        holderName: member.projectFinanceOnly ? null : a.holderName,
+        bankAddress: member.projectFinanceOnly ? null : a.bankAddress,
+        iban: member.projectFinanceOnly ? null : a.iban,
+        upiId: member.projectFinanceOnly ? null : a.upiId,
+        overdraftLimit: member.projectFinanceOnly ? null : num(a.overdraftLimit),
+        openingBalance,
         moneyIn: round2((m?.moneyIn ?? 0) + (m?.transfersIn ?? 0)),
         moneyOut: round2((m?.moneyOut ?? 0) + (m?.transfersOut ?? 0)),
         balance,
-        overLimit: FinanceService.overLimit(balance, a),
+        overLimit: member.projectFinanceOnly ? 0 : FinanceService.overLimit(balance, a),
       };
     });
   }
@@ -78,6 +80,7 @@ export class AccountsController {
   @Post('accounts')
   @RequirePermission('companyFinance', 'create')
   async create(@CurrentMember() member: MemberContext, @Body({ schema: accountSchema }) body: AccountBody) {
+    this.assertCanManage(member);
     const account = await this.prisma.account.create({ data: { ...body, companyId: member.companyId } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'account', entityId: account.id, action: 'create', changes: body });
     return { id: account.id };
@@ -86,6 +89,7 @@ export class AccountsController {
   @Patch('accounts/:accountId')
   @RequirePermission('companyFinance', 'edit')
   async update(@CurrentMember() member: MemberContext, @Param('accountId', uuid) accountId: string, @Body({ schema: accountSchema }) body: AccountBody) {
+    this.assertCanManage(member);
     await this.find(member, accountId);
     await claimVersion(this.prisma, 'account', accountId);
     await this.prisma.account.update({ where: { id: accountId }, data: body });
@@ -97,6 +101,7 @@ export class AccountsController {
   @RequirePermission('companyFinance', 'delete')
   @HttpCode(204)
   async remove(@CurrentMember() member: MemberContext, @Param('accountId', uuid) accountId: string) {
+    this.assertCanManage(member);
     await this.find(member, accountId);
     const [used, transfers] = await Promise.all([
       this.prisma.transaction.count({ where: { accountId, deletedAt: null } }),
@@ -138,15 +143,15 @@ export class AccountsController {
     const account = await this.find(member, accountId);
     const from = q.from ? new Date(q.from) : null;
     const to = q.to ? new Date(q.to) : null;
-    const before = from ? (await this.finance.movements(member.companyId, { accountIds: [accountId], before: from })).get(accountId) : undefined;
-    const opening = from ? FinanceService.balance(Number(account.openingBalance), before) : Number(account.openingBalance);
+    const before = from ? (await this.finance.movements(member, { accountIds: [accountId], before: from })).get(accountId) : undefined;
+    const opening = FinanceService.balance(member.projectFinanceOnly ? 0 : Number(account.openingBalance), before);
     const range = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     const [txs, transfers] = await Promise.all([
       this.prisma.transaction.findMany({
-        where: { companyId: member.companyId, ...POSTED, accountId, ...(from || to ? { date: range } : {}) },
+        where: { companyId: member.companyId, ...financeRestriction(member), ...POSTED, accountId, ...(from || to ? { date: range } : {}) },
         include: { party: { select: { name: true } }, project: { select: { name: true } }, items: LABEL_ITEMS },
       }),
-      this.prisma.accountTransfer.findMany({
+      member.projectFinanceOnly ? [] : this.prisma.accountTransfer.findMany({
         where: { companyId: member.companyId, deletedAt: null, OR: [{ fromAccountId: accountId }, { toAccountId: accountId }], ...(from || to ? { date: range } : {}) },
         include: { fromAccount: { select: { name: true } }, toAccount: { select: { name: true } } },
       }),
@@ -192,7 +197,7 @@ export class AccountsController {
       return { id: e.id, kind: e.kind, date: isoDate(e.date), description: e.description, projectName: e.projectName, reference: e.reference, moneyIn: e.moneyIn, moneyOut: e.moneyOut, balance: running };
     });
     return {
-      account: { id: account.id, name: account.name, type: account.type, bankName: account.bankName, accountNumber: account.accountNumber },
+      account: { id: account.id, name: account.name, type: account.type, bankName: member.projectFinanceOnly ? null : account.bankName, accountNumber: member.projectFinanceOnly ? null : account.accountNumber },
       from: q.from ?? null,
       to: q.to ?? null,
       openingBalance: round2(opening),
@@ -207,6 +212,7 @@ export class AccountsController {
 
   @Get('transfers')
   async transfers(@CurrentMember() member: MemberContext) {
+    if (member.projectFinanceOnly) return [];
     const rows = await this.prisma.accountTransfer.findMany({
       where: { companyId: member.companyId, deletedAt: null },
       include: { fromAccount: { select: { id: true, name: true } }, toAccount: { select: { id: true, name: true } } },
@@ -229,6 +235,7 @@ export class AccountsController {
   @Post('transfers')
   @RequirePermission('companyFinance', 'create')
   async transfer(@CurrentMember() member: MemberContext, @Body({ schema: transferSchema }) body: z.output<typeof transferSchema>) {
+    this.assertCanManage(member);
     const count = await this.prisma.account.count({ where: { companyId: member.companyId, deletedAt: null, id: { in: [body.fromAccountId, body.toAccountId] } } });
     if (count !== 2) throw new BadRequestException({ message: 'Pick valid accounts', errors: [{ path: 'toAccountId', message: 'Pick valid accounts' }] });
     const t = await this.prisma.accountTransfer.create({ data: { ...body, companyId: member.companyId, createdById: member.userId } });
@@ -240,10 +247,15 @@ export class AccountsController {
   @RequirePermission('companyFinance', 'delete')
   @HttpCode(204)
   async removeTransfer(@CurrentMember() member: MemberContext, @Param('transferId', uuid) transferId: string) {
+    this.assertCanManage(member);
     const t = await this.prisma.accountTransfer.findFirst({ where: { id: transferId, companyId: member.companyId, deletedAt: null } });
     if (!t) throw new NotFoundException('Transfer not found');
     await this.prisma.accountTransfer.update({ where: { id: transferId }, data: { deletedAt: new Date() } });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'transfer', entityId: transferId, action: 'delete' });
+  }
+
+  private assertCanManage(member: MemberContext) {
+    if (member.projectFinanceOnly) throw new ForbiddenException('Only company-wide Finance can manage accounts and transfers');
   }
 
   private async find(member: MemberContext, accountId: string) {

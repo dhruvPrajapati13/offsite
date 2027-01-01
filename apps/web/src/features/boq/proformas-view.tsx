@@ -35,7 +35,7 @@ export function ProformasView({ projectId }: { projectId?: string }) {
   const [filters, setFilters] = useState({ status: "", projectId: "" });
   const [openId, setOpenId] = useOpenParam();
   const [form, setForm] = useState<{ proforma?: ProformaDetail; projectId: string } | null>(null);
-  const projects = useProjectOptions(!projectId);
+  const projects = useProjectOptions(!projectId, true);
   const q = useProformas(filters, projectId);
   const rows = q.data ?? [];
   const filtered = !!(filters.status || filters.projectId);

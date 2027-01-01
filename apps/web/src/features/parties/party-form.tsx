@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Upload } from "lucide-react";
 import { PARTY_TYPES, PARTY_TYPE_LABELS, partySchema, STAFF_PARTY_TYPES, type PartyInput, type PartyType } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompanyId } from "@/lib/company";
+import { useCompanyId, useProjectFinanceOnly } from "@/lib/company";
 import { handleFormError } from "@/lib/forms";
 import { joinPhone, PHONE_CODES, splitPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ function EditParty({ partyId, ...props }: Omit<Props, "party"> & { partyId: stri
 function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omit<Props, "party"> & { party?: PartyDetail }) {
   const companyId = useCompanyId();
   const invalidate = useInvalidateParties();
+  const scoped = useProjectFinanceOnly();
   const opening = Number(party?.openingBalance ?? 0);
   // The opening balance is typed as an amount plus which way it runs; stored signed (positive = they owe the company).
   const [side, setSide] = useState<"plus" | "minus">(opening < 0 ? "minus" : "plus");
@@ -261,22 +262,24 @@ function PartyForm({ open, onClose, party, defaultType, lockType, onSaved }: Omi
           input={(p) => <Input {...p} className="uppercase placeholder:normal-case" autoComplete="off" maxLength={10} placeholder="PAN number" {...r("pan")} />}
         />
 
-        <MoreDetails open={showMore} onToggle={() => setMoreOpen((o) => !o)} summary="GSTIN, opening balance">
+        <MoreDetails open={showMore} onToggle={() => setMoreOpen((o) => !o)} summary={scoped ? "GSTIN" : "GSTIN, opening balance"}>
           <div className="grid grid-cols-2 gap-4">
             <Field label="GSTIN" error={errors.gstin?.message} className="col-span-2" hint="15 characters, e.g. 23ABCDE1234F1Z5">
               {(p) => <Input {...p} className="uppercase" maxLength={15} {...r("gstin")} />}
             </Field>
-            <Field label="Opening balance (₹)" error={errors.openingBalance?.message} hint="Balance brought forward from before Offsite">
-              {(p) => <Input {...p} inputMode="decimal" placeholder="0" {...r("openingBalance")} />}
-            </Field>
-            <Field label="Which way">
-              {(p) => (
-                <Select {...p} value={side} onChange={(e) => setSide(e.target.value as "plus" | "minus")}>
-                  <option value="plus">{sides.plus}</option>
-                  <option value="minus">{sides.minus}</option>
-                </Select>
-              )}
-            </Field>
+            {!scoped && <>
+              <Field label="Opening balance (₹)" error={errors.openingBalance?.message} hint="Balance brought forward from before Offsite">
+                {(p) => <Input {...p} inputMode="decimal" placeholder="0" {...r("openingBalance")} />}
+              </Field>
+              <Field label="Which way">
+                {(p) => (
+                  <Select {...p} value={side} onChange={(e) => setSide(e.target.value as "plus" | "minus")}>
+                    <option value="plus">{sides.plus}</option>
+                    <option value="minus">{sides.minus}</option>
+                  </Select>
+                )}
+              </Field>
+            </>}
           </div>
         </MoreDetails>
         <button type="submit" hidden />

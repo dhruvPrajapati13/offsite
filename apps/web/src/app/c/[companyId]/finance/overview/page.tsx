@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { ArrowDownLeft, ArrowUpRight, Banknote, HandCoins, Landmark, Scale, Wallet } from "lucide-react";
-import { usePermission } from "@/lib/company";
+import { usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { formatINR, formatINRShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Card, ErrorState, Spinner } from "@/components/ui/misc";
@@ -24,6 +24,7 @@ export default function FinanceOverviewPage() {
 
 function Overview() {
   const { companyId } = useParams<{ companyId: string }>();
+  const scoped = useProjectFinanceOnly();
   const q = useFinanceOverview();
   if (q.isLoading) return <Spinner label="Loading finance" />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -33,7 +34,7 @@ function Overview() {
   return (
     <div className="space-y-5">
       <div className="grid gap-3 phone:grid-cols-2 phone:gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Cash & bank" value={o.cashAndBank} icon={<Wallet className="h-4 w-4" />} hint={`Bank ${formatINRShort(o.bank)} · Cash ${formatINRShort(o.cash)}`} href={`${base}/accounts`} />
+        <Kpi label={scoped ? "Net account movement" : "Cash & bank"} value={o.cashAndBank} icon={<Wallet className="h-4 w-4" />} hint={`Bank ${formatINRShort(o.bank)} · Cash ${formatINRShort(o.cash)}`} href={`${base}/accounts`} />
         <Kpi label="Receivables" value={o.receivables} icon={<ArrowDownLeft className="h-4 w-4" />} tone="text-emerald-700" hint="Parties owe you" href={`${base}/parties`} />
         <Kpi label="Payables" value={o.payables} icon={<ArrowUpRight className="h-4 w-4" />} tone="text-red-700" hint="You owe parties (incl. client advances)" href={`${base}/parties`} />
         <Kpi
@@ -41,7 +42,7 @@ function Overview() {
           value={o.netPosition}
           icon={<Scale className="h-4 w-4" />}
           tone={o.netPosition >= 0 ? "text-emerald-700" : "text-red-700"}
-          hint="Cash & bank + receivables − payables"
+          hint={scoped ? "Account movement + receivables − payables" : "Cash & bank + receivables − payables"}
         />
       </div>
 
@@ -89,6 +90,8 @@ function Overview() {
                   </li>
                 ))}
               </ul>
+            ) : scoped ? (
+              <p className="mt-2 text-sm text-muted">No account activity on your projects yet.</p>
             ) : (
               <p className="mt-2 text-sm text-muted">
                 No accounts yet.{" "}

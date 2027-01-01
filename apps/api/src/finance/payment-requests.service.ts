@@ -9,8 +9,8 @@ import { formatInr } from '../common/money.js';
 import { paymentRequestLink } from '../common/links.js';
 import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { memberNames } from '../common/names.js';
-import { hasPermission, projectAccessWhere, type MemberContext } from '../common/request-context.js';
-import { getAccessibleProject, sectionMember } from '../common/project-access.js';
+import { hasPermission, type MemberContext } from '../common/request-context.js';
+import { financeEntries, getAccessibleProject, sectionMember } from '../common/project-access.js';
 import { lockTransactions } from '../common/locks.js';
 import { claimDocNumber } from '../common/numbering.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
@@ -66,7 +66,7 @@ export class PaymentRequestsService implements OnModuleInit {
     const base: Prisma.PaymentRequestWhereInput = {
       companyId: member.companyId,
       deletedAt: null,
-      OR: [{ projectId: null }, { project: { deletedAt: null, ...projectAccessWhere(member) } }],
+      ...financeEntries(member),
     };
     return hasPermission(member, 'finance', 'view') ? base : { ...base, requestedById: member.id };
   }
@@ -150,9 +150,10 @@ export class PaymentRequestsService implements OnModuleInit {
   }
 
   async create(member: MemberContext, body: RequestBody) {
-    if (body.projectId && !hasPermission(member, 'companyFinance', 'create')) member = sectionMember(member, body.projectId, 'transaction');
+    const canOffice = !member.projectFinanceOnly && hasPermission(member, 'companyFinance', 'create');
+    if (body.projectId && !canOffice) member = sectionMember(member, body.projectId, 'transaction');
     // A request for the office needs company finance; for a project, that project.
-    if (!(body.projectId ? hasPermission(member, 'project', 'view') : hasPermission(member, 'companyFinance', 'create'))) {
+    if (!(body.projectId ? hasPermission(member, 'project', 'view') : canOffice)) {
       throw new ForbiddenException('Payment requests must be raised from an accessible project');
     }
     if (body.projectId) await getAccessibleProject(this.prisma, member, body.projectId);

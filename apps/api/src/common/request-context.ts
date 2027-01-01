@@ -16,6 +16,8 @@ export interface MemberContext {
   isAdmin: boolean;
   allProjects: boolean;
   permissions: PermissionMatrix;
+  /** Finance is limited to transactions on assigned projects, without office or bank balances. */
+  projectFinanceOnly?: boolean;
   projectSections?: ProjectSections;
   visibleProjectIds?: string[];
 }

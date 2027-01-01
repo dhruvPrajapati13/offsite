@@ -39,6 +39,9 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 
 const all = (): ActionKey[] => [...ACTIONS];
 
+// The built-in Supervisor role keeps this key even when its display name changes.
+export const SUPERVISOR_ROLE = 'site_engineer';
+
 export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionMatrix; isAdmin?: boolean }[] = [
   {
     key: 'admin',
@@ -61,7 +64,7 @@ export const SYSTEM_ROLES: { key: string; name: string; permissions: PermissionM
     },
   },
   {
-    key: 'site_engineer',
+    key: SUPERVISOR_ROLE,
     name: 'Supervisor',
     permissions: {
       project: ['view', 'edit'],

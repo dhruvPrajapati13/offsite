@@ -15,12 +15,13 @@ import {
   type TransactionType,
 } from "@offsite/shared";
 import { api, downloadFile } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, Card, EmptyState, ErrorState, Spinner } from "@/components/ui/misc";
 import { RequirePermission } from "@/components/common/guard";
+import { ProjectPickerDialog } from "@/features/finance/project-picker";
 import { PartyFormDrawer } from "@/features/parties/lazy";
 import { useInvalidateParties, type Party } from "@/features/parties/api";
 import { PartyFilterBar, PartyTable, PartyTotals, PartyTypeBadge, TYPE_COLOR, usePartyFilter } from "@/features/parties/party-list";
@@ -44,7 +45,9 @@ function Parties() {
   const canCreate = usePermission("companyFinance", "create");
   const canEdit = usePermission("companyFinance", "edit");
   const q = useCompanyParties();
-  const [form, setForm] = useState<{ party?: Party } | null>(null);
+  const scoped = useProjectFinanceOnly();
+  const [picking, setPicking] = useState(false);
+  const [form, setForm] = useState<{ party?: Party; projectId?: string } | null>(null);
   // The open party is in the address (?party_id=…), so its ledger can be linked to and Back returns to the list.
   const router = useRouter();
   const pathname = usePathname();
@@ -90,7 +93,7 @@ function Parties() {
               <Download className="h-4 w-4" /> Export
             </Button>
             {canCreate && (
-              <Button onClick={() => setForm({})}>
+              <Button onClick={() => scoped ? setPicking(true) : setForm({})}>
                 <Plus className="h-4 w-4" /> New party
               </Button>
             )}
@@ -163,7 +166,27 @@ function Parties() {
         />
       )}
 
-      {(!q.isLoading || form) && <PartyFormDrawer open={!!form} party={form?.party} onClose={() => setForm(null)} onSaved={(p) => !form?.party && setSelectedId(p.id)} />}
+      {picking && (
+        <ProjectPickerDialog projectOnly forParty onClose={() => setPicking(false)} onPick={(projectId) => {
+          setPicking(false);
+          if (projectId) setForm({ projectId });
+        }} />
+      )}
+      {(!q.isLoading || form) && (
+        <PartyFormDrawer open={!!form} party={form?.party} onClose={() => setForm(null)} onSaved={async (p) => {
+          if (form?.party) return;
+          if (form?.projectId) {
+            try {
+              await api(`/companies/${companyId}/projects/${form.projectId}/parties`, { method: "POST", body: { partyId: p.id } });
+              await invalidate();
+            } catch (e) {
+              toast.error((e as Error).message);
+              return;
+            }
+          }
+          setSelectedId(p.id);
+        }} />
+      )}
     </div>
   );
 }
@@ -196,6 +219,7 @@ function actionsFor(type: PartyType): LedgerAction[] {
 function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: () => void; onEdit?: () => void }) {
   const companyId = useCompanyId();
   const canCreate = usePermission("companyFinance", "create");
+  const scoped = useProjectFinanceOnly();
   const q = useCompanyLedger(party.id);
   const data = q.data;
   // Opens on the first tab with entries, like a passbook; the person icon shows everything together.
@@ -315,7 +339,7 @@ function LedgerPanel({ party, onBack, onEdit }: { party: CompanyParty; onBack: (
               </ul>
             )}
           </div>
-          <p className="border-t border-line px-5 py-2 text-xs text-muted">Newest first, every project and the office. Pending entries don&rsquo;t count in the balance until approved.</p>
+          <p className="border-t border-line px-5 py-2 text-xs text-muted">Newest first, {scoped ? "assigned projects only" : "every project and the office"}. Pending entries don&rsquo;t count in the balance until approved.</p>
         </>
       )}
 

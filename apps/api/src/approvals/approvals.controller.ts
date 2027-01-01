@@ -7,6 +7,7 @@ import { claimVersion } from '../common/unit-of-work.js';
 import { AuditService } from '../common/audit.service.js';
 import { nextCursor, page, pageQuery } from '../common/paging.js';
 import { num } from '../common/assert.js';
+import { financeProjectWhere } from '../common/project-access.js';
 import { canOpenLink } from '../common/links.js';
 import { CurrentMember, RequirePermission, type MemberContext } from '../common/request-context.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -37,6 +38,10 @@ export class ApprovalsController {
       ...(q.view === 'mine' ? { requestedById: member.id } : {}),
       ...(q.view === 'inbox' ? { status: 'pending' } : q.status ? { status: q.status } : {}),
     };
+    if (member.projectFinanceOnly && q.view === 'mine') {
+      const projects = await this.prisma.project.findMany({ where: financeProjectWhere(member), select: { id: true } });
+      where.OR = [{ docType: { notIn: ['transaction', 'payment_request'] } }, { projectId: { in: projects.map((p) => p.id) } }];
+    }
     const include = { actions: { orderBy: { createdAt: 'asc' } } } as const;
     const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] as const satisfies Prisma.ApprovalRequestOrderByWithRelationInput[];
     if (q.view === 'inbox') {

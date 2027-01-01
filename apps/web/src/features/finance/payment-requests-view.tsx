@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Download, HandCoins, Plus } from "lucide-react";
 import { partyDisplayName, partyTypeLabel, PAYMENT_REQUEST_KIND_LABELS, PAYMENT_REQUEST_KINDS, PAYMENT_REQUEST_STATUSES, PAYMENT_REQUEST_STATUS_LABELS } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { formatDate, formatINR } from "@/lib/format";
 import { useIsPhone } from "@/lib/use-is-phone";
@@ -27,6 +27,7 @@ const EMPTY: PaymentRequestFilters = { status: "", kind: "", partyId: "", projec
  */
 export function PaymentRequestsView({ projectId }: { projectId?: string }) {
   const companyId = useCompanyId();
+  const scoped = useProjectFinanceOnly();
   const canCreate = usePermission(projectId ? "finance" : "companyFinance", "create");
   const [filters, setFilters] = useState<PaymentRequestFilters>(EMPTY);
   const phone = useIsPhone();
@@ -34,7 +35,7 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useOpenParam();
   const [exporting, setExporting] = useState(false);
-  const projects = useProjectOptions(!projectId);
+  const projects = useProjectOptions(!projectId, true);
   const q = usePaymentRequests(filters, projectId);
   const data = q.data;
   const filtered = Object.values(filters).some(Boolean);
@@ -97,7 +98,7 @@ export function PaymentRequestsView({ projectId }: { projectId?: string }) {
             <FilterField label="Project">
               <Select value={filters.projectId} onChange={set("projectId")}>
                 <option value="">All</option>
-                <option value="company">Company (office) only</option>
+                {!scoped && <option value="company">Company (office) only</option>}
                 {projects.data?.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

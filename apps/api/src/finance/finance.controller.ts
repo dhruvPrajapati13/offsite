@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { billPaymentStatus, MONEY_IN_TYPES, MONEY_OUT_TYPES, partyBalanceEffect, partyDisplayName, partyStatus, round2, STAFF_PARTY_TYPES, transactionLabel, type BillPaymentStatus, type TransactionKind } from '@offsite/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { financeProjectWhere, financeRestriction } from '../common/project-access.js';
 import { COMPANY_MONEY, POSTED } from '../common/money.js';
 import { todayIso } from '../common/today.js';
 import { isoDate } from '../common/assert.js';
@@ -26,27 +27,28 @@ export class FinanceController {
 
   @Get('overview')
   async overview(@CurrentMember() member: MemberContext) {
-    const companyId = member.companyId;
+    const { companyId, projectFinanceOnly } = member;
+    const scope = financeRestriction(member);
     const [year, month] = todayIso().split('-').map(Number);
     const monthStart = new Date(Date.UTC(year, month - 1, 1));
     const sixStart = new Date(Date.UTC(year, month - 6, 1));
 
     const [accounts, moves, parties, recent, pendingRequests, approvedRequests, pendingTx] = await Promise.all([
       this.prisma.account.findMany({ where: { companyId, deletedAt: null }, orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
-      this.finance.movements(companyId),
-      this.finance.companyBalances(companyId),
+      this.finance.movements(member),
+      this.finance.companyBalances(member),
       this.prisma.transaction.findMany({
-        where: { companyId, ...POSTED, ...COMPANY_MONEY, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
+        where: { companyId, ...scope, ...POSTED, ...COMPANY_MONEY, date: { gte: sixStart }, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } },
         select: { date: true, type: true, total: true },
       }),
-      this.prisma.paymentRequest.aggregate({ where: { companyId, deletedAt: null, status: 'pending' }, _count: { _all: true }, _sum: { amount: true } }),
-      this.prisma.paymentRequest.aggregate({ where: { companyId, deletedAt: null, status: 'approved' }, _count: { _all: true }, _sum: { amount: true } }),
-      this.prisma.transaction.count({ where: { companyId, deletedAt: null, approvalStatus: 'pending' } }),
+      this.prisma.paymentRequest.aggregate({ where: { companyId, ...scope, deletedAt: null, status: 'pending' }, _count: { _all: true }, _sum: { amount: true } }),
+      this.prisma.paymentRequest.aggregate({ where: { companyId, ...scope, deletedAt: null, status: 'approved' }, _count: { _all: true }, _sum: { amount: true } }),
+      this.prisma.transaction.count({ where: { companyId, ...scope, deletedAt: null, approvalStatus: 'pending' } }),
     ]);
 
-    const accountRows = accounts.map((a) => {
-      const balance = FinanceService.balance(Number(a.openingBalance), moves.get(a.id));
-      return { id: a.id, name: a.name, type: a.type, balance, overLimit: FinanceService.overLimit(balance, a) };
+    const accountRows = accounts.filter((a) => !projectFinanceOnly || moves.has(a.id)).map((a) => {
+      const balance = FinanceService.balance(projectFinanceOnly ? 0 : Number(a.openingBalance), moves.get(a.id));
+      return { id: a.id, name: a.name, type: a.type, balance, overLimit: projectFinanceOnly ? 0 : FinanceService.overLimit(balance, a) };
     });
     const sumOf = (type: string) => round2(accountRows.filter((a) => a.type === type).reduce((s, a) => s + a.balance, 0));
     const { receivables, payables } = parties;
@@ -90,20 +92,20 @@ export class FinanceController {
 
   @Get('parties')
   async parties(@CurrentMember() member: MemberContext) {
-    return this.partyRows(member.companyId);
+    return this.partyRows(member);
   }
 
   /** Excel sheet of every party with its type, balance and status. */
   @Get('parties/export')
   async exportParties(@CurrentMember() member: MemberContext, @Res({ passthrough: true }) res: Response) {
-    const rows = await this.partyRows(member.companyId);
+    const rows = await this.partyRows(member);
     const buffer = await partiesWorkbook(rows);
     res.setHeader('Cache-Control', 'no-store');
     return new StreamableFile(buffer, { type: XLSX, disposition: 'attachment; filename="parties.xlsx"' });
   }
 
   /**
-   * Everything with one party on every project and in the office, newest first, split into tabs
+   * All visible entries for one party, newest first, split into tabs
    * (received, paid, purchases, expenses, sales). Pending entries are listed and marked; balances count approved entries only.
    */
   @Get('parties/:partyId/ledger')
@@ -148,19 +150,32 @@ export class FinanceController {
     };
   }
 
-  private async partyRows(companyId: string) {
+  private visibleParties(member: MemberContext) {
+    if (!member.projectFinanceOnly) return {};
+    const project = financeProjectWhere(member);
+    const entry = { project, deletedAt: null };
+    return { OR: [
+      { projects: { some: { project } } },
+      { transactions: { some: entry } },
+      { chargedTransactions: { some: entry } },
+      { paymentRequests: { some: entry } },
+    ] };
+  }
+
+  private async partyRows(member: MemberContext) {
+    const { companyId } = member;
     const [rows, totals, projects] = await Promise.all([
       this.prisma.party.findMany({
-        where: { companyId, deletedAt: null },
+        where: { companyId, deletedAt: null, ...this.visibleParties(member) },
         orderBy: { name: 'asc' },
         include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } }, department: { select: { name: true } } },
       }),
-      this.finance.partyTotals(companyId),
-      this.prisma.projectParty.groupBy({ by: ['partyId'], where: { project: { companyId, deletedAt: null } }, _count: { _all: true } }),
+      this.finance.partyTotals(member),
+      this.prisma.projectParty.groupBy({ by: ['partyId'], where: { project: member.projectFinanceOnly ? financeProjectWhere(member) : { companyId, deletedAt: null } }, _count: { _all: true } }),
     ]);
     const projectCount = new Map(projects.map((p) => [p.partyId, p._count._all]));
     return rows.map((p) => {
-      const t = totals.get(p.id) ?? { billed: 0, paid: 0, spent: 0, opening: Number(p.openingBalance), balance: Number(p.openingBalance) };
+      const t = totals.get(p.id) ?? { billed: 0, paid: 0, spent: 0, opening: 0, balance: 0 };
       return {
         id: p.id,
         type: p.type,
@@ -173,7 +188,7 @@ export class FinanceController {
         email: p.email,
         gstin: p.gstin,
         address: p.address,
-        openingBalance: Number(p.openingBalance),
+        openingBalance: t.opening,
         member: p.member ? { id: p.member.id, name: p.member.user.name } : null,
         projectCount: projectCount.get(p.id) ?? 0,
         billed: t.billed,
@@ -188,23 +203,23 @@ export class FinanceController {
   /** @param opts.own the member's own petty cash: only parties linked to them. */
   private async buildLedger(member: MemberContext, partyId: string, opts: { own?: boolean } = {}) {
     const party = await this.prisma.party.findFirst({
-      where: { id: partyId, companyId: member.companyId, deletedAt: null, ...(opts.own ? { memberId: member.id } : {}) },
+      where: { id: partyId, companyId: member.companyId, deletedAt: null, ...(opts.own ? { memberId: member.id } : this.visibleParties(member)) },
       include: { member: { select: { id: true, user: { select: { name: true } } } }, role: { select: { id: true, name: true } } },
     });
     if (!party) throw new NotFoundException('Party not found');
     const rows = await this.prisma.transaction.findMany({
-      where: { companyId: member.companyId, deletedAt: null, approvalStatus: { not: 'rejected' }, OR: [{ partyId }, { chargedToPartyId: partyId }] },
+      where: { companyId: member.companyId, deletedAt: null, ...financeRestriction(member), approvalStatus: { not: 'rejected' }, OR: [{ partyId }, { chargedToPartyId: partyId }] },
       include: TRANSACTION_INCLUDE,
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
     const names = await userNames(this.prisma, rows.map((r) => r.createdById));
     const staffType = (STAFF_PARTY_TYPES as readonly string[]).includes(party.type);
-    const opening = Number(party.openingBalance);
+    const opening = member.projectFinanceOnly ? 0 : Number(party.openingBalance);
 
     let balance = opening;
     const staff = { pettyCash: opening, salary: 0, given: 0, returned: 0, spent: 0 };
     const entries = rows.map((row) => {
-      const t = this.transactions.toDto(row, names);
+      const t = this.transactions.toDto(row, names, member);
       const approved = t.approvalStatus === 'approved';
       const spentByParty = row.chargedToPartyId === partyId;
       // How the entry moves this party's balance: spending their petty cash, or paying another party, lowers it.

@@ -134,7 +134,9 @@ export class ApprovalsService {
     if (member.isAdmin) return;
     const denied = new ForbiddenException("Your role doesn't allow this action");
     const section = documentSection[doc.docType];
-    if (doc.projectId && section && !(inCompanyFinance(doc) && hasPermission(member, 'companyFinance', 'view'))) {
+    if (member.projectFinanceOnly && section === 'transaction' && !doc.projectId) throw denied;
+    const companyAccess = !member.projectFinanceOnly && inCompanyFinance(doc) && hasPermission(member, 'companyFinance', 'view');
+    if (doc.projectId && section && !companyAccess) {
       member = sectionMember(member, doc.projectId, section);
     }
     if (inCompanyFinance(doc)) {

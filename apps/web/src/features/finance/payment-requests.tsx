@@ -25,7 +25,7 @@ import {
   type WorkOrderRow,
 } from "@offsite/shared";
 import { api } from "@/lib/api";
-import { useCompany, useCompanyId, usePermission } from "@/lib/company";
+import { useCompany, useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { formatDate, formatINR } from "@/lib/format";
 import { handleFormError } from "@/lib/forms";
 import { Button } from "@/components/ui/button";
@@ -79,10 +79,11 @@ const requestForm = (defaultValues: PaymentRequestInput) => ({ resolver: zodReso
 
 function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void; onSaved?: (id: string) => void; prefill?: PaymentRequestPrefill }) {
   const companyId = useCompanyId();
-  const canOffice = usePermission("companyFinance", "create");
+  const scoped = useProjectFinanceOnly();
+  const canOffice = usePermission("companyFinance", "create") && !scoped;
   const allowed: Partial<Record<PaymentRequestKind, boolean>> = { order_advance: usePermission("purchasing"), work_order_advance: usePermission("subcontracts"), boq_advance: usePermission("boq") };
   const invalidate = useInvalidateFinance();
-  const projects = useProjectOptions(!prefill);
+  const projects = useProjectOptions(!prefill, true);
   const parties = useParties();
   const [files, setFiles] = useState<FileDto[]>([]);
   const form = useForm(requestForm({
@@ -119,6 +120,7 @@ function PaymentRequestForm({ onClose, onSaved, prefill }: { onClose: () => void
   const project = (projectId as string) || null;
 
   const onSubmit = form.handleSubmit(async (values) => {
+    if (!canOffice && !values.projectId) return form.setError("projectId", { message: "Choose a project" });
     try {
       const saved = await api<{ id: string; status: string }>(`/companies/${companyId}/finance/payment-requests`, {
         method: "POST",

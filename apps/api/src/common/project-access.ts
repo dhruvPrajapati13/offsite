@@ -23,3 +23,22 @@ export function sectionMember(member: MemberContext, projectId: string, section?
 export function excludedProjects(member: MemberContext, section: ProjectSection) {
   return Object.entries(member.projectSections ?? {}).filter(([, tabs]) => !tabs.includes(section)).map(([id]) => id);
 }
+
+/** Finance queries must check both the assignment and the Transactions tab. */
+export function financeProjectWhere(member: MemberContext) {
+  return {
+    companyId: member.companyId, deletedAt: null, ...projectAccessWhere(member),
+    ...(member.projectFinanceOnly ? { id: { notIn: excludedProjects(member, 'transaction') } } : {}),
+  };
+}
+
+/** Restrict otherwise company-wide queries, including aggregates and exports. */
+export function financeRestriction(member: MemberContext) {
+  return member.projectFinanceOnly ? { project: financeProjectWhere(member) } : {};
+}
+
+/** Project and office entries available through the Finance section. */
+export function financeEntries(member: MemberContext) {
+  const project = financeProjectWhere(member);
+  return member.projectFinanceOnly ? { project } : { OR: [{ projectId: null }, { project }] };
+}

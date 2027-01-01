@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccountType, BillPaymentStatus, PartyStatus, PartyType, PaymentRequestKind, PaymentRequestStatus, requestApproval, requestSettlement, StaffPaymentType, TransactionKind } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { usePaged } from "@/lib/use-paged";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompany, useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import type { FileDto } from "@/features/site/attachments";
 
 export interface AccountRow {
@@ -205,13 +205,18 @@ export interface PaymentRequestDetail extends PaymentRequestRow {
 const base = (companyId: string) => `/companies/${companyId}/finance`;
 
 /** Projects the member can open, for "which project" pickers (archived ones left out). */
-export function useProjectOptions(enabled = true) {
+export function useProjectOptions(enabled = true, forFinance = false) {
+  const company = useCompany();
+  const scoped = useProjectFinanceOnly();
   const companyId = useCompanyId();
   return useQuery({
     queryKey: ["projects", companyId, "options"],
     queryFn: async () =>
       (await api<{ items: { id: string; name: string; city: string | null }[] }>(`/companies/${companyId}/projects?pageSize=200`)).items.map((p) => ({ id: p.id, name: p.name, city: p.city })),
     enabled,
+    select: (rows) => forFinance && scoped
+      ? rows.filter((p) => company?.projectSections?.[p.id]?.includes("transaction") ?? true)
+      : rows,
     staleTime: 60_000,
   });
 }

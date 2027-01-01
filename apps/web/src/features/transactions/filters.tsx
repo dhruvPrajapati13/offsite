@@ -1,5 +1,6 @@
 "use client";
 
+import { useProjectFinanceOnly } from "@/lib/company";
 import { ALL_TRANSACTION_TYPES, APPROVAL_FILTERS, PARTY_TYPE_LABELS, PARTY_TYPES, partyTypeLabel, PAYMENT_MODE_LABELS, PAYMENT_MODES, transactionLabel, type TransactionKind } from "@offsite/shared";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input, Select } from "@/components/ui/form";
@@ -30,7 +31,8 @@ export function TransactionFilterBar(props: Props) {
 /** Apart from the bar, so the lists to pick from load only once the panel opens. */
 function Fields({ scope, filters, onChange }: Props) {
   const company = !("projectId" in scope);
-  const projects = useProjectOptions(company);
+  const scoped = useProjectFinanceOnly();
+  const projects = useProjectOptions(company, true);
   const parties = useParties();
   const people = useEnteredBy(scope);
   const accounts = useAccountOptions();
@@ -46,8 +48,8 @@ function Fields({ scope, filters, onChange }: Props) {
       {company && (
         <FilterField label="Project">
           <Select value={filters.projectId} onChange={set("projectId")}>
-            <option value="">All projects and office</option>
-            <option value="company">Company (office) only</option>
+            <option value="">{scoped ? "Assigned projects" : "All projects and office"}</option>
+            {!scoped && <option value="company">Company (office) only</option>}
             {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
         </FilterField>

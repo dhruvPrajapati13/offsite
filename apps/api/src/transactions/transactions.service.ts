@@ -62,7 +62,7 @@ export const TRANSACTION_INCLUDE = {
   settles: { select: { billId: true, amount: true, bill: { select: { type: true, reference: true, date: true, total: true, deletedAt: true } } } },
   /** Bill or invoice: the payments settling it. */
   settledBy: {
-    select: { amount: true, payment: { select: { id: true, type: true, number: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
+    select: { amount: true, payment: { select: { id: true, projectId: true, type: true, number: true, date: true, reference: true, paymentMode: true, approvalStatus: true, deletedAt: true } } },
   },
 } satisfies Prisma.TransactionInclude;
 export type TransactionRow = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
@@ -130,7 +130,7 @@ export class TransactionsService implements OnModuleInit {
     await tx.paymentRequest.updateMany({ where: { transactionId }, data: { status: 'approved', transactionId: null, paidAt: null } });
   }
 
-  toDto(t: TransactionRow, names: Map<string, string>) {
+  toDto(t: TransactionRow, names: Map<string, string>, member: MemberContext) {
     return {
       id: t.id,
       version: t.version,
@@ -191,7 +191,7 @@ export class TransactionsService implements OnModuleInit {
       /** Who paid, when no company account moved: a staff member's petty cash, or the payer of a party to party payment. */
       chargedTo: t.chargedTo,
       /** Purchase bill or sales invoice: what is paid against it (approved payments) and what is still due. */
-      billPayment: t.type === 'purchase' || t.type === 'sales_invoice' ? this.billPayment(t) : null,
+      billPayment: t.type === 'purchase' || t.type === 'sales_invoice' ? this.billPayment(t, member) : null,
       /** Payment: the bills it settles. */
       settles: SETTLES[t.type]
         ? t.settles
@@ -204,7 +204,7 @@ export class TransactionsService implements OnModuleInit {
     };
   }
 
-  private billPayment(t: TransactionRow) {
+  private billPayment(t: TransactionRow, member: MemberContext) {
     const live = t.settledBy.filter((x) => !x.payment.deletedAt);
     const settled = round2(live.filter((x) => x.payment.approvalStatus === 'approved').reduce((s, x) => s + num(x.amount)!, 0));
     const total = num(t.total)!;
@@ -215,7 +215,9 @@ export class TransactionsService implements OnModuleInit {
       retentionHeld,
       balanceDue: Math.max(0, round2(total - retentionHeld - settled)),
       status: billPaymentStatus(total, settled),
+      // Keep the bill's true amount due, without disclosing office payment details.
       payments: live
+        .filter((x) => !member.projectFinanceOnly || x.payment.projectId === t.projectId)
         .map((x) => ({
           id: x.payment.id,
           type: x.payment.type,
@@ -329,7 +331,12 @@ export class TransactionsService implements OnModuleInit {
    * The payments and notes of a bill's party that settle it or could: how much of each is on this bill, and how much isn't
    * used on another. Write-offs are listed, but undone by deleting them.
    */
-  async settlementOptions(where: Prisma.TransactionWhereInput, billId: string, tx: Tx = this.prisma) {
+  async settlementOptions(member: MemberContext, where: Prisma.TransactionWhereInput, billId: string) {
+    const { bill, payments } = await this.loadSettlements(member, where, billId, this.prisma);
+    return { bill, payments: payments.filter((p) => !p.hidden).map(({ hidden: _hidden, ...payment }) => payment) };
+  }
+
+  private async loadSettlements(member: MemberContext, where: Prisma.TransactionWhereInput, billId: string, tx: Tx) {
     const bill = await tx.transaction.findFirst({
       where: { AND: [where, { id: billId, type: { in: ['purchase', 'sales_invoice'] } }] },
       select: { id: true, companyId: true, type: true, version: true, partyId: true, projectId: true, total: true, retention: true, retentionReleasedAt: true, approvalStatus: true },
@@ -360,7 +367,7 @@ export class TransactionsService implements OnModuleInit {
         ],
       },
       select: {
-        id: true, type: true, number: true, date: true, reference: true, paymentMode: true, approvalStatus: true, total: true,
+        id: true, projectId: true, type: true, number: true, date: true, reference: true, paymentMode: true, approvalStatus: true, total: true,
         settles: { select: { billId: true, amount: true, bill: { select: { type: true, deletedAt: true } } } },
       },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
@@ -372,12 +379,14 @@ export class TransactionsService implements OnModuleInit {
         const amount = round2(same.filter((x) => x.billId === billId).reduce((s, x) => s + num(x.amount)!, 0));
         const elsewhere = round2(same.filter((x) => x.billId !== billId).reduce((s, x) => s + num(x.amount)!, 0));
         const total = num(p.total)!;
+        const hidden = !!member.projectFinanceOnly && p.projectId !== bill.projectId;
         return {
+          hidden,
           id: p.id, type: p.type, number: p.number, date: isoDate(p.date), reference: p.reference, paymentMode: p.paymentMode, approvalStatus: p.approvalStatus,
           total, amount, available: Math.max(0, round2(total - elsewhere)),
           /** A note corrects one bill, by its full amount. */
           whole: NOTE_TYPES.includes(p.type),
-          locked: (WRITE_OFF_TYPES as readonly string[]).includes(p.type),
+          locked: hidden || (WRITE_OFF_TYPES as readonly string[]).includes(p.type),
         };
       })
       .filter((p) => p.amount > 0 || (p.available > 0 && (!p.whole || p.available === p.total)));
@@ -390,7 +399,7 @@ export class TransactionsService implements OnModuleInit {
     await this.prisma.$transaction(async (tx) => {
       const linked = await tx.billSettlement.findMany({ where: { billId }, select: { paymentId: true } });
       await lockTransactions(tx, [billId, ...linked.map((x) => x.paymentId), ...body.settlements.map((x) => x.paymentId)]);
-      const { bill, payments } = await this.settlementOptions(where, billId, tx);
+      const { bill, payments } = await this.loadSettlements(member, where, billId, tx);
       if (bill.approvalStatus === 'rejected') throw new BadRequestException('This bill was rejected');
       await claimVersion(tx, 'transaction', billId);
       const byId = new Map(payments.map((p) => [p.id, p]));
@@ -427,7 +436,7 @@ export class TransactionsService implements OnModuleInit {
       this.approvals.latestFor('transaction', [t.id]),
       this.receipts(t),
     ]);
-    return { ...this.toDto(t, names), ...seenBy(member, t), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null, receipts };
+    return { ...this.toDto(t, names, member), ...seenBy(member, t), attachments: files.get(t.id) ?? [], approval: approval.get(t.id) ?? null, receipts };
   }
 
   /**

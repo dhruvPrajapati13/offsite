@@ -206,7 +206,7 @@ function TransactionForm({ scope, type: newType, transaction, prefill, title, eq
   const invalidate = useInvalidateMoney();
   const parties = useParties();
   const accounts = useAccountOptions();
-  const projects = useProjectOptions(companyScope && !editing);
+  const projects = useProjectOptions(companyScope && !editing, true);
   const scopeProject = useProject("projectId" in scope ? scope.projectId : "");
   const nextNumber = useNextPaymentNumber(type, (numbered || note) && !transaction?.number);
   const [files, setFiles] = useState<FileDto[]>(transaction?.attachments ?? []);

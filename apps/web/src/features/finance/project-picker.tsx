@@ -1,5 +1,6 @@
 "use client";
 
+import { useCompany, useProjectFinanceOnly } from "@/lib/company";
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,18 +13,22 @@ import { useProjectOptions } from "./api";
  * First step of a new entry in company Finance: which project it belongs to. Skip keeps it with the company (office), except
  * for what only a project can have.
  */
-export function ProjectPickerDialog({ onPick, onClose, projectOnly }: { onPick: (projectId: string | null) => void; onClose: () => void; projectOnly?: boolean }) {
-  const projects = useProjectOptions();
+export function ProjectPickerDialog({ onPick, onClose, projectOnly, forParty }: { onPick: (projectId: string | null) => void; onClose: () => void; projectOnly?: boolean; forParty?: boolean }) {
+  const company = useCompany();
+  const scoped = useProjectFinanceOnly();
+  const projects = useProjectOptions(true, true);
   const [search, setSearch] = useState("");
   const s = search.trim().toLowerCase();
-  const rows = (projects.data ?? []).filter((p) => !s || p.name.toLowerCase().includes(s) || (p.city ?? "").toLowerCase().includes(s));
+  const rows = (projects.data ?? [])
+    .filter((p) => !forParty || (company?.projectSections?.[p.id]?.includes("party") ?? true))
+    .filter((p) => !s || p.name.toLowerCase().includes(s) || (p.city ?? "").toLowerCase().includes(s));
   return (
     <Dialog
       open
       onClose={onClose}
       closeButton
       title="Select project"
-      footer={projectOnly ? undefined : (
+      footer={projectOnly || scoped ? undefined : (
         <>
           <p className="mr-auto self-center text-xs text-muted">Skip for office entries not tied to a site</p>
           <Button variant="ghost" className="text-brand-700" onClick={() => onPick(null)}>

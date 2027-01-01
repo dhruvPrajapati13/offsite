@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Download, Paperclip, ReceiptIndianRupee, Truck } from "lucide-react";
 import { PAYMENT_MODE_LABELS, round2, STAFF_PAYMENT_TYPE_LABELS } from "@offsite/shared";
 import { downloadFile } from "@/lib/api";
-import { useCompanyId, usePermission } from "@/lib/company";
+import { useCompanyId, usePermission, useProjectFinanceOnly } from "@/lib/company";
 import { useOpenParam } from "@/lib/use-open-param";
 import { formatINR, formatINRShort, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,7 @@ import type { PaymentPrefill } from "./transaction-form";
 export function TransactionsView({ scope }: { scope: TxScope }) {
   const companyId = useCompanyId();
   const company = !("projectId" in scope);
+  const scoped = useProjectFinanceOnly();
   const canView = usePermission(moneyModule(scope), "view");
   const canCreate = usePermission(moneyModule(scope), "create");
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY_FILTERS);
@@ -118,7 +119,7 @@ export function TransactionsView({ scope }: { scope: TxScope }) {
               ? "Try different filters."
               : canCreate
                 ? company
-                  ? "Record office expenses here, or entries for any project."
+                  ? scoped ? "Record entries for your assigned projects." : "Record office expenses here, or entries for any project."
                   : "Record payments, purchase bills and site expenses for this project."
                 : undefined}
           </EmptyState>

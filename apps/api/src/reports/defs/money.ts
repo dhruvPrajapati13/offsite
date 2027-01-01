@@ -310,7 +310,8 @@ const accountStatement: ReportDef = {
     const account = await ctx.prisma.account.findFirst({ where: { id: ctx.q.accountId, companyId: ctx.member.companyId, deletedAt: null } });
     if (!account) throw new BadRequestException({ message: 'Pick an account', errors: [{ path: 'accountId', message: 'Pick an account' }] });
     const start = dayDate(ctx.q.from);
-    const txWhere = { companyId: ctx.member.companyId, accountId: account.id, deletedAt: null, approvalStatus: 'approved' as const, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } };
+    const scoped = ctx.member.projectFinanceOnly;
+    const txWhere = { companyId: ctx.member.companyId, ...(scoped ? { projectId: { in: ctx.projectIds } } : {}), accountId: account.id, deletedAt: null, approvalStatus: 'approved' as const, type: { in: [...MONEY_IN_TYPES, ...MONEY_OUT_TYPES] } };
     const sign = (type: string) => (MONEY_IN_TYPES.includes(type as TransactionKind) ? 1 : -1);
     const [before, txs, transfersBefore, transfers] = await Promise.all([
       ctx.prisma.transaction.groupBy({ by: ['type'], where: { ...txWhere, date: { lt: start } }, _sum: { total: true } }),
@@ -319,13 +320,13 @@ const accountStatement: ReportDef = {
         include: { party: { select: { name: true } }, project: { select: { name: true } }, items: LABEL_ITEMS },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       }),
-      ctx.prisma.accountTransfer.findMany({ where: { companyId: ctx.member.companyId, deletedAt: null, date: { lt: start }, OR: [{ fromAccountId: account.id }, { toAccountId: account.id }] } }),
-      ctx.prisma.accountTransfer.findMany({
+      scoped ? [] : ctx.prisma.accountTransfer.findMany({ where: { companyId: ctx.member.companyId, deletedAt: null, date: { lt: start }, OR: [{ fromAccountId: account.id }, { toAccountId: account.id }] } }),
+      scoped ? [] : ctx.prisma.accountTransfer.findMany({
         where: { companyId: ctx.member.companyId, deletedAt: null, date: ctx.dateWhere, OR: [{ fromAccountId: account.id }, { toAccountId: account.id }] },
         include: { fromAccount: { select: { name: true } }, toAccount: { select: { name: true } } },
       }),
     ]);
-    let balance = money(account.openingBalance);
+    let balance = scoped ? 0 : money(account.openingBalance);
     for (const b of before) balance += sign(b.type) * money(b._sum.total);
     for (const t of transfersBefore) balance += (t.toAccountId === account.id ? 1 : -1) * money(t.amount);
     balance = round2(balance);
@@ -379,7 +380,7 @@ const accountStatement: ReportDef = {
       ],
       rows,
       totals: { date: null, description: 'Closing balance', project: null, reference: null, moneyIn: totalIn, moneyOut: totalOut, balance },
-      notes: [`${account.name}${account.accountNumber ? ` · A/c ••${account.accountNumber.slice(-4)}` : ''}. Approved entries and transfers only.`],
+      notes: scoped ? ['Approved account movements on assigned projects only.'] : [`${account.name}${account.accountNumber ? ` · A/c ••${account.accountNumber.slice(-4)}` : ''}. Approved entries and transfers only.`],
     };
   },
 };
@@ -443,7 +444,7 @@ const paymentRequests: ReportDef = {
         companyId: ctx.member.companyId,
         deletedAt: null,
         createdAt: { gte: ctx.dateWhere.gte, lt: new Date(ctx.dateWhere.lte.getTime() + 86_400_000) },
-        ...(ctx.q.projectId ? { projectId: ctx.q.projectId } : { OR: [{ projectId: null }, { projectId: { in: ctx.projectIds } }] }),
+        ...(ctx.member.projectFinanceOnly ? { projectId: { in: ctx.projectIds } } : ctx.q.projectId ? { projectId: ctx.q.projectId } : { OR: [{ projectId: null }, { projectId: { in: ctx.projectIds } }] }),
         ...(ctx.q.partyId ? { partyId: ctx.q.partyId } : {}),
       },
       include: { project: { select: { name: true } }, party: { select: { name: true } } },

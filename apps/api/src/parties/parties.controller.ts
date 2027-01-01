@@ -50,7 +50,7 @@ export class PartiesController {
         ...(q.search ? { name: { contains: q.search, mode: 'insensitive' } } : {}),
       },
       orderBy: { name: 'asc' },
-      select: { id: true, type: true, code: true, active: true, name: true, phone: true, email: true, gstin: true, address: true, openingBalance: true, memberId: true, role: { select: { id: true, name: true } } },
+      select: { id: true, type: true, code: true, active: true, name: true, phone: true, email: true, gstin: true, address: true, openingBalance: !member.projectFinanceOnly, memberId: true, role: { select: { id: true, name: true } } },
     });
   }
 
@@ -139,7 +139,7 @@ export class PartiesController {
       email: p.email,
       gstin: p.gstin,
       address: p.address,
-      openingBalance: num(p.openingBalance),
+      openingBalance: member.projectFinanceOnly ? 0 : num(p.openingBalance),
       memberId: p.memberId,
       role,
       departmentId: p.departmentId,
@@ -158,7 +158,7 @@ export class PartiesController {
     const links = await this.links(member, body);
     const party = await this.prisma.$transaction(async (tx) => {
       const code = await claimPartyCode(tx, member.companyId, body.code);
-      const p = await tx.party.create({ data: { ...fields, ...links, code, companyId: member.companyId, createdById: member.userId }, omit: PRIVATE });
+      const p = await tx.party.create({ data: { ...fields, ...links, code, openingBalance: member.projectFinanceOnly ? 0 : fields.openingBalance, companyId: member.companyId, createdById: member.userId }, omit: PRIVATE });
       const ctx = { companyId: member.companyId, projectId: null, userId: member.userId };
       await this.attachments.claim(aadhaarFileIds, ctx, { type: 'party_aadhaar', id: p.id }, tx);
       await this.attachments.claim(panFileIds, ctx, { type: 'party_pan', id: p.id }, tx);
@@ -185,10 +185,10 @@ export class PartiesController {
       const ctx = { companyId: member.companyId, projectId: null, userId: member.userId };
       await this.attachments.sync(aadhaarFileIds, ctx, { type: 'party_aadhaar', id: partyId }, tx);
       await this.attachments.sync(panFileIds, ctx, { type: 'party_pan', id: partyId }, tx);
-      return tx.party.update({ where: { id: partyId }, data: { ...fields, ...links, code }, omit: PRIVATE });
+      return tx.party.update({ where: { id: partyId }, data: { ...fields, ...links, code, openingBalance: member.projectFinanceOnly ? undefined : fields.openingBalance }, omit: PRIVATE });
     });
     await this.audit.log({ companyId: member.companyId, userId: member.userId, entity: 'party', entityId: partyId, action: 'update', changes: body });
-    return party;
+    return member.projectFinanceOnly ? { ...party, openingBalance: 0 } : party;
   }
 
   /** An inactive party keeps its ledger and balance, but isn't offered for new entries. */
@@ -264,7 +264,7 @@ export class PartiesController {
       email: p.email,
       gstin: p.gstin,
       address: p.address,
-      openingBalance: p.openingBalance,
+      openingBalance: member.projectFinanceOnly ? 0 : p.openingBalance,
       memberId: p.memberId,
       role: p.role,
       ...(showMoney ? balance.get(p.id) ?? { balance: 0, billed: 0, paid: 0 } : { balance: null, billed: null, paid: null }),

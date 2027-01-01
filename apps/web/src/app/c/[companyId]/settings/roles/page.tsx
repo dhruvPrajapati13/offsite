@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Lock, Plus } from "lucide-react";
-import { ACTIONS, MODULES, MODULE_HINTS, MODULE_LABELS, moduleActions, normalisePermissions, type ActionKey, type ModuleKey, type PermissionMatrix } from "@offsite/shared";
+import { SUPERVISOR_ROLE, ACTIONS, MODULES, MODULE_HINTS, MODULE_LABELS, moduleActions, normalisePermissions, type ActionKey, type ModuleKey, type PermissionMatrix } from "@offsite/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ProjectAccess } from "@/features/settings/project-access";
@@ -39,6 +39,9 @@ export default function RolesPage() {
     selected && edits && edits.roleId === selected.id && edits.base === selected.permissions ? edits.perms : (selected?.permissions ?? {});
 
   if (roles.isLoading || !selected) return <Spinner />;
+  const supervisor = selected.key === SUPERVISOR_ROLE;
+  const labels = supervisor ? { ...MODULE_LABELS, companyFinance: "Finance (assigned projects)" } : MODULE_LABELS;
+  const hints = supervisor ? { ...MODULE_HINTS, companyFinance: "Only assigned projects with Transactions access. Excludes office entries and company balances." } : MODULE_HINTS;
   const locked = selected.isAdmin || !canEdit;
   const dirty = JSON.stringify(normalisePermissions(draft)) !== JSON.stringify(normalisePermissions(selected.permissions));
 
@@ -160,8 +163,8 @@ export default function RolesPage() {
               {MODULES.map((m) => (
                 <tr key={m} className="border-b border-line last:border-0">
                   <td className="min-w-48 px-5 py-3 font-medium phone:sticky phone:left-0 phone:min-w-28 phone:bg-white phone:px-3 phone:text-[13px]">
-                    {MODULE_LABELS[m]}
-                    {MODULE_HINTS[m] && <span className="mt-0.5 block text-xs font-normal text-muted phone:text-[11px]">{MODULE_HINTS[m]}</span>}
+                    {labels[m]}
+                    {hints[m] && <span className="mt-0.5 block text-xs font-normal text-muted phone:text-[11px]">{hints[m]}</span>}
                   </td>
                   {ACTIONS.map((a) => {
                     const on = selected.isAdmin || !!draft[m]?.includes(a);
@@ -173,7 +176,7 @@ export default function RolesPage() {
                         ) : (
                           <input
                             type="checkbox"
-                            aria-label={`${MODULE_LABELS[m]}: ${ACTION_LABELS[a]}`}
+                            aria-label={`${labels[m]}: ${ACTION_LABELS[a]}`}
                             className="h-4 w-4 accent-brand-600"
                             checked={on}
                             onChange={(e) => toggle(m, a, e.target.checked)}
@@ -189,7 +192,7 @@ export default function RolesPage() {
         </div>
         {!selected.isAdmin && (
           <p className="border-t border-line px-5 py-3 text-xs text-muted">
-            Tick View to show a section in the person’s menu. Finance (whole company) shows balances for every project, and also ticks the same boxes for Project finance. Only Admins can open Workflow controls and the Activity log.
+            Tick View to show a section in the person’s menu. Finance also ticks the same boxes for Project finance. Only Admins can open Workflow controls and the Activity log.
           </p>
         )}
         {selected.isAdmin && (

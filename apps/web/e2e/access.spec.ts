@@ -54,11 +54,11 @@ test("sections ticked for a role show up for the people in it", async ({ page, b
   await page.goto(`${home}/settings/roles`);
   await page.getByRole("button", { name: /^Supervisor/ }).click();
   const box = (section: string, action: string) => page.getByRole("checkbox", { name: `${section}: ${action}`, exact: true });
-  await box("Finance (whole company)", "Create").check();
-  for (const section of ["Finance (whole company)", "Project finance"]) for (const action of ["View", "Create"]) await expect(box(section, action)).toBeChecked();
+  await box("Finance (assigned projects)", "Create").check();
+  for (const section of ["Finance (assigned projects)", "Project finance"]) for (const action of ["View", "Create"]) await expect(box(section, action)).toBeChecked();
   await box("Project finance", "View").uncheck();
-  await expect(box("Finance (whole company)", "Create")).not.toBeChecked();
-  await box("Finance (whole company)", "Create").check();
+  await expect(box("Finance (assigned projects)", "Create")).not.toBeChecked();
+  await box("Finance (assigned projects)", "Create").check();
   await expect(box("Dashboard", "Create")).toHaveCount(0);
   for (const section of ["Dashboard", "Approvals", "Payroll", "Reports", "Settings", "BOQ & client billing"]) await box(section, "View").check();
   await shot(page, "access-1-roles");
@@ -71,7 +71,7 @@ test("sections ticked for a role show up for the people in it", async ({ page, b
     await menu.getByRole("link", { name: new RegExp(`^${name}`) }).click();
     await expect(theirs.getByRole("heading", { level: 1, name: new RegExp(name, "i") })).toBeVisible();
     await expect(theirs.getByText(/^Loading/)).toHaveCount(0);
-    if (name === "Dashboard") await expect(theirs.getByText("Net cash position")).toBeVisible();
+    if (name === "Dashboard") await expect(theirs.getByText("Net cash position")).toHaveCount(0);
     await expect(theirs.getByText("You don't have access to this")).toHaveCount(0);
     await expect(theirs.getByText(/doesn't allow/)).toHaveCount(0);
     await shot(theirs, `access-2-${name.toLowerCase().replace(" ", "-")}`);
@@ -82,9 +82,30 @@ test("sections ticked for a role show up for the people in it", async ({ page, b
     await expect(theirs.getByRole("link", { name: tab, exact: true })).toHaveAttribute("aria-current", "page");
     await expect(theirs.getByText(/^Loading/)).toHaveCount(0);
     await expect(theirs.getByText(/doesn't allow|don't have access/)).toHaveCount(0);
+    if (tab === "Overview") await expect(theirs.getByText("Net account movement")).toBeVisible();
+    if (tab === "Transaction") {
+      await theirs.getByRole("button", { name: "Filters" }).click();
+      const filter = theirs.locator("select").filter({ hasText: "Assigned projects" });
+      await expect(filter.locator("option")).toHaveText(["Assigned projects", "Lake View"]);
+      await filter.click();
+      await expect(theirs.getByRole("listbox").getByRole("option")).toHaveText(["Assigned projects", "Lake View"]);
+      await theirs.keyboard.press("Escape");
+      await theirs.keyboard.press("Escape");
+    }
   }
+  await theirs.getByRole("button", { name: "New party", exact: true }).click();
+  const picker = theirs.getByRole("dialog", { name: "Select project" });
+  await expect(picker.getByRole("button", { name: "Skip" })).toHaveCount(0);
+  await picker.getByRole("button", { name: "Lake View" }).click();
+  const partyForm = theirs.getByRole("dialog", { name: "Add party", exact: true });
+  await partyForm.getByLabel("Party type").selectOption("vendor");
+  await partyForm.getByLabel("Party name").fill("Lake View Hardware");
+  await partyForm.getByRole("button", { name: "Save" }).click();
+  await expect(theirs.getByText("Lake View Hardware").first()).toBeVisible();
   await theirs.getByRole("link", { name: "Accounts", exact: true }).click();
-  await expect(theirs.getByRole("button", { name: "Add account" }).first()).toBeVisible();
+  await expect(theirs.getByText("No account activity yet")).toBeVisible();
+  await expect(theirs.getByText("Financial activity for your assigned projects only")).toBeVisible();
+  await expect(theirs.getByRole("button", { name: "Add account" })).toHaveCount(0);
   await shot(theirs, "access-3-accounts");
   await page.getByRole("button", { name: /Project access/ }).click();
   await page.getByLabel("Team member").click();

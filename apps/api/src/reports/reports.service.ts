@@ -89,7 +89,7 @@ export class ReportsService {
     for (const { module } of def.needs) {
       if (module === 'boq' || module === 'equipment' || module === 'subcontracts') sections.push(module);
       if (module === 'purchasing') sections.push('purchase-orders');
-      if (module === 'finance') sections.push('transaction');
+      if (module === 'finance' || (member.projectFinanceOnly && module === 'companyFinance')) sections.push('transaction');
     }
     const visible = projects.filter((p) => {
       const tabs = member.projectSections?.[p.id];
@@ -118,7 +118,7 @@ export class ReportsService {
       txScope: {
         companyId: member.companyId,
         ...POSTED,
-        OR: [...(hasPermission(member, 'companyFinance', 'view') && !q.projectId ? [{ projectId: null }] : []), { projectId: { in: projectIds } }],
+        OR: [...(!member.projectFinanceOnly && hasPermission(member, 'companyFinance', 'view') && !q.projectId ? [{ projectId: null }] : []), { projectId: { in: projectIds } }],
       },
       dateWhere: { gte: new Date(`${q.from}T00:00:00Z`), lte: new Date(`${q.to}T00:00:00Z`) },
     });
